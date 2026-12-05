@@ -160,6 +160,7 @@ class SelfHostDeploymentTests(unittest.TestCase):
                     self.assertEqual(preflight.returncode, 0, preflight.stderr)
 
             local_target = Path(directory) / "local.env"
+            home = Path(directory) / "home"
             local = subprocess.run(
                 [
                     "bash",
@@ -171,14 +172,17 @@ class SelfHostDeploymentTests(unittest.TestCase):
                 check=False,
                 capture_output=True,
                 text=True,
+                env={**os.environ, "HOME": str(home)},
             )
             self.assertEqual(local.returncode, 0, local.stderr)
             local_values = read_env(local_target)
             self.assertEqual(local_values["SIX_ALLOW_INSECURE_LOCAL_HTTP"], "true")
             self.assertEqual(local_values["SIX_BIND_ADDRESS"], "127.0.0.1")
             self.assertEqual(local_values["SIX_ENFORCE_LEGAL_ACCEPTANCE"], "false")
+            self.assertEqual(local_values["SIX_BACKUP_DIR"], f"{home}/sixsentences-backups")
             self.assertEqual(values["SIX_BIND_ADDRESS"], "0.0.0.0")
             self.assertEqual(values["SIX_ENFORCE_LEGAL_ACCEPTANCE"], "true")
+            self.assertEqual(values["SIX_BACKUP_DIR"], "/var/backups/sixsentences-community")
 
     def test_preflight_keeps_a_local_workspace_on_loopback(self) -> None:
         if shutil.which("docker") is None:
