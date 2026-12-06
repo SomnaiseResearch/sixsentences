@@ -18,6 +18,7 @@ permissions:
 jobs:
   changes:
     name: Detect the areas a pull request touches
+    if: vars.SIX_SKIP_COMMUNITY_WORKFLOWS != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
@@ -61,6 +62,7 @@ jobs:
 
   engine-quality:
     name: Engine quality and package (Python 3.12)
+    if: vars.SIX_SKIP_COMMUNITY_WORKFLOWS != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
@@ -92,6 +94,7 @@ jobs:
 
   engine-tests:
     name: Engine tests and CLI (Python ${{ matrix.python-version }})
+    if: vars.SIX_SKIP_COMMUNITY_WORKFLOWS != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     strategy:
@@ -123,6 +126,7 @@ jobs:
 
   api:
     name: Application API quality and tests (Python 3.12)
+    if: vars.SIX_SKIP_COMMUNITY_WORKFLOWS != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     defaults:
@@ -185,6 +189,7 @@ jobs:
 
   latex-service:
     name: LaTeX compile service (Go)
+    if: vars.SIX_SKIP_COMMUNITY_WORKFLOWS != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     defaults:
@@ -228,6 +233,7 @@ jobs:
 
   web:
     name: Web type-check, tests, and production build (Node 22.9)
+    if: vars.SIX_SKIP_COMMUNITY_WORKFLOWS != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     defaults:
@@ -267,6 +273,7 @@ jobs:
 
   browser-extension:
     name: Browser extension contracts and deterministic build (Node 22.9)
+    if: vars.SIX_SKIP_COMMUNITY_WORKFLOWS != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     defaults:
@@ -296,6 +303,7 @@ jobs:
 
   companion-macos:
     name: macOS Companion (${{ matrix.label }})
+    if: vars.SIX_SKIP_COMMUNITY_WORKFLOWS != 'true'
     needs: changes
     # macOS runners are the scarcest capacity this repository has. A pull request
     # that touches no Companion source still has to report this required context,
@@ -353,6 +361,7 @@ jobs:
 
   self-hosting:
     name: Self-hosting definition and container builds
+    if: vars.SIX_SKIP_COMMUNITY_WORKFLOWS != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     needs: [api, web]

@@ -20,6 +20,7 @@ permissions:
 jobs:
   history-secrets:
     name: Git history secret scan
+    if: vars.SIX_SKIP_COMMUNITY_WORKFLOWS != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -41,6 +42,7 @@ jobs:
 
   secrets:
     name: Repository secret scan
+    if: vars.SIX_SKIP_COMMUNITY_WORKFLOWS != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -62,6 +64,7 @@ jobs:
 
   dependencies-and-config:
     name: Dependency and configuration scan
+    if: vars.SIX_SKIP_COMMUNITY_WORKFLOWS != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:

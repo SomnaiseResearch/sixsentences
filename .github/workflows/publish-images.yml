@@ -21,6 +21,7 @@ permissions: {}
 jobs:
   validate:
     name: Verify signed image source and editable release draft
+    if: vars.SIX_SKIP_COMMUNITY_WORKFLOWS != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -71,6 +72,7 @@ jobs:
 
   images:
     name: Build and verify digest-bound community images and SBOMs
+    if: vars.SIX_SKIP_COMMUNITY_WORKFLOWS != 'true'
     needs: validate
     runs-on: ubuntu-24.04
     timeout-minutes: 60

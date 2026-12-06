@@ -103,6 +103,14 @@ and production credentials remain separate. Apache-2.0 permits commercial use
 of community code; separate operation does not grant the hosted service special
 rights over outside contributions.
 
+The hosted edition is developed in a separate private repository that carries
+this repository's history and adds its own paths. Every job in this
+repository's workflows is skipped when the repository variable
+`SIX_SKIP_COMMUNITY_WORKFLOWS` is `true`, so such a downstream copy does not
+rerun the community checks, scheduled scans, contributor automation or the
+release pipeline; it runs only its own workflows. The variable is unset here
+and in forks, where every workflow runs as before.
+
 ## Becoming or leaving a maintainer
 
 A contributor may be invited after sustained constructive work, sound review

@@ -8,6 +8,7 @@ import importlib.util
 import io
 import json
 import plistlib
+import re
 import subprocess
 import sys
 import tarfile
@@ -429,7 +430,8 @@ def test_reusable_images_run_only_after_every_existing_release_gate() -> None:
     assert "tag: ${{ inputs.tag }}" in images
     assert "release_sha: ${{ needs.validate.outputs.release-sha }}" in images
     assert "contents: write" in images and "packages: write" in images
-    assert "if:" not in images and "continue-on-error" not in images
+    switch = "if: vars.SIX_SKIP_COMMUNITY_WORKFLOWS != 'true'"
+    assert "if:" not in images.replace(switch, "", 1) and "continue-on-error" not in images
     callee = (REPOSITORY_ROOT / ".github/workflows/publish-images.yml").read_text()
     assert "group: release-${{ inputs.tag }}" in workflow
     assert "group: publish-images-${{ inputs.tag }}" in callee
@@ -1620,3 +1622,28 @@ def test_the_claim_workflow_never_puts_a_comment_into_a_shell() -> None:
     assert "!github.event.issue.pull_request" in workflow
     assert "concurrency:" in workflow
     assert "cancel-in-progress: false" in workflow
+
+
+def test_every_workflow_job_can_be_switched_off_in_downstream_copies() -> None:
+    guard = "vars.SIX_SKIP_COMMUNITY_WORKFLOWS != 'true'"
+    job_key = re.compile(r"^  [A-Za-z0-9_-]+:\s*$")
+    workflows = Path(__file__).parents[1] / ".github" / "workflows"
+    unguarded: list[str] = []
+    for workflow in sorted(workflows.glob("*.yml")):
+        lines = workflow.read_text(encoding="utf-8").splitlines()
+        job, guarded = "", True
+        for index in range(lines.index("jobs:") + 1, len(lines)):
+            line = lines[index]
+            if job_key.match(line):
+                if not guarded:
+                    unguarded.append(f"{workflow.name}:{job}")
+                job, guarded = line.strip().rstrip(":"), False
+            elif line.startswith("    if:"):
+                expression = line.removeprefix("    if:").strip()
+                if expression in {">-", ">", "|"}:
+                    expression = lines[index + 1].strip()
+                guarded = expression.startswith(guard)
+        if not guarded:
+            unguarded.append(f"{workflow.name}:{job}")
+
+    assert unguarded == []

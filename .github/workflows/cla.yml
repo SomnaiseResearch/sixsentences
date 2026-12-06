@@ -31,8 +31,9 @@ jobs:
   acceptance-status:
     name: Publish CLA status
     if: >-
+      vars.SIX_SKIP_COMMUNITY_WORKFLOWS != 'true' && (
       github.event_name == 'pull_request_target' ||
-      (github.event_name == 'issue_comment' && github.event.issue.pull_request)
+      (github.event_name == 'issue_comment' && github.event.issue.pull_request))
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
