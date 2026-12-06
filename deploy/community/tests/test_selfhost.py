@@ -280,6 +280,17 @@ class SelfHostDeploymentTests(unittest.TestCase):
         self.assertIn("dockerfile: services/api/Dockerfile", migrate)
         self.assertNotRegex(migrate, r"(?m)^    profiles:")
 
+    def test_proxy_forwards_the_client_address_only_from_trusted_proxies(self) -> None:
+        source = (COMMUNITY / "Caddyfile").read_text(encoding="utf-8")
+        global_options = source.split("\n}\n", 1)[0]
+        self.assertIn("trusted_proxies static {$SIX_TRUSTED_PROXIES:127.0.0.1/32}", global_options)
+        self.assertIn("trusted_proxies_strict", global_options)
+        self.assertIn("client_ip_headers X-Forwarded-For", global_options)
+        upstream = source.split("(api_upstream) {", 1)[1].split("\n}\n", 1)[0]
+        self.assertIn("header_up X-Forwarded-For {client_ip}", upstream)
+        proxy = service_block(COMPOSE.read_text(encoding="utf-8"), "proxy")
+        self.assertIn("SIX_TRUSTED_PROXIES: ${SIX_TRUSTED_PROXIES:-}", proxy)
+
     def test_public_proxy_routes_api_prefixes_without_logging_capability_urls(self) -> None:
         source = (COMMUNITY / "Caddyfile").read_text(encoding="utf-8")
         self.assertIn("@api path /api /api/*", source)
