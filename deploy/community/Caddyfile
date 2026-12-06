@@ -2,6 +2,15 @@
 	admin off
 }
 
+(api_upstream) {
+	# Event streams stay unbuffered; compression is deliberately web-only.
+	flush_interval -1
+	transport http {
+		read_timeout 3600s
+		write_timeout 3600s
+	}
+}
+
 {$SIX_SITE_ADDRESS} {
 	@api path /api /api/*
 	handle @api {
@@ -11,13 +20,106 @@
 			max_size 167772160
 		}
 		uri strip_prefix /api
-		reverse_proxy api:8000 {
-			flush_interval -1
-			transport http {
-				read_timeout 3600s
-				write_timeout 3600s
-			}
+		# Each deployable answers its own prefixes; api/gateway.py is the source.
+		# BEGIN generated routes (make gateway)
+		@platform_health {
+			path_regexp ^/health(/ready)?$
 		}
+		@platform_openapi {
+			path_regexp ^/public-api/openapi\.json$
+		}
+		@platform_usage {
+			path_regexp ^/usage/estimate$
+		}
+		@platform_export {
+			method POST
+			path_regexp ^/auth/account/export$
+		}
+		@platform_erasure {
+			method DELETE
+			path_regexp ^/auth/account$
+		}
+		@identity {
+			path_regexp ^/(auth|webhooks)(/|$)|^/orgs/current/users(/|$)|^/browser-capture/(pair|pair/exchange|device/revoke|devices)(/|$)
+		}
+		@identity_projects {
+			path_regexp ^/projects$
+		}
+		@identity_project {
+			method DELETE PATCH
+			path_regexp ^/projects/[^/]+$
+		}
+		@datahub_analyses {
+			method POST
+			path_regexp ^/projects/[^/]+/analyses$
+		}
+		@library_runs {
+			path_regexp ^/runs/[^/]+/(documents$|reference-connectors/)
+		}
+		@research {
+			path_regexp ^/(runs|agent/turns|companion/paper-chats)(/|$)|^/projects/|^/public/runs/|^/screening-methods$|^/models$|^/mcp$
+		}
+		@library {
+			path_regexp ^/(documents|library|imports|reference-connectors|zotero|browser-capture)(/|$)|^/orgs/current/documents$
+		}
+		@writing {
+			path_regexp ^/(writer|knowledge)(/|$)|^/public/writer/
+		}
+		@datahub {
+			path_regexp ^/(datasets|figures|repository-connections|repository-analyses|analyses)(/|$)
+		}
+		@studies {
+			path_regexp ^/(surveys|interviews|voice)(/|$)|^/public/(surveys|talk)/
+		}
+		route {
+			reverse_proxy @platform_health platform:8000 {
+				import api_upstream
+			}
+			reverse_proxy @platform_openapi platform:8000 {
+				import api_upstream
+			}
+			reverse_proxy @platform_usage platform:8000 {
+				import api_upstream
+			}
+			reverse_proxy @platform_export platform:8000 {
+				import api_upstream
+			}
+			reverse_proxy @platform_erasure platform:8000 {
+				import api_upstream
+			}
+			reverse_proxy @identity identity:8000 {
+				import api_upstream
+			}
+			reverse_proxy @identity_projects identity:8000 {
+				import api_upstream
+			}
+			reverse_proxy @identity_project identity:8000 {
+				import api_upstream
+			}
+			reverse_proxy @datahub_analyses datahub:8000 {
+				import api_upstream
+			}
+			reverse_proxy @library_runs library:8000 {
+				import api_upstream
+			}
+			reverse_proxy @research research:8000 {
+				import api_upstream
+			}
+			reverse_proxy @library library:8000 {
+				import api_upstream
+			}
+			reverse_proxy @writing writing:8000 {
+				import api_upstream
+			}
+			reverse_proxy @datahub datahub:8000 {
+				import api_upstream
+			}
+			reverse_proxy @studies studies:8000 {
+				import api_upstream
+			}
+			respond 404
+		}
+		# END generated routes
 	}
 
 	handle {

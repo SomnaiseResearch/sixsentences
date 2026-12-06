@@ -10,6 +10,21 @@ equivalents for Python package metadata.
 
 ### Added
 
+- Run the API as separate services. `SIX_SERVICE` selects one deployable (identity,
+  library, research, writing, datahub, studies, platform); the gateway table in
+  `api/gateway.py` decides which deployable answers which path and renders the
+  routes of `deploy/community/Caddyfile` (`make gateway`). Tests check that each of
+  the API's operations reaches a deployable that serves it and that the Caddyfile is
+  current. `deploy/community/smoke-services.sh` starts the services topology and sends
+  one request per deployable through the gateway.
+- Compose profiles: `services` (default for new installations) runs seven API
+  containers and three workers (`chat`, `research`, and `background` for documents,
+  compile, media and notifications); `all-in-one` runs one API process and one worker,
+  and its API container answers to every service name so the gateway works
+  unchanged. Every deployable answers its own health checks. One-off commands run in
+  the `ops` container. Backup, restore and the quick start work in both profiles.
+- `docs/ARCHITECTURE.md` documents the services, routing, background lanes,
+  topologies, scaling and the steps towards separate databases.
 - First-run setup in the browser. A local workspace without any account opens on
   `/setup`, where the first owner is created and signed in. `GET /auth/setup` reports
   whether an account is still needed; `POST /auth/setup` creates it only while the
@@ -30,6 +45,8 @@ equivalents for Python package metadata.
 
 ### Changed
 
+- The preflight requires `COMPOSE_PROFILES`. Environment files from earlier releases
+  need one line; `COMPOSE_PROFILES=all-in-one` keeps the single API process.
 - Split the 35,000-line `services/api/src/sixsentences_server/api/app.py` into one
   package per service (`identity`, `library`, `review`, `assistant`, `writing`,
   `datahub`, `studies`, `platform`) with 56 route modules and topic modules for the

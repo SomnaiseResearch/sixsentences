@@ -141,6 +141,20 @@ docker compose --env-file .env.selfhost logs --tail 100 api worker web proxy
 curl --fail https://research.example.org/api/health/ready
 ```
 
+## Topology
+
+`init-env.sh` writes `COMPOSE_PROFILES=services`: one container per API service
+(identity, library, research, writing, datahub, studies, platform) and three
+workers (chat, research, background), about 1.2 GB of memory at idle. Set
+`COMPOSE_PROFILES=all-in-one` for one API process and one worker, about 0.3 GB;
+the gateway configuration is the same in both. An environment file from an earlier
+release has no profile, and the preflight asks you to choose one:
+`COMPOSE_PROFILES=all-in-one` keeps the previous single API process.
+
+One-off commands run in the `ops` container, for example
+`docker compose --env-file .env.selfhost run --rm ops six-community doctor`.
+See [docs/ARCHITECTURE.md](../../docs/ARCHITECTURE.md) for scaling.
+
 ## Local HTTP mode
 
 `init-env.sh --local` emits loopback-only HTTP URLs, configures Caddy not to

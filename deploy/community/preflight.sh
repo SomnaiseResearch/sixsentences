@@ -50,6 +50,12 @@ required_value() {
 }
 
 DEPLOYMENT_MODE="$(required_value SIX_DEPLOYMENT_MODE)"
+TOPOLOGY="$(optional_value COMPOSE_PROFILES)"
+case "$TOPOLOGY" in
+  services|all-in-one) ;;
+  "") fail "COMPOSE_PROFILES is missing: add COMPOSE_PROFILES=services for one process per service, or COMPOSE_PROFILES=all-in-one to keep the single API process of earlier releases" ;;
+  *) fail "COMPOSE_PROFILES must be services or all-in-one" ;;
+esac
 ALLOW_INSECURE_LOCAL_HTTP="$(required_value SIX_ALLOW_INSECURE_LOCAL_HTTP)"
 SITE_ADDRESS="$(required_value SIX_SITE_ADDRESS)"
 PUBLIC_ORIGIN="$(required_value SIX_PUBLIC_ORIGIN)"

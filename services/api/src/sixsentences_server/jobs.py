@@ -129,8 +129,11 @@ PRODUCTION_LANES = (
     "media",
     "notifications",
 )
+# "background" groups the lanes a small deployment serves from one container;
+# each lane still claims only its own tasks.
 _WORKER_LANES = {
     "all": _ALLOWED_TASKS,
+    "background": _DOCUMENT_TASKS | _COMPILE_TASKS | _MEDIA_TASKS | _NOTIFICATION_TASKS,
     "chat": _CHAT_TASKS,
     "research": _RESEARCH_TASKS,
     "documents": _DOCUMENT_TASKS,

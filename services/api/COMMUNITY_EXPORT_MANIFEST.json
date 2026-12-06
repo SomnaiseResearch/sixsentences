@@ -13,10 +13,10 @@
       "sha256": "f23a32d91cbb3e740d374b2bfe31b773fc46088f55ca67cf09df62cb662bef0f"
     },
     {
-      "bytes": 3470,
+      "bytes": 3584,
       "mode": "0644",
       "path": "Dockerfile",
-      "sha256": "b1f309e5203010f4f6d1a6c7bcbcee45959838787b091a9a47cfc3c845e89105"
+      "sha256": "bcf48a183205fc788d8e038ef1a730c0f69d7995e545cfa3bf6b7201a195bd5c"
     },
     {
       "bytes": 358,
@@ -143,6 +143,12 @@
       "mode": "0755",
       "path": "scripts/init-env.sh",
       "sha256": "733baf6df6fcde7731662d6698f3f19066440874211e2c0bd3f839b14af5e8a6"
+    },
+    {
+      "bytes": 1304,
+      "mode": "0644",
+      "path": "scripts/render_gateway.py",
+      "sha256": "91b299e7905a9a67598df80b241730fc8ff54976b601bfde0ac2cb968ab45fda"
     },
     {
       "bytes": 316,
@@ -301,6 +307,12 @@
       "sha256": "d4b10541af07dd40dcc478236e87033f87e7a908d652e2fe81166c58ee47ed0a"
     },
     {
+      "bytes": 531,
+      "mode": "0644",
+      "path": "src/sixsentences_server/api/asgi.py",
+      "sha256": "220345d16e7bed3e7fdac62a3dd61fb986a3aeca5168d7678aecea2b0b1f349a"
+    },
+    {
       "bytes": 330,
       "mode": "0644",
       "path": "src/sixsentences_server/api/assistant/__init__.py",
@@ -401,6 +413,12 @@
       "mode": "0644",
       "path": "src/sixsentences_server/api/datahub/repository_connections.py",
       "sha256": "c21ce601a5eca21b66424769038b7668d1848dbe54349aee8f9c44b51dc12c9b"
+    },
+    {
+      "bytes": 4266,
+      "mode": "0644",
+      "path": "src/sixsentences_server/api/gateway.py",
+      "sha256": "d6afe3e34633c7a91f7305c575d1a691508b22a9d53da9bc0612412bb962fef6"
     },
     {
       "bytes": 4584,
@@ -559,10 +577,10 @@
       "sha256": "add2612cf3d7cbc28459469a5e65cbb782b245ed5ac235f39bd0a3a4b4148c73"
     },
     {
-      "bytes": 7590,
+      "bytes": 7644,
       "mode": "0644",
       "path": "src/sixsentences_server/api/platform/openapi.py",
-      "sha256": "7c2b192f64e4d240e094e13a4c4a7ed038f4825aca7e62dd0815dbb5163d23f7"
+      "sha256": "26d256bb82e506aa69265a955317bde5de92a72426a4941a8b1ec6e306647639"
     },
     {
       "bytes": 49024,
@@ -655,10 +673,10 @@
       "sha256": "2f5e63f191a5302d263499f5b092526598f1a538f1716d0148b70e33631516f7"
     },
     {
-      "bytes": 4024,
+      "bytes": 5332,
       "mode": "0644",
       "path": "src/sixsentences_server/api/services.py",
-      "sha256": "8ba9d2217f590c3e4cdd806e46a13f54945346ca02f151e85d360ce2c65e4e36"
+      "sha256": "3e7d7a8510e641da0caefc97a99b173c9a3d3cd2c3c82e659c8652f895d6e7cf"
     },
     {
       "bytes": 97,
@@ -1363,10 +1381,10 @@
       "sha256": "cb335c38c85571e8eae7cf22a1d2c2a072a4dee5684f59a271d43ff1e2bbeb04"
     },
     {
-      "bytes": 53270,
+      "bytes": 53482,
       "mode": "0644",
       "path": "src/sixsentences_server/jobs.py",
-      "sha256": "7706725f4f34608a2dc8a98d12d014ffa6e1bf453c7f484f718dc73dc2531021"
+      "sha256": "6a7d6fc9304373d95da63c62ab2b0d6306c298efc74cdee5d5512014661a2346"
     },
     {
       "bytes": 50,
@@ -2413,6 +2431,12 @@
       "sha256": "99e33e7b1701f1f30c7071b08d7070d1f0e9a941592f81a99549c7c1545c7586"
     },
     {
+      "bytes": 2585,
+      "mode": "0644",
+      "path": "tests/test_gateway.py",
+      "sha256": "f0a19dfa382092f56e31601f4fe87041407d4b2381976b171d0e6cc578d6a51e"
+    },
+    {
       "bytes": 18310,
       "mode": "0644",
       "path": "tests/test_gemini_pricing.py",
@@ -2455,10 +2479,10 @@
       "sha256": "5a8a4bafc8494074910403ebf747a83264d08c2aa44d81306635ce0e15e880f4"
     },
     {
-      "bytes": 44419,
+      "bytes": 44935,
       "mode": "0644",
       "path": "tests/test_jobs.py",
-      "sha256": "bb9778e4ff54d0631462fa87cd625ea1eb5b564384865de5bd0bcdf80e61ae7b"
+      "sha256": "32abd395a3128116e2bbf592f7d478c2fced9a274ea721e7ac7775eb9c280841"
     },
     {
       "bytes": 22069,

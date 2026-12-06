@@ -11,7 +11,7 @@ ORG ?= My Lab
 FIRST_NAME ?=
 
 .DEFAULT_GOAL := help
-.PHONY: help up build-up down logs ps owner preflight doctor backup restore update test
+.PHONY: help up build-up down logs ps owner preflight doctor backup restore update test gateway
 
 help: ## Show the available targets
 	@awk 'BEGIN { FS = ":.*## " } /^[a-z-]+:.*## / { printf "  make %-12s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
@@ -28,21 +28,21 @@ down: ## Stop the stack and keep the volumes
 	$(COMPOSE) down
 
 logs: ## Follow the application logs
-	$(COMPOSE) logs --tail 100 --follow api worker web proxy
+	$(COMPOSE) logs --tail 100 --follow
 
 ps: ## Show container status
 	$(COMPOSE) ps
 
 owner: ## Create one tenant owner: make owner EMAIL=you@example.org
 	@test -n "$(EMAIL)" || { echo "set EMAIL, for example: make owner EMAIL=you@example.org" >&2; exit 2; }
-	$(COMPOSE) run --rm api six-community auth create-owner \
+	$(COMPOSE) run --rm ops six-community auth create-owner \
 		--email "$(EMAIL)" --org "$(ORG)" --first-name "$(FIRST_NAME)"
 
 preflight: ## Re-run the fail-closed configuration check
 	bash deploy/community/preflight.sh $(ENV_FILE)
 
 doctor: ## Report what the running deployment can actually do
-	$(COMPOSE) exec api six-community doctor
+	$(COMPOSE) run --rm --no-deps ops six-community doctor
 
 backup: ## Write an authenticated backup to SIX_BACKUP_DIR
 	bash deploy/community/backup.sh $(ENV_FILE)
@@ -69,3 +69,6 @@ update: ## Apply a newer checkout or newer published images
 
 test: ## Run the deployment script and boundary tests
 	bash deploy/community/test.sh
+
+gateway: ## Render the gateway routes of deploy/community/Caddyfile from api/gateway.py
+	cd services/api && uv run --frozen python scripts/render_gateway.py

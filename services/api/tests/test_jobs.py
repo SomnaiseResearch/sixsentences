@@ -574,6 +574,18 @@ def test_production_lanes_partition_every_registered_task() -> None:
     for index, tasks in enumerate(lanes):
         assert all(not tasks & other for other in lanes[index + 1 :])
     assert frozenset().union(*lanes) == jobs.worker_lane_tasks("all")
+
+
+
+def test_background_lane_group_serves_every_non_interactive_lane() -> None:
+    background = jobs.worker_lane_tasks("background")
+    expected = frozenset().union(
+        *(jobs.worker_lane_tasks(lane) for lane in ("documents", "compile", "media", "notifications"))
+    )
+    assert background == expected
+    assert not background & jobs.worker_lane_tasks("chat")
+    assert not background & jobs.worker_lane_tasks("research")
+    assert len("background") <= 16  # worker_replicas.lane is a 16-character column
     assert jobs.task_lane("_execute") == "research"
     assert jobs.task_lane("_execute_ask") == "chat"
     assert jobs.task_lane("_execute_extraction") == "documents"

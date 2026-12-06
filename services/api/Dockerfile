@@ -66,4 +66,5 @@ WORKDIR /workspace/services/api
 USER sixsentences
 EXPOSE 8000
 
-CMD ["uvicorn", "sixsentences_server.api.app:app", "--host", "0.0.0.0", "--port", "8000", "--ws", "websockets-sansio", "--ws-max-size", "16384", "--ws-max-queue", "8", "--ws-per-message-deflate", "false"]
+# SIX_SERVICE picks the deployable (identity, library, research, ...); "all" serves every route.
+CMD ["uvicorn", "--factory", "sixsentences_server.api.asgi:create", "--host", "0.0.0.0", "--port", "8000", "--ws", "websockets-sansio", "--ws-max-size", "16384", "--ws-max-queue", "8", "--ws-per-message-deflate", "false"]

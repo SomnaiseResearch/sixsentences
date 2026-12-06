@@ -1,9 +1,9 @@
-"""Platform service: openapi routes (1 operation under /public-api)."""
+"""Platform service: the public API contract (1 operation under /public-api)."""
 
 import copy
 from typing import Any
 
-from fastapi import APIRouter, FastAPI, Request
+from fastapi import APIRouter, FastAPI
 from fastapi.responses import JSONResponse
 
 import sixsentences_server
@@ -174,10 +174,12 @@ def build_router(ctx: AppContext) -> APIRouter:
     router = APIRouter(dependency_overrides_provider=ctx.app)
 
     @router.get("/public-api/openapi.json", include_in_schema=False)
-    def public_api_openapi(request: Request) -> JSONResponse:
+    def public_api_openapi() -> JSONResponse:
         """Publish only the operations that scoped API keys may call."""
+        from sixsentences_server.api.services import contract_app
+
         return JSONResponse(
-            _public_api_openapi(request.app), headers={"Cache-Control": "public, max-age=300"}
+            _public_api_openapi(contract_app()), headers={"Cache-Control": "public, max-age=300"}
         )
 
     return router

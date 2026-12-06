@@ -207,6 +207,7 @@ def main() -> None:
         if not key.startswith(("SIX_", "POSTGRES_", "COMPOSE_"))
     }
     environment["COMPOSE_PROJECT_NAME"] = project
+    environment["COMPOSE_PROFILES"] = "all-in-one"
     environment["SIX_BIND_ADDRESS"] = "127.0.0.1"
     environment["SIX_ENFORCE_LEGAL_ACCEPTANCE"] = "true"
     environment["SIX_HTTP_PORT"] = "80"
