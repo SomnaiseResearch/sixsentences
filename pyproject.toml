@@ -32,8 +32,8 @@ classifiers = [
 ]
 dependencies = [
     "duckdb==1.5.5",
-    "httpx==0.28.1",
-    "pydantic==2.13.5",
+    "httpx==0.29.0",
+    "pydantic==2.14.4",
 ]
 
 [project.scripts]
@@ -48,13 +48,13 @@ Changelog = "https://github.com/SomnaiseResearch/sixsentences/blob/main/CHANGELO
 
 [dependency-groups]
 dev = [
-    "mypy==2.3.1",
-    "pytest==9.1.1",
-    "ruff==0.16.7",
+    "mypy==2.4.1",
+    "pytest==9.2.0",
+    "ruff==0.17.3",
 ]
 
 [build-system]
-requires = ["hatchling==1.32.0"]
+requires = ["hatchling==1.32.4"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]

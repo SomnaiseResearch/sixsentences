@@ -38,8 +38,8 @@ on-device language support depends on the installed macOS speech assets.
 - on-device Apple Speech support for the chosen recognition language.
 
 Sparkle is the only Swift package dependency. Both `Package.swift` and
-`Package.resolved` pin version `2.9.6` and revision
-`ac2def288cbff5cfc7df3ffef6abdf45b72bcb0a` exactly. Its complete notices are
+`Package.resolved` pin version `2.10.1` and revision
+`ab7d71291238df6e0492143b120c9b696a35f603` exactly. Its complete notices are
 bundled in `AppBundle/ThirdPartyNotices.txt` and summarized in the repository
 [`THIRD_PARTY_NOTICES.md`](../../THIRD_PARTY_NOTICES.md).
 

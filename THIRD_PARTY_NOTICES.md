@@ -104,7 +104,7 @@ selling the fonts by themselves.
 The npm lockfile for this release records:
 
 - platform-specific optional `@img/sharp-libvips-*` packages at version
-  `1.3.3` with the license identifier `LGPL-3.0-or-later`, reached through
+  `1.3.5` with the license identifier `LGPL-3.0-or-later`, reached through
   the optional `sharp` dependency graph; and
 - `lightningcss` and platform-specific `lightningcss-*` packages at version
   `1.32.0` with the license identifier `MPL-2.0` (Mozilla Public License
@@ -131,8 +131,8 @@ provided by the user's Chromium-based browser and are not redistributed here.
 ## macOS Companion
 
 The Companion package depends directly on
-[Sparkle 2.9.6](https://github.com/sparkle-project/Sparkle/tree/2.9.6), pinned to
-Git revision `ac2def288cbff5cfc7df3ffef6abdf45b72bcb0a`. Sparkle is available
+[Sparkle 2.10.1](https://github.com/sparkle-project/Sparkle/tree/2.10.1), pinned to
+Git revision `ab7d71291238df6e0492143b120c9b696a35f603`. Sparkle is available
 under the MIT License and includes separately noticed components under
 permissive licenses. The complete upstream notices distributed with the
 Companion are committed at

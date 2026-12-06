@@ -64,9 +64,9 @@ grep -Rq '/companion/paper-chats' "$PROJECT_DIR/Tests" \
 grep -Rq 'testExplicitPurgeDeletesEveryRecoveryFileEvenWhenUnreadable' "$PROJECT_DIR/Tests" \
     || fail "complete local recovery-purge coverage is missing"
 
-grep -Fq 'exact: "2.9.6"' "$PROJECT_DIR/Package.swift" \
+grep -Fq 'exact: "2.10.1"' "$PROJECT_DIR/Package.swift" \
     || fail "Sparkle must stay exactly pinned"
-grep -Fq '"revision" : "ac2def288cbff5cfc7df3ffef6abdf45b72bcb0a"' \
+grep -Fq '"revision" : "ab7d71291238df6e0492143b120c9b696a35f603"' \
     "$PROJECT_DIR/Package.resolved" \
     || fail "Package.resolved no longer resolves the reviewed Sparkle revision"
 

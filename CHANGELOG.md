@@ -155,6 +155,21 @@ equivalents for Python package metadata.
   Zotero and Citavi cards with one card per connected library; webhook event chips; and
   a danger zone whose "delete all chats" is offered to owners only. The hosted billing,
   plan and usage parts are not included.
+- Update the Python engine to httpx 0.29.0 and pydantic 2.14.4, with mypy 2.4.1, pytest
+  9.2.0, Ruff 0.17.3 and hatchling 1.32.4, and the API to FastAPI 0.143.5, SQLAlchemy 2.1.5,
+  Alembic 1.20.0 and uvicorn 0.54.0, together with the httpx and pydantic pins it shares
+  with the engine. SQLAlchemy 2.1 no longer installs greenlet, which the API never used, and
+  FastAPI 0.143 adds `opentelemetry-api`, which does nothing without a tracing provider.
+- Update the web client to Next.js 16.5.0, React 19.3.1, Motion 13.4.4, Radix UI 1.8.1,
+  lucide-react 1.86.0, TanStack Query 5.108.4 and `@react-pdf/renderer` 4.9.2, and the shadcn
+  CLI to 4.24.1, which no longer installs the MCP SDK, Express and Hono. Tailwind CSS stays at
+  4.3.3: from 4.3.4 on it loads the ES-module-only magic-string 1 through `require()`, which
+  Node 22.9, the version CI tests and `engines` allows, cannot do, so `next build` fails there.
+- Update the pinned workflow actions (setup-uv 10.4.2, setup-node 7.2.0, CodeQL 4.39.5,
+  dependency-review 5.0.1, download-artifact 8.0.2 and the TruffleHog action 3.100.1) and the
+  macOS Companion's Sparkle to 2.10.1, which requires macOS 12 where the Companion requires 14.
+  The TruffleHog `action.yml` is unchanged between the two pins, and the scanner itself stays
+  at the pinned 3.97.4.
 
 ### Fixed
 
@@ -317,6 +332,20 @@ equivalents for Python package metadata.
 - Lock certifi 2026.10.19 and Pillow 13.0.0, past GHSA-6q48-6c7w-9gw2 (certifi bundled emSign
   root certificates that were compromised) and CVE-2026-112403 (Pillow). Both failed the
   dependency and container scans for every change.
+- Lock pypdf 6.21.4, past the 18 advisories against 6.19.0 published between 2026-10-21 and
+  2026-10-30, among them GHSA-5849-834g-hvw5, GHSA-cggf-277g-3q54 and GHSA-62m5-6wh8-28x7;
+  the API parses uploaded PDFs with it. Since 6.21.3 pypdf counts the pages of a decrypted
+  file from its validated page tree, so a PDF with only an owner password whose tree holds no
+  page is refused with "the PDF does not contain any pages", the answer the same file gets
+  without encryption, instead of as structurally invalid.
+- Lock opentelemetry-api 1.45.2 (GHSA-mf5v-w3w3-f6cg, GHSA-xcq7-p3pf-p88h), which FastAPI now
+  requires, and Mako 1.4.2 (GHSA-5639-2j2p-m4mx, Windows only), which Alembic requires.
+- Raise the web override for sharp from 0.35.4 to 0.35.6, past GHSA-wq5f-xc86-pv6w in its
+  bundled librsvg; the exact 0.35.4 had also held sharp below the 0.35.5 that Next.js asked
+  for. Pin source-map-js 1.2.2 (GHSA-68fv-2mgg-jv7q). `npm audit --omit=dev` reported both as
+  high and now reports nothing, and the full `npm audit` is clean as well after updates to
+  undici, ip-address 10.7.7, systeminformation, fast-uri, brace-expansion, minimatch,
+  postcss-selector-parser and zod in the build and development tools.
 
 ## [0.2.0-alpha.4] - 2026-10-01
 

@@ -987,16 +987,24 @@ def test_permission_encrypted_pdf_still_meets_the_page_limit(
 
 
 def test_permission_encrypted_pdf_still_needs_a_resolvable_page_tree() -> None:
-    # The page tree counts one kid that is not a /Page, so walking the decrypted
-    # tree fails. The page-tree checks must run after decryption as before it.
-    writer = pypdf.PdfWriter(clone_from=pypdf.PdfReader(BytesIO(_mini_pdf("Odd page"))))
-    writer.pages[0][NameObject("/Type")] = NameObject("/Template")
-    writer.encrypt(user_password="", owner_password="owner", algorithm="RC4-128")
-    out = BytesIO()
-    writer.write(out)
+    # The page tree counts one kid that is not a /Page, so it resolves to no
+    # page. The page-tree checks must run after decryption as before it: the
+    # encrypted file is refused for the same reason as the same tree in clear.
+    def odd_tree(*, encrypt: bool) -> bytes:
+        writer = pypdf.PdfWriter(clone_from=pypdf.PdfReader(BytesIO(_mini_pdf("Odd page"))))
+        writer.pages[0][NameObject("/Type")] = NameObject("/Template")
+        if encrypt:
+            writer.encrypt(user_password="", owner_password="owner", algorithm="RC4-128")
+        out = BytesIO()
+        writer.write(out)
+        return out.getvalue()
 
-    with pytest.raises(UploadError, match="not a structurally valid PDF"):
-        validate_pdf_structure(out.getvalue())
+    with pytest.raises(UploadError) as in_clear:
+        validate_pdf_structure(odd_tree(encrypt=False))
+    with pytest.raises(UploadError) as encrypted:
+        validate_pdf_structure(odd_tree(encrypt=True))
+
+    assert str(encrypted.value) == str(in_clear.value) == "the PDF does not contain any pages"
 
 
 def test_encrypted_pdf_whose_content_cannot_be_decrypted_here_is_refused(
