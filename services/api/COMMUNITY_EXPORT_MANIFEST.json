@@ -109,10 +109,10 @@
       "sha256": "6d9ad22d8824410fd425aa15f67b889f2b18b4ccc36392e2e0e71e332b991aed"
     },
     {
-      "bytes": 1938,
+      "bytes": 1937,
       "mode": "0644",
       "path": "pyproject.toml",
-      "sha256": "cdd97be6abdccbcd9fe6eba188dad390657d654958f6a5599c34f0fda967fd26"
+      "sha256": "fda0c4bb7297d23699abc9115276f93cca8af8fe655ebc8ef45c83a6047e2cb4"
     },
     {
       "bytes": 79,
@@ -2437,10 +2437,10 @@
       "sha256": "4f31a0178a0bd843942f6f38703d096f1a4745482897f7df36d1f0aa43ef84e0"
     },
     {
-      "bytes": 83610,
+      "bytes": 83986,
       "mode": "0644",
       "path": "tests/test_documents.py",
-      "sha256": "558a560db9d7d65954186889b3f8fe5d55751e927ecc0b7fdfa41d7bfeae112d"
+      "sha256": "221bdc9c92a66dbbbdd75130831fdd6be3317b5dceb25db71b3ac12442e0a8db"
     },
     {
       "bytes": 6086,
@@ -3259,10 +3259,10 @@
       "sha256": "ba7b195b1df3e437df62a3de15a7f0747df6f1c29d5c8aa4c0552c7b2ee57111"
     },
     {
-      "bytes": 265750,
+      "bytes": 263125,
       "mode": "0644",
       "path": "uv.lock",
-      "sha256": "bcab384e6ebc42468c02689d991ae8ecf1f6cd4223e85d80f34121dacfe9db1e"
+      "sha256": "9b83428ccf207f2e8aefdefb31d6689af4dac86f38b276447b7040999cc00f02"
     }
   ],
   "format": 1,

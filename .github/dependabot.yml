@@ -147,6 +147,13 @@ updates:
       - dependency-name: "@types/node"
         update-types:
           - version-update:semver-major
+      # Tailwind 4.3.4 and later load the ESM-only magic-string with require(),
+      # which needs Node 22.12; CI and the image run Node 22.9 until #97 moves
+      # the runtime, so the web build would fail.
+      - dependency-name: tailwindcss
+        versions: [">= 4.3.4"]
+      - dependency-name: "@tailwindcss/postcss"
+        versions: [">= 4.3.4"]
     groups:
       web-minor-patch:
         applies-to: version-updates

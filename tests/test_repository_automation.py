@@ -574,7 +574,7 @@ def test_security_workflow_scans_complete_history_without_provider_calls() -> No
         encoding="utf-8"
     )
 
-    assert "trufflesecurity/trufflehog@363923b901c911a9164f50b6c423f47c15372b1c" in workflow
+    assert "trufflesecurity/trufflehog@4ef51f69ca6347aaa76a5e64a87eac9c0c909f71" in workflow
     assert "version: 3.97.4" in workflow
     assert 'base: ""' in workflow
     assert "head: ${{ github.sha }}" in workflow
