@@ -123,6 +123,7 @@ def _no_provider_keys(monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setenv(spec.key_env, "")
     monkeypatch.setenv("SIX_WEBSEARCH_API_KEY", "")
     monkeypatch.setenv("SIX_TYPESAFE_API_KEY", "")
+    monkeypatch.setenv("SIX_LATEX_SERVICE_URL", "")
 
 
 _LOCAL_HOSTS = frozenset({"testserver", "localhost", "127.0.0.1", "::1"})

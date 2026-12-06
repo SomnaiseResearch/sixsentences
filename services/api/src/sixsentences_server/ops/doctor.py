@@ -14,6 +14,8 @@ result can be pasted into an issue.
 
 from __future__ import annotations
 
+import shlex
+import shutil
 import smtplib
 from dataclasses import dataclass
 from pathlib import Path
@@ -23,6 +25,7 @@ from sqlalchemy import inspect, text
 
 from sixsentences_server.config import Settings, get_settings
 from sixsentences_server.core.db import Base, db_session
+from sixsentences_server.writer import latex_service
 
 CheckState = Literal["ok", "off", "failed"]
 _PROBE_NAME = ".sixsentences-doctor-probe"
@@ -101,6 +104,20 @@ def _mail_check(settings: Settings) -> Check:
     return Check("mail", "ok", f"{settings.smtp_host}:{settings.smtp_port} accepted a session")
 
 
+def _latex_check(settings: Settings) -> Check:
+    """Report what compiles manuscripts: the LaTeX service, a local engine, or nothing."""
+    service_url = settings.latex_service_url.strip()
+    if service_url:
+        problem = latex_service.service_ready(service_url)
+        if problem is None:
+            return Check("LaTeX", "ok", "the LaTeX service compiles manuscripts")
+        return Check("LaTeX", "failed", f"the LaTeX service is {problem}")
+    engine = shlex.split(settings.tectonic_cmd)[:1]
+    if engine and shutil.which(engine[0]):
+        return Check("LaTeX", "ok", "manuscripts compile with the local engine")
+    return Check("LaTeX", "off", "no LaTeX service or local engine; manuscripts cannot compile")
+
+
 def _provider_checks(settings: Settings) -> list[Check]:
     """Report what each optional integration would do, never its credential."""
 
@@ -175,6 +192,7 @@ def run_doctor(settings: Settings | None = None) -> list[Check]:
         _database_check(),
         _storage_check(active.data_dir),
         _mail_check(active),
+        _latex_check(active),
         *_provider_checks(active),
     ]
 

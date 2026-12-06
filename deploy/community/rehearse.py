@@ -8,6 +8,7 @@ Never starts a daemon, accepts existing environments, or targets existing stacks
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
 import json
 import os
@@ -84,6 +85,7 @@ def sanitized_service_states(payload: str) -> list[dict[str, object]]:
             "worker",
             "migrate",
             "postgres",
+            "latex",
             "web",
             "proxy",
         }:
@@ -213,6 +215,8 @@ def main() -> None:
     environment["SIX_HTTP_PORT"] = "80"
     environment["SIX_HTTPS_PORT"] = "18443"
     environment["SIX_WEB_IMAGE"] = args.web_image
+    latex_image = f"sixsentences-community-latex:{project}"
+    environment["SIX_LATEX_IMAGE"] = latex_image
 
     def run(command: list[str], *, data: bytes | None = None) -> str:
         result = subprocess.run(
@@ -319,6 +323,7 @@ def main() -> None:
             health()
 
         try:
+            run(["docker", "build", "--load", "--tag", latex_image, str(ROOT / "services/latex")])
             # Resolve the old release once and record its immutable local image ID.
             run(["docker", "pull", args.upgrade_from])
             baseline = run(
@@ -464,6 +469,8 @@ def main() -> None:
             # The random project was verified absent before creation. These are
             # only this invocation's synthetic volumes, never operator state.
             run(compose + ["down", "--volumes", "--remove-orphans", "--timeout", "30"])
+            with contextlib.suppress(RuntimeError):
+                run(["docker", "image", "rm", latex_image])
 
 
 if __name__ == "__main__":

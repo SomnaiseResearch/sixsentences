@@ -7,6 +7,11 @@ main.tex and references.bib; stdout/stderr are parsed into friendly error
 entries so the editor can show "line 12: Undefined control sequence" instead
 of a TeX log wall. A missing engine degrades to an honest, actionable error.
 
+When SIX_LATEX_SERVICE_URL is set, the same prepared project tree is compiled
+by the standalone LaTeX service instead, and SyncTeX lookups go there too. The
+service runs the engine in its own container, away from this process and its
+secrets; results map to the same CompileResult and user-facing messages.
+
 Every template below is verified to compile cleanly with tectonic against an
 empty references.bib, so the first compile of a fresh document always works.
 """
@@ -25,7 +30,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+import httpx
+
+from sixsentences_server.config import get_settings
 from sixsentences_server.llm.base import LLMCancelledError
+from sixsentences_server.writer import latex_service
 
 # generous: tectonic's FIRST run downloads LaTeX packages into its cache
 _COMPILE_TIMEOUT = 300
@@ -177,14 +186,21 @@ def compile_document(
     text_files: dict[str, str] | None = None,
     cancel_check: Callable[[], bool] | None = None,
     timeout_seconds: int = _COMPILE_TIMEOUT,
+    service_url: str | None = None,
+    http: httpx.Client | None = None,
 ) -> CompileResult:
-    """Compile a complete project rooted at main.tex with the engine."""
+    """Compile a complete project rooted at main.tex with the engine.
+
+    ``service_url`` overrides SIX_LATEX_SERVICE_URL; an empty URL runs the
+    engine in this process. ``http`` lets tests inject a transport.
+    """
+    remote_url = _latex_service_url(service_url)
     with tempfile.TemporaryDirectory(prefix="sixwriter-") as workdir:
         # macOS exposes /var through /private/var; the engine records the
         # canonical path in SyncTeX, so normalize the working root first.
         root = Path(workdir).resolve()
         argv = shlex.split(command)
-        is_tectonic = bool(argv and "tectonic" in Path(argv[0]).name)
+        is_tectonic = bool(remote_url) or bool(argv and "tectonic" in Path(argv[0]).name)
         compile_files = _with_unique_nested_asset_aliases(files or {})
         compile_content = _resolve_project_graphic_extensions(content, compile_files)
         if is_tectonic:
@@ -206,6 +222,14 @@ def compile_document(
             target = root.joinpath(*relative.parts)
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(blob)
+        if remote_url:
+            return _compile_with_service(
+                root,
+                remote_url,
+                timeout_seconds=timeout_seconds,
+                cancel_check=cancel_check,
+                http=http,
+            )
         try:
             process_env: dict[str, str] | None = None
             if is_tectonic:
@@ -243,28 +267,9 @@ def compile_document(
                     timeout_seconds=timeout_seconds,
                 )
         except FileNotFoundError:
-            return CompileResult(
-                ok=False,
-                errors=[
-                    {
-                        "line": None,
-                        "message": "No LaTeX engine on this host. Install "
-                        "tectonic (or set SIX_TECTONIC_CMD) and compile again.",
-                    }
-                ],
-                log_tail="engine not found",
-            )
+            return _engine_missing_result()
         except subprocess.TimeoutExpired:
-            return CompileResult(
-                ok=False,
-                errors=[
-                    {
-                        "line": None,
-                        "message": f"Compilation timed out after {timeout_seconds}s.",
-                    }
-                ],
-                log_tail="timeout",
-            )
+            return _timeout_result(timeout_seconds)
         log = (completed.stdout or "") + "\n" + (completed.stderr or "")
         pdf_path = root / "main.pdf"
         if completed.returncode == 0 and pdf_path.exists():
@@ -287,10 +292,113 @@ def compile_document(
                 synctex=normalized_synctex,
                 log_tail=log[-2000:],
             )
-        errors = parse_errors(log) or [
-            {"line": None, "message": "Compilation failed; see the log."}
-        ]
-        return CompileResult(ok=False, errors=errors, log_tail=log[-2000:])
+        return _failed_result(log)
+
+
+def _engine_missing_result() -> CompileResult:
+    return CompileResult(
+        ok=False,
+        errors=[
+            {
+                "line": None,
+                "message": "No LaTeX engine on this host. Install "
+                "tectonic (or set SIX_TECTONIC_CMD) and compile again.",
+            }
+        ],
+        log_tail="engine not found",
+    )
+
+
+def _timeout_result(timeout_seconds: int) -> CompileResult:
+    return CompileResult(
+        ok=False,
+        errors=[
+            {
+                "line": None,
+                "message": f"Compilation timed out after {timeout_seconds}s.",
+            }
+        ],
+        log_tail="timeout",
+    )
+
+
+def _failed_result(log: str) -> CompileResult:
+    errors = parse_errors(log) or [{"line": None, "message": "Compilation failed; see the log."}]
+    return CompileResult(ok=False, errors=errors, log_tail=log[-2000:])
+
+
+def _service_failure(message: str, log_tail: str) -> CompileResult:
+    return CompileResult(ok=False, errors=[{"line": None, "message": message}], log_tail=log_tail)
+
+
+def _latex_service_url(service_url: str | None) -> str:
+    configured = get_settings().latex_service_url if service_url is None else service_url
+    return configured.strip().rstrip("/")
+
+
+def _compile_with_service(
+    root: Path,
+    service_url: str,
+    *,
+    timeout_seconds: int,
+    cancel_check: Callable[[], bool] | None,
+    http: httpx.Client | None,
+) -> CompileResult:
+    """Compile the prepared tree under ``root`` on the LaTeX service.
+
+    The service already strips its compile directory from the SyncTeX data,
+    so the result matches a local compile of the same tree.
+    """
+
+    tree = {
+        path.relative_to(root).as_posix(): path.read_bytes()
+        for path in sorted(root.rglob("*"))
+        if path.is_file()
+    }
+    try:
+        outcome = latex_service.compile_project(
+            service_url,
+            tree,
+            timeout_seconds=timeout_seconds,
+            cancel_check=cancel_check,
+            http=http,
+        )
+    except latex_service.LatexServiceBusyError:
+        return _service_failure(
+            "The LaTeX compile service is busy. Compile again in a moment.",
+            "compile service busy",
+        )
+    except latex_service.LatexServiceError:
+        return _service_failure(
+            "The LaTeX compile service is unavailable. Compile again shortly.",
+            "compile service unavailable",
+        )
+    if outcome.cancel_requested:
+        raise LLMCancelledError("manuscript candidate compilation cancelled")
+    return _service_result(outcome, timeout_seconds)
+
+
+def _service_result(outcome: latex_service.ServiceCompile, timeout_seconds: int) -> CompileResult:
+    """Map a service outcome to the result a local compile would have given."""
+
+    if outcome.error == "" and outcome.pdf is not None:
+        return CompileResult(
+            ok=True, pdf=outcome.pdf, synctex=outcome.synctex, log_tail=outcome.log[-2000:]
+        )
+    if outcome.error == "timeout":
+        return _timeout_result(timeout_seconds)
+    if outcome.error == "engine_missing":
+        return _engine_missing_result()
+    if outcome.error == "invalid_project":
+        return _service_failure(
+            f"The LaTeX compile service rejected the project: {outcome.log}",
+            outcome.log[-2000:],
+        )
+    if outcome.error == "cancelled":
+        return _service_failure(
+            "The compilation was interrupted. Compile again.", "compile interrupted"
+        )
+    return _failed_result(outcome.log)
 
 
 def _run_cancellable_compile(
@@ -378,10 +486,31 @@ def _synctex_fields(output: str) -> dict[str, str]:
 
 
 def synctex_forward(
-    *, pdf: bytes, synctex: bytes, path: str, line: int, column: int = 1
+    *,
+    pdf: bytes,
+    synctex: bytes,
+    path: str,
+    line: int,
+    column: int = 1,
+    service_url: str | None = None,
+    http: httpx.Client | None = None,
 ) -> dict[str, Any] | None:
     """Map a source location to the first matching PDF rectangle."""
 
+    remote_url = _latex_service_url(service_url)
+    if not remote_url:
+        return _local_synctex_forward(pdf=pdf, synctex=synctex, path=path, line=line, column=column)
+    try:
+        return latex_service.synctex_forward(
+            remote_url, pdf=pdf, synctex=synctex, path=path, line=line, column=column, http=http
+        )
+    except latex_service.LatexServiceError as exc:
+        raise _synctex_unavailable(exc) from exc
+
+
+def _local_synctex_forward(
+    *, pdf: bytes, synctex: bytes, path: str, line: int, column: int
+) -> dict[str, Any] | None:
     with tempfile.TemporaryDirectory(prefix="sixwriter-sync-") as workdir:
         root = Path(workdir)
         (root / "main.pdf").write_bytes(pdf)
@@ -423,10 +552,31 @@ def synctex_forward(
 
 
 def synctex_inverse(
-    *, pdf: bytes, synctex: bytes, page: int, x: float, y: float
+    *,
+    pdf: bytes,
+    synctex: bytes,
+    page: int,
+    x: float,
+    y: float,
+    service_url: str | None = None,
+    http: httpx.Client | None = None,
 ) -> dict[str, Any] | None:
     """Map a PDF coordinate in big points back to a project source line."""
 
+    remote_url = _latex_service_url(service_url)
+    if not remote_url:
+        return _local_synctex_inverse(pdf=pdf, synctex=synctex, page=page, x=x, y=y)
+    try:
+        return latex_service.synctex_inverse(
+            remote_url, pdf=pdf, synctex=synctex, page=page, x=x, y=y, http=http
+        )
+    except latex_service.LatexServiceError as exc:
+        raise _synctex_unavailable(exc) from exc
+
+
+def _local_synctex_inverse(
+    *, pdf: bytes, synctex: bytes, page: int, x: float, y: float
+) -> dict[str, Any] | None:
     with tempfile.TemporaryDirectory(prefix="sixwriter-sync-") as workdir:
         root = Path(workdir)
         (root / "main.pdf").write_bytes(pdf)
@@ -461,6 +611,12 @@ def synctex_inverse(
             "line": int(fields["Line"]),
             "column": int(fields.get("Column", "0")),
         }
+
+
+def _synctex_unavailable(exc: latex_service.LatexServiceError) -> SynctexUnavailableError:
+    if isinstance(exc, latex_service.SynctexMissingError):
+        return SynctexUnavailableError("the SyncTeX utility is not installed")
+    return SynctexUnavailableError("the LaTeX compile service is unavailable")
 
 
 # -- templates ---------------------------------------------------------------

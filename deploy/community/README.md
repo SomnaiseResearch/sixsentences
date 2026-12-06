@@ -1,11 +1,12 @@
 # Self-hosting SixSentences
 
 This is the small reference deployment for one community installation. It runs
-PostgreSQL, one API process, one all-lanes background worker, the open web
-client and Caddy. PostgreSQL remains only on an internal backend network. The
-API publishes no host port and Caddy reaches it over that backend; the API and
-worker also use a separate outbound network for operator-selected providers.
-Caddy is the only public service.
+PostgreSQL, the API services and background workers (see [Topology](#topology)),
+a LaTeX compile service, the open web client and Caddy. PostgreSQL remains only on
+an internal backend network. The API publishes no host port and Caddy reaches it
+over that backend; the API services and workers also use a separate outbound
+network for operator-selected providers, which the LaTeX service uses to download
+TeX packages into its cache volume. Caddy is the only public service.
 
 The deployment creates no account with any SixSentences-operated service. Mail,
 scholarly metadata, model processing, speech processing and optional document
@@ -45,7 +46,11 @@ The workspace starts without downloading a literature corpus or contacting a
 model provider. Corpus-dependent literature searches remain unavailable until
 the operator imports a corpus; its status remains visible in operator diagnostics.
 API readiness requires the database, storage, queue and a live background worker.
-Both API and worker start after migration, without waiting on each other.
+API services and workers start after migration without waiting on each other or
+on the LaTeX service. Writer compiles, interview reports and SyncTeX lookups run
+in the LaTeX service; the API image carries no TeX toolchain, so a stopped LaTeX
+service makes compiles fail with a clear message and leaves everything else
+working.
 
 After the unified release workflow checks and attaches `IMAGE_DIGESTS` and its
 runtime evidence before publication, a release supplies an API image and a
@@ -58,6 +63,9 @@ export SIX_API_IMAGE=ghcr.io/somnaiseresearch/community-api:$RELEASE
 export SIX_WEB_IMAGE=ghcr.io/somnaiseresearch/community-web:$RELEASE-localhost
 bash deploy/community/quickstart.sh --pull
 ```
+
+Releases do not publish a LaTeX service image yet, so the first start also builds
+`services/latex` from this checkout.
 
 The web client bakes `SIX_PUBLIC_ORIGIN` and `SIX_PUBLIC_API_URL` at build time,
 so a published web image serves only the origin it was built for. A TLS

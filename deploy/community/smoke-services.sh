@@ -15,12 +15,15 @@ REPOSITORY_ROOT="$(CDPATH= cd -- "$SCRIPT_DIR/../.." && pwd -P)"
 WORKDIR="$(mktemp -d)"
 ENV_FILE="$WORKDIR/selfhost.env"
 PROJECT="six-smoke-$(od -An -N6 -tx1 /dev/urandom | tr -d ' \n')"
+# The LaTeX service is built from this checkout under a tag of its own.
+LATEX_IMAGE="sixsentences-community-latex:$PROJECT"
 compose() {
-  COMPOSE_PROJECT_NAME="$PROJECT" SIX_API_IMAGE="$1" SIX_WEB_IMAGE="$2" \
+  COMPOSE_PROJECT_NAME="$PROJECT" SIX_API_IMAGE="$1" SIX_WEB_IMAGE="$2" SIX_LATEX_IMAGE="$LATEX_IMAGE" \
     docker compose --env-file "$ENV_FILE" --file "$REPOSITORY_ROOT/compose.yaml" "${@:3}"
 }
 cleanup() {
   compose "$API_IMAGE" "$WEB_IMAGE" down --volumes --remove-orphans --timeout 30 >/dev/null 2>&1 || true
+  docker image rm "$LATEX_IMAGE" >/dev/null 2>&1 || true
   rm -rf -- "$WORKDIR"
 }
 API_IMAGE="$1"
@@ -29,6 +32,7 @@ trap cleanup EXIT
 
 bash "$SCRIPT_DIR/init-env.sh" --local --output "$ENV_FILE" >/dev/null
 grep -q '^COMPOSE_PROFILES=services$' "$ENV_FILE"
+docker build --quiet --tag "$LATEX_IMAGE" "$REPOSITORY_ROOT/services/latex" >/dev/null
 compose "$API_IMAGE" "$WEB_IMAGE" up --no-build --detach --wait --wait-timeout 240 >/dev/null
 
 expect() {
