@@ -5370,6 +5370,31 @@ _AGENT_RESEARCH_TOOLS = (
     "citation_graph",
     "author_lookup",
 )
+_EVIDENCE_SEARCH_TOOLS = frozenset({"find_papers", "web_search"})
+_INFORMATION_REQUEST = re.compile(
+    r"(?:^|[.!?;:,\n]\s*|\b(?:und|and|aber|but|also|so|dann|then)\s+)"
+    r"(?:was|wie|warum|wieso|weshalb|welche[nmrs]?|wer|wo|wann|wozu|inwiefern|"
+    r"what|how|why|which|who|where|when)\b"
+    r"|\b(?:gibt\s+es|is\s+there|are\s+there|erkl(?:ä|ae)r\w*|beschreib\w*|"
+    r"definier\w*|explain\w*|describe\w*|define\w*|tell\s+me\s+about|"
+    r"(?:ü|ue)berblick\w*|overview)\b",
+    re.IGNORECASE,
+)
+_SMALL_TALK_REQUEST = re.compile(
+    r"\b(?:wie\s+geht(?:'?s|\s+es)|how\s+are\s+you|wer\s+bist\s+du|who\s+are\s+you)\b",
+    re.IGNORECASE,
+)
+
+
+def _information_request(question: str) -> bool:
+    """Whether the message asks to learn about a topic, not to chat.
+
+    Such a request needs evidence before it is answered. A turn without any
+    sources must therefore search before it writes the answer, as a quick
+    answer run does, instead of answering from the model's memory.
+    """
+
+    return bool(_INFORMATION_REQUEST.search(question) and not _SMALL_TALK_REQUEST.search(question))
 
 
 def _agent_research_schema(tool: str) -> dict[str, Any]:
@@ -5485,8 +5510,11 @@ class _QuickAnswerResearchDecisionPool:
 
     The underlying model still receives the complete current tool catalog and
     every persisted ``ToolStep`` observation through ``_decide_tool``.  This
-    adapter only normalizes its existing flat JSON into the provider-neutral
-    Decide -> Act -> Observe contract used by the shared runner.
+    adapter normalizes its existing flat JSON into the provider-neutral
+    Decide -> Act -> Observe contract used by the shared runner. It also keeps
+    two evidence rules: a search the router asks for on a surface this turn
+    withholds runs on the offered surface, and a request that needs evidence
+    does not finish before any evidence exists.
     """
 
     def __init__(
@@ -5509,6 +5537,7 @@ class _QuickAnswerResearchDecisionPool:
         decision_controller: Callable[[], dict[str, Any] | None] | None = None,
         approved_web_query: str | None = None,
         research_plan: ResearchPlan | None = None,
+        require_evidence: bool = False,
     ) -> None:
         self.pool = pool
         self.request = request
@@ -5527,6 +5556,7 @@ class _QuickAnswerResearchDecisionPool:
         self.decision_controller = decision_controller
         self.approved_web_query = approved_web_query
         self.research_plan = research_plan
+        self.require_evidence = require_evidence
         self.validation_feedback = ""
         self.deferred_decision: dict[str, Any] | None = None
 
@@ -5577,10 +5607,13 @@ class _QuickAnswerResearchDecisionPool:
                     extension_gate=len(self.steps) >= self.base_tool_calls,
                 )
 
+        decision = self._offered_search_decision(decision, runner_available)
         required_searches = self.required_searches()
         if self.coverage_search_count() < required_searches and (
             bool(feedback) or bool(decision and decision.get("action") == "tool")
         ):
+            decision = self._ensure_search_decision(decision, runner_available)
+        if self._needs_first_evidence(decision, runner_available):
             decision = self._ensure_search_decision(decision, runner_available)
 
         if (
@@ -5637,6 +5670,67 @@ class _QuickAnswerResearchDecisionPool:
             step.tool in {"find_papers", "web_search"} and evidence_bearing(step)
             for step in [*self.prior_steps, *self.steps]
         )
+
+    def _has_evidence(self) -> bool:
+        """Whether any source, search receipt or page read can ground the answer."""
+
+        if self.works() or self.coverage_search_count():
+            return True
+        return any(
+            step.tool == "read_webpage"
+            and step.status == "completed"
+            and any(
+                isinstance(result.get("url"), str) and not result.get("error")
+                for result in step.results
+            )
+            for step in self.steps
+        )
+
+    def _needs_first_evidence(
+        self,
+        decision: dict[str, Any] | None,
+        available: dict[str, str],
+    ) -> bool:
+        """Whether a finish must become a search because nothing grounds it yet.
+
+        This applies to requests that need evidence and only while a search
+        surface is offered. After three search attempts without a result the
+        answer may say that nothing was found.
+        """
+
+        return bool(
+            self.require_evidence
+            and (not decision or decision.get("action") != "tool")
+            and _EVIDENCE_SEARCH_TOOLS.intersection(available)
+            and _search_call_count(self.steps) < RESEARCH_SEARCH_MIN
+            and not self._has_evidence()
+        )
+
+    def _offered_search_decision(
+        self,
+        decision: dict[str, Any] | None,
+        available: dict[str, str],
+    ) -> dict[str, Any] | None:
+        """Keep a search the router asks for on the surface this turn offers.
+
+        The router may name a search surface that this turn withholds, for
+        example web search without the user's explicit request and
+        confirmation. That is a request for evidence, not a specialist
+        handoff, so it runs on the offered surface with a query formulated for
+        that surface. Nothing is sent to the withheld provider. A surface that
+        is offered but has used its budget keeps the existing budget handling.
+        """
+
+        tool = str((decision or {}).get("tool") or "")
+        if (
+            not decision
+            or decision.get("action") != "tool"
+            or tool not in _EVIDENCE_SEARCH_TOOLS
+            or tool in self.runner_tool_names
+            or not _EVIDENCE_SEARCH_TOOLS.intersection(available)
+        ):
+            return decision
+        return self._ensure_search_decision({"action": "tool", "tool": tool}, available)
 
     def _ensure_search_decision(
         self,
@@ -5928,6 +6022,7 @@ def _run_quick_answer_research_agent(
     web_search_budget: WebSearchCallBudget | None = None,
     trusted_read_urls: Sequence[str] = (),
     approved_web_query: str | None = None,
+    require_evidence: bool = False,
 ) -> tuple[set[str], dict[str, Any] | None]:
     """Run the shared AgentRunner over the read-only research-tool slice.
 
@@ -5935,7 +6030,8 @@ def _run_quick_answer_research_agent(
     loop. The return value contains the consumed research names plus any
     specialist decision deferred to that loop, so it can continue existing
     reader, artifact and confirmation-required branches without rerouting or
-    executing a research call twice.
+    executing a research call twice. ``require_evidence`` marks a request
+    that must not be answered before any evidence exists.
     """
 
     runner_tools = {name: tools[name] for name in _AGENT_RESEARCH_TOOLS if name in tools}
@@ -5967,6 +6063,7 @@ def _run_quick_answer_research_agent(
         decision_controller=decision_controller,
         approved_web_query=approved_web_query,
         research_plan=research_plan,
+        require_evidence=require_evidence,
     )
 
     def handler(tool_name: str) -> Callable[[dict[str, Any]], AgentToolResult]:
@@ -8044,6 +8141,7 @@ def answer_question(
             web_search_budget=web_search_budget,
             trusted_read_urls=direct_urls,
             approved_web_query=web_search_query,
+            require_evidence=_information_request(question),
         )
         if not (agentic_paper_discovery and deferred_tool_decision is not None):
             for consumed_tool in consumed_research_tools:

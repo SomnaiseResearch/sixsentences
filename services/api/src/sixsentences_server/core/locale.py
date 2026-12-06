@@ -7,12 +7,24 @@ SUPPORTED_LANGUAGES = frozenset({"en", "de"})
 _GERMAN_REQUEST = re.compile(
     r"\b(?:auf\s+deutsch|deutsch(?:e|en|er)?|ich|du|bitte|mach|oeffne|öffne|zeig|"
     r"fass|erklaer|erklär|nur|nicht|fuer|für|anfänger|zusammen|danach|vergiss|"
-    r"suche|finde|papier|stellen|welche|vergleich(?:e|en|st|t)?|wurde[n]?|ohne)\b",
+    r"suche|finde|papier|stellen|welche[nmrs]?|vergleich(?:e|en|st|t)?|wurde[n]?|ohne|"
+    r"wie|warum|wieso|weshalb|wer|wo|wann|wozu|ist|sind|kann|k(?:ö|oe)nnen|gibt|"
+    r"bedeute[nt]|hei(?:ß|ss)t|funktionier\w*|genau|der|das|den|dem|des|"
+    r"ein|eine[nmrs]?|und|oder|aber|auch|mit|von|zu|zum|zur|im|vom|beim|"
+    r"(?:ü|ue)ber|zwischen|unterschied\w*|mir|mich|wir|uns|es|sie|diese[nmrs]?|kein\w*|"
+    r"danke|"
+    r"was(?=\s+(?:ist|sind|war|waren|w(?:ä|ae)re|bedeute[nt]|hei(?:ß|ss)t|macht|"
+    r"machen|kann|k(?:ö|oe)nnen|gibt|genau|sagt|sagen|meinst|meint|hat|haben|"
+    r"passiert|kostet|steht)\b))\b",
     re.IGNORECASE,
 )
 _ENGLISH_REQUEST = re.compile(
     r"\b(?:in\s+english|english|please|find|show|open|explain|summarize|only|"
-    r"afterwards|forget|search|paper|passages|beginner|compare|were|without)\b",
+    r"afterwards|forget|search|paper|passages|beginner|compare|were|without|"
+    r"what|how|why|who|where|when|which|is|are|does|do|did|can|could|would|should|"
+    r"the|of|for|with|and|or|there|this|that|these|those|about|between|difference|"
+    r"you|your|me|my|thanks|thank|"
+    r"was(?=\s+(?:the|a|an|this|that|it|there|he|she|they|you)\b))\b",
     re.IGNORECASE,
 )
 
@@ -26,7 +38,9 @@ def infer_response_language(text: str, fallback: str | None = None) -> str:
     """Use the current request language without changing the saved UI locale.
 
     A saved English interface must not make a clearly German chat response
-    switch to English. Short or genuinely mixed requests retain the explicit
+    switch to English. Function words that exist in only one of the two
+    languages identify short questions such as "Was ist Terraform genau".
+    Requests without such words or genuinely mixed requests retain the explicit
     saved preference, while direct language instructions always win.
     """
 
