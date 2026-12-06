@@ -21,7 +21,9 @@ backup under the same credentials.
 ## Create a backup
 
 Set `SIX_BACKUP_DIR` in `.env.selfhost` to an absolute directory outside the
-checkout, owned by the deployment administrator. Then run:
+checkout, owned by the deployment administrator. `init-env.sh` proposes
+`~/sixsentences-backups` for a local workspace, which the signed-in user can
+write, and `/var/backups/sixsentences-community` for a TLS deployment. Then run:
 
 ```console
 bash deploy/community/backup.sh

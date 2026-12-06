@@ -69,6 +69,10 @@ equivalents for Python package metadata.
   provider retries and depended on the providers' answers. An autouse fixture now refuses
   every request that would leave the machine with HTTP 403, which the code under test
   already handles as a provider refusal; the suite runs about a third faster.
+- Keep local backups where their user can write them. `init-env.sh --local` set
+  `SIX_BACKUP_DIR` to `/var/backups/sixsentences-community`, which an ordinary macOS or
+  Linux account cannot create, so `make backup` failed on a local workspace. Local mode
+  now proposes `~/sixsentences-backups`; TLS deployments keep `/var/backups`.
 - Pull the released images from `ghcr.io/somnaiseresearch`, where they moved when the
   GitHub organization was renamed. The old `ghcr.io/sixsentences` path now answers
   "denied", so the upgrade rehearsal failed for every pull request. The digests are

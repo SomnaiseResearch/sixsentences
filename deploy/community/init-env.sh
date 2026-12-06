@@ -65,6 +65,7 @@ if [[ "$MODE" == "tls" ]]; then
   PUBLIC_ORIGIN="https://$DOMAIN"
   BIND_ADDRESS="0.0.0.0"
   ENFORCE_LEGAL_ACCEPTANCE="true"
+  BACKUP_DIR="/var/backups/sixsentences-community"
 else
   SITE_ADDRESS="http://localhost"
   PUBLIC_ORIGIN="http://localhost"
@@ -72,6 +73,11 @@ else
   # also its operator, so there is nobody to present the operator's terms to.
   BIND_ADDRESS="127.0.0.1"
   ENFORCE_LEGAL_ACCEPTANCE="false"
+  if [[ "${HOME:-}" == /* && "$HOME" != "/" ]]; then
+    BACKUP_DIR="${HOME%/}/sixsentences-backups"
+  else
+    BACKUP_DIR="/var/backups/sixsentences-community"
+  fi
 fi
 
 if [[ -e "$OUTPUT" || -L "$OUTPUT" ]]; then
@@ -147,8 +153,8 @@ ERASURE_SECRET="$(openssl rand -hex 32)"
     'SIX_TYPESAFE_API_KEY=' \
     'SIX_WORKER_CONCURRENCY=2' \
     'SIX_STORAGE_RESERVE_BYTES=1073741824' \
-    'SIX_REPOSITORY_ANALYSIS_ENABLED=true' \
-    'SIX_BACKUP_DIR=/var/backups/sixsentences-community'
+    'SIX_REPOSITORY_ANALYSIS_ENABLED=true'
+  printf 'SIX_BACKUP_DIR=%s\n' "$BACKUP_DIR"
 } >"$TEMP_FILE"
 
 chmod 600 "$TEMP_FILE"
