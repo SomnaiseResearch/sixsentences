@@ -83,7 +83,7 @@ configured mail host accepts a session, and which optional features are off and
 why:
 
 ```console
-docker compose --env-file .env.selfhost exec api six-community doctor
+docker compose --env-file .env.selfhost run --rm --no-deps ops six-community doctor
 ```
 
 A feature that is switched off is reported as off rather than as broken, and no
@@ -93,7 +93,7 @@ issue. `quickstart.sh` runs it once after the stack starts.
 To watch the same answers from a monitor rather than read them, add `--json`:
 
 ```console
-docker compose --env-file .env.selfhost exec api six-community doctor --json
+docker compose --env-file .env.selfhost run --rm --no-deps ops six-community doctor --json
 ```
 
 That prints one object per check — `name`, `state` (`ok`, `off` or `failed`) and
@@ -109,7 +109,7 @@ created on the command line — `quickstart.sh` prompts for it, and it can be ru
 again at any time:
 
 ```console
-docker compose --env-file .env.selfhost run --rm api \
+docker compose --env-file .env.selfhost run --rm ops \
   six-community auth create-owner --email you@example.org --org "My Lab"
 ```
 
@@ -176,7 +176,7 @@ Inspect state without exposing secret values:
 
 ```console
 docker compose --env-file .env.selfhost ps
-docker compose --env-file .env.selfhost logs --tail 100 api worker web proxy
+docker compose --env-file .env.selfhost logs --tail 100
 curl --fail https://research.example.org/api/health/ready
 ```
 
@@ -316,9 +316,10 @@ synthetic volumes. It uses an already running Docker engine and never starts
 one. This gate does not send mail or make inference calls; normal operator
 registration, browser, provider, and offsite recovery acceptance remain separate.
 
-The reference worker uses the `all` lane at low concurrency. Larger deployments
-should split worker lanes only after measuring PostgreSQL connections, memory,
-provider limits and queue latency. Do not expose PostgreSQL or port 8000 merely
+The `services` profile runs one worker per lane group (chat, research, and
+background for documents, compile, media and notifications); `all-in-one` runs
+one worker for every lane. Raise worker replicas or concurrency only after
+measuring PostgreSQL connections, memory, provider limits and queue latency. Do not expose PostgreSQL or port 8000 merely
 to scale the frontend.
 
 ## Security boundary
