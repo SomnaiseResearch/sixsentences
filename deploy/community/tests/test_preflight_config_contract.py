@@ -374,6 +374,26 @@ class PreflightConfigurationContractTests(unittest.TestCase):
                 self._write(self._canonical() + f"SIX_SMTP_PASSWORD={value}\n")
                 self._assert_configured(self._run(), self.target)
 
+    def test_topology_accepts_the_autoscaler_only_with_the_services_profile(self) -> None:
+        """The autoscale profile scales the services topology, so it needs it."""
+        guarded = "".join(f"{key}={value}\n" for key, value in self.values.items())
+        for profiles in ("services", "all-in-one", "services,autoscale", "autoscale,services"):
+            with self.subTest(profiles=profiles):
+                self._write(guarded + f"COMPOSE_PROFILES={profiles}\n")
+                self._assert_configured(self._run(), self.target)
+        for profiles, message in (
+            ("autoscale", "the autoscale profile scales the services topology and needs it"),
+            ("all-in-one,autoscale", "the autoscale profile scales the services topology and needs it"),
+            ("services,all-in-one", "must be services or all-in-one, or services,autoscale"),
+            ("services,autoscale,ops", "must be services or all-in-one, or services,autoscale"),
+            ("services, autoscale", "must be services or all-in-one, or services,autoscale"),
+        ):
+            with self.subTest(profiles=profiles):
+                self._write(guarded + f"COMPOSE_PROFILES={profiles}\n")
+                result = self._run()
+                self._assert_rejected(result, key="COMPOSE_PROFILES")
+                self.assertIn(message, result.stderr)
+
     def test_default_selector_uses_the_checkout_environment(self) -> None:
         """An omitted path keeps the checkout-relative default."""
         target = self.checkout / ".env.selfhost"

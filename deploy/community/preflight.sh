@@ -136,10 +136,17 @@ required_value() {
 
 DEPLOYMENT_MODE="$(required_value SIX_DEPLOYMENT_MODE)"
 TOPOLOGY="$(optional_value COMPOSE_PROFILES)"
+# The autoscale profile adds the autoscaler, which scales the services of the
+# services topology; the all-in-one processes are never scaled.
 case "$TOPOLOGY" in
-  services|all-in-one) ;;
+  services|all-in-one|services,autoscale|autoscale,services) ;;
   "") fail "COMPOSE_PROFILES is missing: add COMPOSE_PROFILES=services for one process per service, or COMPOSE_PROFILES=all-in-one to keep the single API process of earlier releases" ;;
-  *) fail "COMPOSE_PROFILES must be services or all-in-one" ;;
+  *)
+    if [[ ",$TOPOLOGY," == *,autoscale,* && ",$TOPOLOGY," != *,services,* ]]; then
+      fail "the autoscale profile scales the services topology and needs it: use COMPOSE_PROFILES=services,autoscale"
+    fi
+    fail "COMPOSE_PROFILES must be services or all-in-one, or services,autoscale to add the autoscaler"
+    ;;
 esac
 ALLOW_INSECURE_LOCAL_HTTP="$(required_value SIX_ALLOW_INSECURE_LOCAL_HTTP)"
 SITE_ADDRESS="$(required_value SIX_SITE_ADDRESS)"

@@ -216,6 +216,15 @@ RESTORE_PHASE=candidate_journal_verification
 inspect_journals verify >/dev/null
 
 RESTORE_PHASE=stop_services
+# The autoscaler would add replicas while the state is replaced. It stops
+# first and starts again after the other services when it ran. A running
+# autoscaler keeps running when its profile is switched off, so its commands
+# name the profile explicitly.
+AUTOSCALER_COMPOSE=("${COMPOSE[@]}" --profile autoscale)
+AUTOSCALER_IDS="$("${AUTOSCALER_COMPOSE[@]}" ps --quiet autoscaler)"
+if [[ -n "$AUTOSCALER_IDS" ]]; then
+  "${AUTOSCALER_COMPOSE[@]}" stop --timeout 40 autoscaler >/dev/null
+fi
 "${COMPOSE[@]}" stop --timeout 30 proxy web >/dev/null
 # The application services of the active profile, as in backup.sh.
 API_SERVICES=()
@@ -280,6 +289,9 @@ RESTORE_PHASE=erasure_replay
 RESTORE_PHASE=service_restart
 "${COMPOSE[@]}" up --detach --wait --wait-timeout 180 postgres "${API_SERVICES[@]}" "${WORKER_SERVICES[@]}"
 "${COMPOSE[@]}" up --detach --wait --wait-timeout 180 web proxy
+if [[ -n "$AUTOSCALER_IDS" ]]; then
+  "${AUTOSCALER_COMPOSE[@]}" up --no-deps --detach --wait --wait-timeout 180 autoscaler
+fi
 
 RESTORE_PHASE=cleanup
 rm -rf -- "$RESTORE_STAGE"

@@ -194,6 +194,28 @@ One-off commands run in the `ops` container, for example
 `docker compose --env-file .env.selfhost run --rm ops six-community doctor`.
 See [docs/ARCHITECTURE.md](../../docs/ARCHITECTURE.md) for scaling.
 
+### Automatic scaling
+
+`COMPOSE_PROFILES=services,autoscale` adds the autoscaler, which adds replicas of
+the API services when their CPU load rises and of the workers when jobs queue
+up, and removes them again when the load has stayed low for five minutes. The
+preflight accepts `autoscale` only together with `services`. Apply the profile
+with `docker compose --env-file .env.selfhost up --detach --wait` and follow
+the decisions with `docker compose --env-file .env.selfhost logs --follow autoscaler`.
+
+Bounds and thresholds are optional settings in `.env.selfhost`, for example
+`SIX_AUTOSCALER_REPLICAS=research=1-6,worker-research=2-8` or
+`SIX_AUTOSCALER_MEMORY_RESERVE=2GiB`; [services/autoscaler/README.md](../../services/autoscaler/README.md)
+lists them all. `docker compose up` returns every service to one replica, and
+`backup.sh` and `restore.sh` stop the autoscaler while they work. Removing
+`autoscale` from `COMPOSE_PROFILES` does not stop a running autoscaler; stop it
+with `docker compose --env-file .env.selfhost --profile autoscale stop autoscaler`.
+
+The autoscaler mounts `/var/run/docker.sock`, which gives it control over every
+container on this host. Its container has no capabilities, no egress and a
+read-only file system, but leave the profile off if that access is not
+acceptable on your host.
+
 ## Local HTTP mode
 
 `init-env.sh --local` emits loopback-only HTTP URLs, configures Caddy not to
