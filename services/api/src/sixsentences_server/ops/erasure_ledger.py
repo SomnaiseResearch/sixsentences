@@ -5,6 +5,12 @@ journal. Recovery restores the newest journal independently and replays every
 entry before public traffic is re-enabled. Records contain internal numeric
 identifiers and an HMAC of the normalized email address, never the address or
 other user content itself.
+
+Enabled extensions add subjects and reasons to the community vocabulary. Their
+records are signed and chained like every other record, and a journal is read
+only while every subject and reason in it is known, so a record of an extension
+that is no longer enabled stops verification, appends and replay instead of
+being skipped.
 """
 
 from __future__ import annotations
@@ -14,23 +20,28 @@ import hashlib
 import hmac
 import json
 import os
+import re
 import secrets
 import stat
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any
 
+from sixsentences_server import extensions
 from sixsentences_server.config import Settings
 
-ErasureSubject = Literal["workspace", "orphan_workspace", "member"]
+COMMUNITY_SUBJECTS = ("workspace", "orphan_workspace", "member")
+COMMUNITY_REASONS = frozenset(
+    {
+        "account_request",
+        "admin_request",
+        "unverified_signup_expired",
+    }
+)
 _FORMAT = 1
 _EMPTY_CHAIN = "0" * 64
-_ALLOWED_REASONS = {
-    "account_request",
-    "admin_request",
-    "unverified_signup_expired",
-}
+_WORD = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
 
 
 class ErasureLedgerError(RuntimeError):
@@ -43,7 +54,7 @@ class ErasureEvent:
 
     event_id: str
     recorded_at: str
-    subject: ErasureSubject
+    subject: str
     reason: str
     org_id: int | None
     user_id: int | None
@@ -83,7 +94,16 @@ def _signature(event: dict[str, Any], key: bytes) -> str:
     return hmac.new(key, _canonical(_signed_payload(event)), hashlib.sha256).hexdigest()
 
 
-def _parse_lines(raw: bytes, key: bytes) -> list[ErasureEvent]:
+def _vocabulary() -> tuple[frozenset[str], frozenset[str]]:
+    """The subjects and reasons a record may name: the community's and those of extensions."""
+    subjects = frozenset(COMMUNITY_SUBJECTS) | frozenset(extensions.erasure_subjects())
+    return subjects, COMMUNITY_REASONS | extensions.erasure_reasons()
+
+
+def _parse_lines(
+    raw: bytes, key: bytes, vocabulary: tuple[frozenset[str], frozenset[str]]
+) -> list[ErasureEvent]:
+    subjects, reasons = vocabulary
     events: list[ErasureEvent] = []
     event_ids: set[str] = set()
     previous = _EMPTY_CHAIN
@@ -112,13 +132,11 @@ def _parse_lines(raw: bytes, key: bytes) -> list[ErasureEvent]:
         }
         if set(payload) != required or payload.get("format") != _FORMAT:
             raise ErasureLedgerError(f"unsupported record in erasure ledger at line {line_number}")
-        if payload["subject"] not in {
-            "workspace",
-            "orphan_workspace",
-            "member",
-        }:
+        subject = payload["subject"]
+        reason = payload["reason"]
+        if not isinstance(subject, str) or not _WORD.fullmatch(subject):
             raise ErasureLedgerError(f"invalid subject in erasure ledger at line {line_number}")
-        if payload["reason"] not in _ALLOWED_REASONS:
+        if not isinstance(reason, str) or not _WORD.fullmatch(reason):
             raise ErasureLedgerError(f"invalid reason in erasure ledger at line {line_number}")
         org_id = payload["org_id"]
         user_id = payload["user_id"]
@@ -126,9 +144,9 @@ def _parse_lines(raw: bytes, key: bytes) -> list[ErasureEvent]:
             raise ErasureLedgerError(f"invalid org id in erasure ledger at line {line_number}")
         if user_id is not None and (type(user_id) is not int or user_id <= 0):
             raise ErasureLedgerError(f"invalid user id in erasure ledger at line {line_number}")
-        if payload["subject"] in {"workspace", "member"} and (org_id is None or user_id is None):
+        if subject in {"workspace", "member"} and (org_id is None or user_id is None):
             raise ErasureLedgerError(f"account record lacks identifiers at line {line_number}")
-        if payload["subject"] == "orphan_workspace" and (org_id is None or user_id is not None):
+        if subject == "orphan_workspace" and (org_id is None or user_id is not None):
             raise ErasureLedgerError(
                 f"orphan workspace record has invalid identifiers at line {line_number}"
             )
@@ -152,6 +170,18 @@ def _parse_lines(raw: bytes, key: bytes) -> list[ErasureEvent]:
         expected = _signature(payload, key)
         if not hmac.compare_digest(str(payload["signature"]), expected):
             raise ErasureLedgerError(f"invalid signature in erasure ledger at line {line_number}")
+        if subject not in subjects:
+            raise ErasureLedgerError(
+                f"erasure ledger line {line_number} records the subject {subject!r}, which "
+                "neither the community nor an enabled extension declares; enable the "
+                "extension that wrote it in SIX_EXTENSIONS"
+            )
+        if reason not in reasons:
+            raise ErasureLedgerError(
+                f"erasure ledger line {line_number} records the reason {reason!r}, which "
+                "neither the community nor an enabled extension declares; enable the "
+                "extension that wrote it in SIX_EXTENSIONS"
+            )
         digest = str(payload["email_digest"])
         if len(digest) != 64 or any(character not in "0123456789abcdef" for character in digest):
             raise ErasureLedgerError(
@@ -169,8 +199,8 @@ def _parse_lines(raw: bytes, key: bytes) -> list[ErasureEvent]:
             ErasureEvent(
                 event_id=event_id,
                 recorded_at=recorded_at,
-                subject=payload["subject"],
-                reason=str(payload["reason"]),
+                subject=subject,
+                reason=reason,
                 org_id=org_id,
                 user_id=user_id,
                 email_digest=digest,
@@ -220,7 +250,7 @@ def read_events(settings: Settings) -> list[ErasureEvent]:
         chunks: list[bytes] = []
         while chunk := os.read(descriptor, 1024 * 1024):
             chunks.append(chunk)
-        return _parse_lines(b"".join(chunks), _key(settings))
+        return _parse_lines(b"".join(chunks), _key(settings), _vocabulary())
     finally:
         os.close(descriptor)
 
@@ -228,7 +258,7 @@ def read_events(settings: Settings) -> list[ErasureEvent]:
 def append_event(
     settings: Settings,
     *,
-    subject: ErasureSubject,
+    subject: str,
     reason: str,
     email: str,
     org_id: int | None = None,
@@ -236,8 +266,11 @@ def append_event(
 ) -> ErasureEvent:
     """Durably append one authenticated event before destructive DB writes."""
 
-    if reason not in _ALLOWED_REASONS:
+    vocabulary = _vocabulary()
+    if reason not in vocabulary[1]:
         raise ErasureLedgerError(f"unsupported erasure reason: {reason}")
+    if subject not in vocabulary[0]:
+        raise ErasureLedgerError(f"unsupported erasure subject: {subject}")
     if subject == "workspace" and (org_id is None or user_id is None):
         raise ErasureLedgerError("workspace erasure requires org_id and user_id")
     if subject == "member" and (org_id is None or user_id is None):
@@ -256,7 +289,7 @@ def append_event(
         chunks: list[bytes] = []
         while chunk := os.read(descriptor, 1024 * 1024):
             chunks.append(chunk)
-        current = _parse_lines(b"".join(chunks), key)
+        current = _parse_lines(b"".join(chunks), key, vocabulary)
         payload: dict[str, Any] = {
             "format": _FORMAT,
             "event_id": secrets.token_hex(16),
@@ -283,7 +316,7 @@ def append_event(
         finally:
             os.close(directory)
         return (
-            _parse_lines(encoded, key)[0]
+            _parse_lines(encoded, key, vocabulary)[0]
             if not current
             else ErasureEvent(
                 event_id=str(payload["event_id"]),

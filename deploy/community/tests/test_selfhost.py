@@ -190,6 +190,25 @@ class SelfHostDeploymentTests(unittest.TestCase):
             {"identity", "library", "research", "writing", "datahub", "studies", "platform"},
         )
 
+    def test_api_services_check_the_legal_versions_the_web_build_shows(self) -> None:
+        for profile in PROFILES:
+            with self.subTest(profile=profile):
+                services = compose_model(self, profile)["services"]
+                shown = services["web"]["build"]["args"]
+                api_services = [
+                    name for name, service in services.items()
+                    if "SIX_SERVICE" in service.get("environment", {})
+                ]
+                self.assertTrue(api_services)
+                for name in api_services:
+                    environment = services[name]["environment"]
+                    for document in ("TERMS", "PRIVACY", "DPA"):
+                        self.assertEqual(
+                            environment[f"SIX_{document}_VERSION"],
+                            shown[f"NEXT_PUBLIC_{document}_VERSION"],
+                            (name, document),
+                        )
+
     def test_autoscaler_runs_only_in_the_autoscale_profile(self) -> None:
         for profile in PROFILES:
             with self.subTest(profile=profile):

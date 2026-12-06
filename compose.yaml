@@ -51,6 +51,11 @@ x-app-environment: &app-environment
   SIX_SELF_SIGNUP: ${SIX_SELF_SIGNUP:-false}
   SIX_REQUIRE_EMAIL_VERIFICATION: ${SIX_REQUIRE_EMAIL_VERIFICATION:-true}
   SIX_ENFORCE_LEGAL_ACCEPTANCE: ${SIX_ENFORCE_LEGAL_ACCEPTANCE:-true}
+  # The versions the web build shows; the API records and checks acceptances
+  # against the same values.
+  SIX_TERMS_VERSION: ${SIX_TERMS_VERSION:?set SIX_TERMS_VERSION}
+  SIX_PRIVACY_VERSION: ${SIX_PRIVACY_VERSION:?set SIX_PRIVACY_VERSION}
+  SIX_DPA_VERSION: ${SIX_DPA_VERSION:?set SIX_DPA_VERSION}
   SIX_GOOGLE_OAUTH_CLIENT_ID: ${SIX_GOOGLE_OAUTH_CLIENT_ID:-}
   SIX_BROWSER_CAPTURE_REDIRECT_URIS: ${SIX_BROWSER_CAPTURE_REDIRECT_URIS:-}
   # Available to an explicitly invoked operator CLI only. No HTTP route reads or
