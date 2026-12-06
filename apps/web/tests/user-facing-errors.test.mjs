@@ -314,3 +314,37 @@ test("paper translation failures never render stored worker errors verbatim", as
   );
   assert.doesNotMatch(paperPanel, /\{translationStatus\.data\.error \?\?/);
 });
+
+test("the server's password rules reach the person choosing a password", () => {
+  assert.equal(
+    helpers.userFacingApiErrorMessage(
+      400,
+      "choose a stronger password: do not use your name or email address",
+    ),
+    "Choose a stronger password: do not use your name or email address.",
+  );
+  const combined =
+    "choose a stronger password: use at least 12 characters; "
+    + "use at least three character types or a passphrase with 16 characters";
+  const shown = helpers.userFacingApiErrorMessage(400, combined);
+  assert.equal(
+    shown,
+    "Choose a stronger password: use at least 12 characters; "
+      + "use at least three character types or a passphrase with 16 characters.",
+  );
+  assert.equal(helpers.userFacingErrorMessage(new Error(shown)), shown);
+});
+
+test("password messages with an unknown reason stay generic", () => {
+  for (const message of [
+    "choose a stronger password: your password hunter2 was seen in a breach",
+    "choose a stronger password: do not use your name or email address; secret-value",
+    "choose a stronger password: ",
+    "Choose a stronger password: <img src=x onerror=alert(1)>.",
+  ]) {
+    assert.equal(
+      helpers.userFacingApiErrorMessage(400, message),
+      "That didn't work with the current input. Review it and try again.",
+    );
+  }
+});
