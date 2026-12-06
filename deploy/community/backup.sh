@@ -44,11 +44,21 @@ was_running() {
     && [[ "$(docker inspect --format '{{.State.Running}}' "$container_id")" == "true" ]]
 }
 
-API_WAS_RUNNING=0
-WORKER_WAS_RUNNING=0
+# The application services of the active profile: one API process or one per
+# deployable, and the workers that serve their lanes.
+profile_services() {
+  "${COMPOSE[@]}" config --services | grep -E "$1" || true
+}
+
+RUNNING_API=()
+RUNNING_WORKERS=()
 TEMP_DIR=""
-was_running api && API_WAS_RUNNING=1
-was_running worker && WORKER_WAS_RUNNING=1
+while IFS= read -r service; do
+  [[ -n "$service" ]] && was_running "$service" && RUNNING_API+=("$service")
+done < <(profile_services '^(api|identity|library|research|writing|datahub|studies|platform)$')
+while IFS= read -r service; do
+  [[ -n "$service" ]] && was_running "$service" && RUNNING_WORKERS+=("$service")
+done < <(profile_services '^worker(-[a-z]+)?$')
 
 image_identity() {
   local service="$1"
@@ -62,8 +72,9 @@ image_identity() {
     || printf 'unavailable'
 }
 
-API_IMAGE_IDENTITY="$(image_identity api)"
-WORKER_IMAGE_IDENTITY="$(image_identity worker)"
+# Every Python service runs the image migrate was created from.
+API_IMAGE_IDENTITY="$(image_identity migrate)"
+WORKER_IMAGE_IDENTITY="$API_IMAGE_IDENTITY"
 WEB_IMAGE_IDENTITY="$(image_identity web)"
 POSTGRES_IMAGE_IDENTITY="$(image_identity postgres)"
 PROXY_IMAGE_IDENTITY="$(image_identity proxy)"
@@ -78,12 +89,8 @@ TEMP_DIR="$(mktemp -d "$BACKUP_ROOT/.pending-$TIMESTAMP.XXXXXX")"
 
 start_previously_running_services() {
   local services=()
-  if [[ "$API_WAS_RUNNING" == "1" ]]; then
-    services+=(api)
-  fi
-  if [[ "$WORKER_WAS_RUNNING" == "1" ]]; then
-    services+=(worker)
-  fi
+  services+=(${RUNNING_API[@]+"${RUNNING_API[@]}"})
+  services+=(${RUNNING_WORKERS[@]+"${RUNNING_WORKERS[@]}"})
   # API readiness requires a live worker. Start both together, without pulling
   # in any service that was stopped before this backup began.
   if [[ ${#services[@]} -gt 0 ]]; then
@@ -109,18 +116,18 @@ trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-if [[ "$WORKER_WAS_RUNNING" == "1" ]]; then
-  "${COMPOSE[@]}" stop --timeout 310 worker >/dev/null
+if [[ ${#RUNNING_WORKERS[@]} -gt 0 ]]; then
+  "${COMPOSE[@]}" stop --timeout 310 "${RUNNING_WORKERS[@]}" >/dev/null
 fi
-if [[ "$API_WAS_RUNNING" == "1" ]]; then
-  "${COMPOSE[@]}" stop --timeout 30 api >/dev/null
+if [[ ${#RUNNING_API[@]} -gt 0 ]]; then
+  "${COMPOSE[@]}" stop --timeout 30 "${RUNNING_API[@]}" >/dev/null
 fi
 
 "${COMPOSE[@]}" exec -T postgres sh -eu -c \
   'exec pg_dump --format=custom --no-owner --no-privileges --username "$POSTGRES_USER" --dbname "$POSTGRES_DB"' \
   >"$TEMP_DIR/database.dump"
 
-"${COMPOSE[@]}" run --rm --no-deps -T --entrypoint sh api -eu -c '
+"${COMPOSE[@]}" run --rm --no-deps -T --entrypoint sh ops -eu -c '
   if find /data ! -type f ! -type d -print -quit | grep -q .; then
     echo "Refusing to archive a data volume containing a special file or link." >&2
     exit 1
@@ -128,7 +135,7 @@ fi
   exec tar --hard-dereference -czf - -C /data .
 ' >"$TEMP_DIR/app-data.tar.gz"
 
-"${COMPOSE[@]}" run --rm --no-deps -T --entrypoint sh api -eu -c '
+"${COMPOSE[@]}" run --rm --no-deps -T --entrypoint sh ops -eu -c '
   if find /privacy ! -type f ! -type d -print -quit | grep -q .; then
     echo "Refusing to archive a privacy volume containing a special file or link." >&2
     exit 1

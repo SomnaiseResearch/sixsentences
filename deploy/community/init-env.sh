@@ -104,6 +104,9 @@ ERASURE_SECRET="$(openssl rand -hex 32)"
 {
   printf '%s\n' '# Generated locally. Keep this file outside version control.'
   printf 'SIX_DEPLOYMENT_MODE=%s\n' "$MODE"
+  # services runs one process per deployable; all-in-one serves every route
+  # from one process for small machines (docs/ARCHITECTURE.md).
+  printf '%s\n' 'COMPOSE_PROFILES=services'
   if [[ "$MODE" == "local" ]]; then
     printf '%s\n' 'SIX_ALLOW_INSECURE_LOCAL_HTTP=true'
   else

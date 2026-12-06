@@ -136,29 +136,40 @@ paper chat; the Docker quick start does not build or install a macOS app.
 
 ```mermaid
 flowchart LR
-    B[Browser] -->|HTTPS| C[Caddy]
-    M[macOS Companion] -->|HTTPS · derived /api| C
+    B[Browser] -->|HTTPS| C[Gateway: Caddy]
+    M[macOS Companion] -->|HTTPS| C
+    X[Browser Capture] -->|HTTPS| C
     C --> W[Next.js web]
-    C --> A[FastAPI API]
-    A --> P[(PostgreSQL)]
-    A --> D[(Application files)]
-    Q[Background worker] --> P
+    C --> S[API services: identity, library, research, writing, datahub, studies, platform]
+    S --> P[(PostgreSQL)]
+    S --> D[(Application files)]
+    Q[Workers: chat, research, background] --> P
     Q --> D
-    X[Browser Capture] -->|pair and save| A
-    A --> E[Research engine]
+    S --> E[Research engine]
     Q --> E
     E -. operator-enabled .-> O[Metadata, mail, model, speech, and parser providers]
 ```
 
+The API runs as seven services behind one gateway, each started from the same
+image with a different `SIX_SERVICE`, plus three workers that serve the job
+lanes. `COMPOSE_PROFILES=all-in-one` runs the same code as one API process and one
+worker for small machines. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) describes
+the services, the gateway table, scaling and the next steps towards separate
+databases.
+
 ```text
-src/sixsentences/       Python research engine and CLI
-services/api/           Application API, migrations, worker, and tests
-apps/web/               Next.js research workspace
-apps/browser-extension/ Self-hostable Chromium capture client
-apps/companion-macos/   Native Companion source, tests, and local bundle script
-deploy/community/       Self-hosting, quick start, preflight, backup, and restore
-compose.yaml            PostgreSQL + API + worker + web + Caddy
-Makefile                Deployment shortcuts (make help)
+src/sixsentences/                    Python research engine and CLI
+services/api/src/sixsentences_server/
+  api/<service>/                     HTTP routes, one package per service
+  api/shared/                        helpers used by several services
+  api/gateway.py                     which service answers which request path
+services/api/                        migrations, worker, tests
+apps/web/                            Next.js research workspace
+apps/browser-extension/              Self-hostable Chromium capture client
+apps/companion-macos/                Native Companion source, tests, and local bundle script
+deploy/community/                    Self-hosting, quick start, preflight, backup, and restore
+compose.yaml                         gateway, web, API services, workers, PostgreSQL
+Makefile                             Deployment shortcuts (make help)
 ```
 
 Outbound services are optional and use only credentials supplied by the

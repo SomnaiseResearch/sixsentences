@@ -204,7 +204,7 @@ JOURNAL_HELPER="$(<"$SCRIPT_DIR/restore_journals.py")"
 inspect_journals() {
   # Host-owned mode-0600 staging bytes cross stdin, not a bind-mounted path.
   # The normal API user verifies private tempfiles and its own live journal.
-  "${COMPOSE[@]}" run --rm --no-deps -T --entrypoint python api \
+  "${COMPOSE[@]}" run --rm --no-deps -T --entrypoint python ops \
     -c "$JOURNAL_HELPER" "$1" <"$JOURNAL_INPUT"
 }
 
@@ -214,8 +214,19 @@ inspect_journals verify >/dev/null
 
 RESTORE_PHASE=stop_services
 "${COMPOSE[@]}" stop --timeout 30 proxy web >/dev/null
-"${COMPOSE[@]}" stop --timeout 310 worker >/dev/null
-"${COMPOSE[@]}" stop --timeout 30 api >/dev/null
+# The application services of the active profile, as in backup.sh.
+API_SERVICES=()
+WORKER_SERVICES=()
+while IFS= read -r service; do
+  [[ -n "$service" ]] && API_SERVICES+=("$service")
+done < <("${COMPOSE[@]}" config --services | grep -E '^(api|identity|library|research|writing|datahub|studies|platform)$')
+while IFS= read -r service; do
+  [[ -n "$service" ]] && WORKER_SERVICES+=("$service")
+done < <("${COMPOSE[@]}" config --services | grep -E '^worker(-[a-z]+)?$')
+[[ ${#API_SERVICES[@]} -gt 0 && ${#WORKER_SERVICES[@]} -gt 0 ]] \
+  || { echo "The environment selects no API or worker services; set COMPOSE_PROFILES." >&2; exit 1; }
+"${COMPOSE[@]}" stop --timeout 310 "${WORKER_SERVICES[@]}" >/dev/null
+"${COMPOSE[@]}" stop --timeout 30 "${API_SERVICES[@]}" >/dev/null
 
 # With the API stopped the live journal is immutable. Verify both chains and
 # choose only when one is a byte-for-byte prefix of the other. A divergent pair
@@ -233,7 +244,7 @@ esac
 RESTORE_PHASE=database_restore
 echo "Checksums and archive paths verified. Replacing persistent state..."
 if [[ "$LEDGER_SOURCE" == "backup" ]]; then
-  "${COMPOSE[@]}" run --rm --no-deps -T --entrypoint sh api -eu -c '
+  "${COMPOSE[@]}" run --rm --no-deps -T --entrypoint sh ops -eu -c '
     find /privacy -mindepth 1 -maxdepth 1 -exec rm -rf -- {} +
     tar -xzf - --no-same-owner --no-same-permissions -C /privacy
   ' <"$CANONICAL_BACKUP/privacy-data.tar.gz"
@@ -249,7 +260,7 @@ fi
   <"$CANONICAL_BACKUP/database.dump"
 
 RESTORE_PHASE=application_restore
-"${COMPOSE[@]}" run --rm --no-deps -T --entrypoint sh api -eu -c '
+"${COMPOSE[@]}" run --rm --no-deps -T --entrypoint sh ops -eu -c '
   find /data -mindepth 1 -maxdepth 1 -exec rm -rf -- {} +
   tar -xzf - --no-same-owner --no-same-permissions -C /data
 ' <"$CANONICAL_BACKUP/app-data.tar.gz"
@@ -260,11 +271,11 @@ RESTORE_PHASE=application_restore
 RESTORE_PHASE=erasure_replay
 "${COMPOSE[@]}" run --rm --no-deps -T migrate
 "${COMPOSE[@]}" run --rm --no-deps -T \
-  --entrypoint six-community-erasure api replay
+  --entrypoint six-community-erasure ops replay
 
 # The API requires a live worker; start them together only after erasure replay.
 RESTORE_PHASE=service_restart
-"${COMPOSE[@]}" up --detach --wait --wait-timeout 180 postgres api worker
+"${COMPOSE[@]}" up --detach --wait --wait-timeout 180 postgres "${API_SERVICES[@]}" "${WORKER_SERVICES[@]}"
 "${COMPOSE[@]}" up --detach --wait --wait-timeout 180 web proxy
 
 RESTORE_PHASE=cleanup

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import shutil
@@ -10,6 +11,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from typing import Any
 
 ROOT = Path(__file__).resolve().parents[3]
 COMMUNITY = ROOT / "deploy" / "community"
@@ -27,42 +29,86 @@ def read_env(path: Path) -> dict[str, str]:
     return result
 
 
+PROFILES = ("services", "all-in-one")
+_MODELS: dict[str, dict[str, Any]] = {}
+
+
+def compose_model(case: unittest.TestCase, profile: str) -> dict[str, Any]:
+    """The Compose model Docker resolves for one profile of a local deployment."""
+    if shutil.which("docker") is None:
+        case.skipTest("docker is not installed")
+    if profile not in _MODELS:
+        with tempfile.TemporaryDirectory() as directory:
+            env_file = Path(directory) / "selfhost.env"
+            subprocess.run(
+                ["bash", str(COMMUNITY / "init-env.sh"), "--local", "--output", str(env_file)],
+                check=True,
+                capture_output=True,
+            )
+            text = env_file.read_text(encoding="utf-8").replace(
+                "COMPOSE_PROFILES=services", f"COMPOSE_PROFILES={profile}"
+            )
+            env_file.write_text(text, encoding="utf-8")
+            resolved = subprocess.run(
+                ["docker", "compose", "--env-file", str(env_file), "--file", str(COMPOSE),
+                 "config", "--format", "json"],
+                check=True,
+                capture_output=True,
+                text=True,
+                env={key: value for key, value in os.environ.items() if not key.startswith("COMPOSE_")},
+            )
+        _MODELS[profile] = json.loads(resolved.stdout)
+    return _MODELS[profile]
+
+
+def application_services(services: dict[str, Any]) -> list[str]:
+    return [name for name in services if name not in {"postgres", "migrate", "web", "proxy"}]
+
+
 class SelfHostDeploymentTests(unittest.TestCase):
-    def test_compose_has_isolated_stateful_stack_and_fail_closed_inputs(self) -> None:
+    def test_compose_keeps_state_internal_in_both_profiles(self) -> None:
         source = COMPOSE.read_text(encoding="utf-8")
-        for service in ("postgres", "api", "worker", "migrate", "web", "proxy"):
-            self.assertRegex(source, rf"(?m)^  {re.escape(service)}:$")
         for volume in ("postgres_data", "app_data", "privacy_data", "caddy_data"):
             self.assertIn(f"{volume}:", source)
         self.assertIn("internal: true", source)
-        self.assertRegex(source, r"(?m)^  egress:$")
         self.assertIn("POSTGRES_PASSWORD:?", source)
         self.assertIn("SIX_CONNECTOR_ENCRYPTION_KEY:?", source)
-        self.assertIn("condition: service_healthy", source)
+        for profile in PROFILES:
+            with self.subTest(profile=profile):
+                services = compose_model(self, profile)["services"]
+                postgres = services["postgres"]
+                self.assertNotIn("ports", postgres)
+                self.assertEqual(set(postgres["networks"]), {"backend"})
+                for name in application_services(services):
+                    self.assertNotIn("ports", services[name])
+                    self.assertEqual(set(services[name]["networks"]), {"backend", "egress"}, name)
+                    self.assertEqual(services[name]["networks"]["egress"]["gw_priority"], 1)
+                self.assertIn("ports", services["proxy"])
 
-        postgres_block = source.split("  postgres:\n", 1)[1].split("\n  api:", 1)[0]
-        api_block = source.split("  api:\n", 1)[1].split("\n  worker:", 1)[0]
-        worker_block = source.split("  worker:\n", 1)[1].split("\n  web:", 1)[0]
-        self.assertNotIn("\n    ports:", postgres_block)
-        self.assertNotIn("\n    ports:", api_block)
-        self.assertNotIn("egress:", postgres_block)
-        self.assertIn("egress:", api_block)
-        self.assertIn("egress:", worker_block)
-        self.assertGreaterEqual(source.count("gw_priority: 1"), 3)
-
-    def test_shared_application_image_is_built_once(self) -> None:
-        source = COMPOSE.read_text(encoding="utf-8")
-        api = source.split("\n  api:\n", 1)[1].split("\n  worker:\n", 1)[0]
-        worker = source.split("\n  worker:\n", 1)[1].split("\n  migrate:\n", 1)[0]
-        migrate = source.split("\n  migrate:\n", 1)[1].split("\n  web:\n", 1)[0]
-        image = "image: ${SIX_API_IMAGE:-sixsentences-community-api:local}"
-        for block in (api, worker, migrate):
-            self.assertIn(image, block)
-        # Parallel builds of one tag fail with "image already exists" on current
-        # Compose releases, so only the api service carries the build section.
-        self.assertIn("dockerfile: services/api/Dockerfile", api)
-        self.assertNotIn("\n    build:", worker)
-        self.assertNotIn("\n    build:", migrate)
+    def test_profiles_select_one_process_per_service_or_one_for_all(self) -> None:
+        expected = {
+            "services": {
+                "identity", "library", "research", "writing", "datahub", "studies", "platform",
+                "worker-chat", "worker-research", "worker-background",
+            },
+            "all-in-one": {"api", "worker"},
+        }
+        for profile, application in expected.items():
+            with self.subTest(profile=profile):
+                services = compose_model(self, profile)["services"]
+                self.assertEqual(
+                    set(services), {"postgres", "migrate", "web", "proxy", *application}
+                )
+                for name in application:
+                    if name.startswith("worker"):
+                        continue
+                    expected_service = "all" if name == "api" else name
+                    self.assertEqual(services[name]["environment"]["SIX_SERVICE"], expected_service)
+        api = compose_model(self, "all-in-one")["services"]["api"]
+        self.assertEqual(
+            set(api["networks"]["backend"]["aliases"]),
+            {"identity", "library", "research", "writing", "datahub", "studies", "platform"},
+        )
 
     def test_proxy_listens_on_the_configured_bind_address(self) -> None:
         source = COMPOSE.read_text(encoding="utf-8")
@@ -73,22 +119,47 @@ class SelfHostDeploymentTests(unittest.TestCase):
         for mapping in mappings:
             self.assertTrue(mapping.startswith('- "${SIX_BIND_ADDRESS:-0.0.0.0}:'), mapping)
 
-    def test_worker_starts_after_migration_without_waiting_for_api_readiness(self) -> None:
-        source = COMPOSE.read_text(encoding="utf-8")
-        worker = source.split("\n  worker:\n", 1)[1].split("\n  migrate:\n", 1)[0]
-        dependencies = worker.split("    depends_on:\n", 1)[1].split("    healthcheck:", 1)[0]
-        self.assertIn("migrate:\n        condition: service_completed_successfully", dependencies)
-        self.assertNotIn("api:", dependencies)
+    def test_workers_start_after_migration_without_waiting_for_api_readiness(self) -> None:
+        lanes = {"worker": "all", "worker-chat": "chat", "worker-research": "research",
+                 "worker-background": "background"}
+        for profile in PROFILES:
+            services = compose_model(self, profile)["services"]
+            for name in (n for n in services if n.startswith("worker")):
+                with self.subTest(profile=profile, worker=name):
+                    worker = services[name]
+                    self.assertEqual(
+                        worker["depends_on"]["migrate"]["condition"],
+                        "service_completed_successfully",
+                    )
+                    self.assertEqual(set(worker["depends_on"]), {"migrate"})
+                    self.assertEqual(worker["environment"]["SIX_JOBS_WORKER_LANE"], lanes[name])
+                    heartbeat = (
+                        "job-worker-heartbeat" if lanes[name] == "all"
+                        else f"job-worker-{lanes[name]}-heartbeat"
+                    )
+                    self.assertIn(f"/tmp/{heartbeat}", " ".join(worker["healthcheck"]["test"]))
 
-    def test_public_proxy_does_not_log_capability_urls(self) -> None:
+    def test_the_shared_python_image_is_built_once_by_migrate(self) -> None:
+        source = COMPOSE.read_text(encoding="utf-8")
+        self.assertEqual(source.count("dockerfile: services/api/Dockerfile"), 1)
+        migrate = source.split("\n  migrate:\n", 1)[1].split("\n  ops:\n", 1)[0]
+        self.assertIn("dockerfile: services/api/Dockerfile", migrate)
+        self.assertNotRegex(migrate, r"(?m)^    profiles:")
+
+    def test_public_proxy_routes_api_prefixes_without_logging_capability_urls(self) -> None:
         source = (COMMUNITY / "Caddyfile").read_text(encoding="utf-8")
         self.assertIn("@api path /api /api/*", source)
-        self.assertIn("reverse_proxy api:8000", source)
         self.assertIn("reverse_proxy web:3000", source)
         self.assertIn("max_size 167772160", source)
         self.assertIn("flush_interval -1", source)
-        api_block = source.split("handle @api {", 1)[1].split("\n\t}", 1)[0]
+        api_block = source.split("handle @api {", 1)[1].split("\n\t}\n", 1)[0]
         self.assertNotIn("encode ", api_block)
+        self.assertIn("uri strip_prefix /api", api_block)
+        self.assertIn("# BEGIN generated routes (make gateway)", api_block)
+        for deployable in ("identity", "library", "research", "writing", "datahub", "studies", "platform"):
+            self.assertRegex(api_block, rf"reverse_proxy @[a-z_]+ {deployable}:8000 {{")
+        self.assertEqual(api_block.count("import api_upstream"), api_block.count("reverse_proxy @"))
+        self.assertIn("respond 404", api_block)
         self.assertIn("Referrer-Policy no-referrer", source)
         self.assertNotRegex(source, r"(?m)^\s*log\s*\{")
 
@@ -213,6 +284,38 @@ class SelfHostDeploymentTests(unittest.TestCase):
             self.assertNotEqual(preflight.returncode, 0)
             self.assertIn("loopback", preflight.stderr)
 
+    def test_preflight_requires_an_explicit_topology(self) -> None:
+        if shutil.which("docker") is None:
+            self.skipTest("docker is not installed")
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / "local.env"
+            subprocess.run(
+                ["bash", str(COMMUNITY / "init-env.sh"), "--local", "--output", str(target)],
+                check=True,
+                capture_output=True,
+            )
+            self.assertEqual(read_env(target)["COMPOSE_PROFILES"], "services")
+            source = target.read_text(encoding="utf-8")
+            for replacement, message in (
+                ("", "COMPOSE_PROFILES is missing"),
+                ("COMPOSE_PROFILES=everything\n", "must be services or all-in-one"),
+            ):
+                with self.subTest(replacement=replacement):
+                    target.write_text(
+                        source.replace("COMPOSE_PROFILES=services\n", replacement), encoding="utf-8"
+                    )
+                    target.chmod(0o600)
+                    result = subprocess.run(
+                        ["bash", str(COMMUNITY / "preflight.sh"), str(target)],
+                        cwd=ROOT,
+                        check=False,
+                        capture_output=True,
+                        text=True,
+                        env={key: value for key, value in os.environ.items() if not key.startswith("COMPOSE_")},
+                    )
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn(message, result.stderr)
+
     def test_web_http_exception_is_explicit_and_loopback_only(self) -> None:
         source = (ROOT / "apps" / "web" / "Dockerfile").read_text(encoding="utf-8")
         self.assertIn('ARG SIX_ALLOW_INSECURE_LOCAL_HTTP="false"', source)
@@ -235,7 +338,7 @@ class SelfHostDeploymentTests(unittest.TestCase):
         source = (COMMUNITY / "restore.sh").read_text(encoding="utf-8")
         self.assertIn("inspect_journals verify", source)
         self.assertIn("inspect_journals select", source)
-        self.assertIn("six-community-erasure api replay", source)
+        self.assertIn("six-community-erasure ops replay", source)
         helper = (COMMUNITY / "restore_journals.py").read_text(encoding="utf-8")
         self.assertIn(".startswith(", helper)
         self.assertIn("read_events", helper)
@@ -245,10 +348,12 @@ class SelfHostDeploymentTests(unittest.TestCase):
         self.assertIn('<"$JOURNAL_INPUT"', source)
         self.assertIn('LEDGER_SOURCE" == "backup"', source)
         self.assertIn("run --rm --no-deps -T migrate", source)
-        replay_at = source.index("six-community-erasure api replay")
+        replay_at = source.index("six-community-erasure ops replay")
         proxy_start_at = source.index("up --detach --wait --wait-timeout 180 web proxy")
         self.assertLess(replay_at, proxy_start_at)
-        runtime_start_at = source.index("up --detach --wait --wait-timeout 180 postgres api worker")
+        runtime_start_at = source.index(
+            'up --detach --wait --wait-timeout 180 postgres "${API_SERVICES[@]}" "${WORKER_SERVICES[@]}"'
+        )
         self.assertLess(replay_at, runtime_start_at)
         self.assertLess(runtime_start_at, proxy_start_at)
 
@@ -300,10 +405,11 @@ class SelfHostDeploymentTests(unittest.TestCase):
         source = (COMMUNITY / "backup.sh").read_text(encoding="utf-8")
         function = source.split("start_previously_running_services() {", 1)[1].split("\n}\n", 1)[0]
         for api, worker, expected in (
-            (0, 0, []),
-            (1, 0, ["api"]),
-            (0, 1, ["worker"]),
-            (1, 1, ["api", "worker"]),
+            ("", "", []),
+            ("api", "", ["api"]),
+            ("", "worker", ["worker"]),
+            ("api", "worker", ["api", "worker"]),
+            ("identity research", "worker-chat worker-research", ["identity", "research", "worker-chat", "worker-research"]),
         ):
             with self.subTest(api=api, worker=worker), tempfile.TemporaryDirectory() as directory:
                 output = Path(directory) / "commands.txt"
@@ -312,8 +418,8 @@ class SelfHostDeploymentTests(unittest.TestCase):
                         "set -euo pipefail",
                         'record() { printf "%s\\n" "$*" >> "$TEST_COMMAND_OUTPUT"; }',
                         "COMPOSE=(record)",
-                        f"API_WAS_RUNNING={api}",
-                        f"WORKER_WAS_RUNNING={worker}",
+                        f"RUNNING_API=({api})",
+                        f"RUNNING_WORKERS=({worker})",
                         "start_previously_running_services() {" + function + "\n}",
                         "start_previously_running_services",
                     ]

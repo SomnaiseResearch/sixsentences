@@ -41,6 +41,89 @@ x-runtime-environment: &runtime-environment
   SIX_GROBID_URL: ${SIX_GROBID_URL:-}
   SIX_REPOSITORY_ANALYSIS_ENABLED: ${SIX_REPOSITORY_ANALYSIS_ENABLED:-true}
   SIX_STORAGE_RESERVE_BYTES: ${SIX_STORAGE_RESERVE_BYTES:-1073741824}
+  SIX_ERASURE_LEDGER_PATH: /privacy/erasure-ledger.jsonl
+  SIX_ERASURE_LEDGER_HMAC_KEY: ${SIX_ERASURE_LEDGER_HMAC_KEY:?run deploy/community/init-env.sh first}
+
+x-app-environment: &app-environment
+  <<: *runtime-environment
+  SIX_CORS_ORIGINS: ${SIX_PUBLIC_ORIGIN:?set SIX_PUBLIC_ORIGIN}
+  SIX_DEPLOYMENT_MODE: ${SIX_DEPLOYMENT_MODE:-tls}
+  SIX_SELF_SIGNUP: ${SIX_SELF_SIGNUP:-false}
+  SIX_REQUIRE_EMAIL_VERIFICATION: ${SIX_REQUIRE_EMAIL_VERIFICATION:-true}
+  SIX_ENFORCE_LEGAL_ACCEPTANCE: ${SIX_ENFORCE_LEGAL_ACCEPTANCE:-true}
+  SIX_GOOGLE_OAUTH_CLIENT_ID: ${SIX_GOOGLE_OAUTH_CLIENT_ID:-}
+  SIX_BROWSER_CAPTURE_REDIRECT_URIS: ${SIX_BROWSER_CAPTURE_REDIRECT_URIS:-}
+  # Available to an explicitly invoked operator CLI only. No HTTP route reads or
+  # exposes this value; workers and migrations do not receive it.
+  SIX_TYPESAFE_API_KEY: ${SIX_TYPESAFE_API_KEY:-}
+
+# One API process. The services profile runs one per deployable (identity,
+# library, research, writing, datahub, studies, platform); the all-in-one
+# profile runs a single process that serves every route.
+x-api: &api
+  image: ${SIX_API_IMAGE:-sixsentences-community-api:local}
+  restart: unless-stopped
+  init: true
+  read_only: true
+  security_opt:
+    - no-new-privileges:true
+  cap_drop:
+    - ALL
+  logging: *default-logging
+  volumes:
+    - app_data:/data
+    - privacy_data:/privacy
+  tmpfs:
+    - /tmp:size=256m,mode=1777
+  expose:
+    - "8000"
+  depends_on:
+    migrate:
+      condition: service_completed_successfully
+  healthcheck:
+    test:
+      - CMD
+      - python
+      - -c
+      - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=5).read()"
+    interval: 15s
+    timeout: 8s
+    retries: 5
+    start_period: 45s
+  networks:
+    backend:
+    egress:
+      gw_priority: 1
+
+x-worker-environment: &worker-environment
+  <<: *runtime-environment
+  SIX_JOBS_WORKER_CONCURRENCY: ${SIX_WORKER_CONCURRENCY:-2}
+  SIX_JOBS_HEARTBEAT_DIR: /tmp
+
+x-worker: &worker
+  image: ${SIX_API_IMAGE:-sixsentences-community-api:local}
+  command: ["six-community-worker"]
+  restart: unless-stopped
+  init: true
+  stop_grace_period: 310s
+  read_only: true
+  security_opt:
+    - no-new-privileges:true
+  cap_drop:
+    - ALL
+  logging: *default-logging
+  volumes:
+    - app_data:/data
+    - privacy_data:/privacy
+  tmpfs:
+    - /tmp:size=512m,mode=1777
+  depends_on:
+    migrate:
+      condition: service_completed_successfully
+  networks:
+    backend:
+    egress:
+      gw_priority: 1
 
 services:
   postgres:
@@ -63,103 +146,13 @@ services:
     networks:
       - backend
 
-  api:
+  migrate:
     image: ${SIX_API_IMAGE:-sixsentences-community-api:local}
+    # Every Python service runs this image. It is built once, here, because
+    # migrate belongs to both profiles.
     build:
       context: .
       dockerfile: services/api/Dockerfile
-    restart: unless-stopped
-    init: true
-    read_only: true
-    security_opt:
-      - no-new-privileges:true
-    cap_drop:
-      - ALL
-    logging: *default-logging
-    environment:
-      <<: *runtime-environment
-      SIX_CORS_ORIGINS: ${SIX_PUBLIC_ORIGIN:?set SIX_PUBLIC_ORIGIN}
-      SIX_DEPLOYMENT_MODE: ${SIX_DEPLOYMENT_MODE:-tls}
-      SIX_SELF_SIGNUP: ${SIX_SELF_SIGNUP:-false}
-      SIX_REQUIRE_EMAIL_VERIFICATION: ${SIX_REQUIRE_EMAIL_VERIFICATION:-true}
-      SIX_ENFORCE_LEGAL_ACCEPTANCE: ${SIX_ENFORCE_LEGAL_ACCEPTANCE:-true}
-      SIX_GOOGLE_OAUTH_CLIENT_ID: ${SIX_GOOGLE_OAUTH_CLIENT_ID:-}
-      SIX_BROWSER_CAPTURE_REDIRECT_URIS: ${SIX_BROWSER_CAPTURE_REDIRECT_URIS:-}
-      # Available to an explicitly invoked operator CLI in this image only.
-      # No HTTP route reads or exposes this value; workers and migrations do
-      # not receive it.
-      SIX_TYPESAFE_API_KEY: ${SIX_TYPESAFE_API_KEY:-}
-      SIX_ERASURE_LEDGER_PATH: /privacy/erasure-ledger.jsonl
-      SIX_ERASURE_LEDGER_HMAC_KEY: ${SIX_ERASURE_LEDGER_HMAC_KEY:?run deploy/community/init-env.sh first}
-    volumes:
-      - app_data:/data
-      - privacy_data:/privacy
-    tmpfs:
-      - /tmp:size=256m,mode=1777
-    expose:
-      - "8000"
-    depends_on:
-      migrate:
-        condition: service_completed_successfully
-    healthcheck:
-      test:
-        - CMD
-        - python
-        - -c
-        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=5).read()"
-      interval: 15s
-      timeout: 8s
-      retries: 5
-      start_period: 45s
-    networks:
-      backend:
-      egress:
-        gw_priority: 1
-
-  worker:
-    image: ${SIX_API_IMAGE:-sixsentences-community-api:local}
-    command: ["six-community-worker"]
-    restart: unless-stopped
-    init: true
-    stop_grace_period: 310s
-    read_only: true
-    security_opt:
-      - no-new-privileges:true
-    cap_drop:
-      - ALL
-    logging: *default-logging
-    environment:
-      <<: *runtime-environment
-      SIX_ERASURE_LEDGER_PATH: /privacy/erasure-ledger.jsonl
-      SIX_ERASURE_LEDGER_HMAC_KEY: ${SIX_ERASURE_LEDGER_HMAC_KEY:?run deploy/community/init-env.sh first}
-      SIX_JOBS_WORKER_LANE: all
-      SIX_JOBS_WORKER_CONCURRENCY: ${SIX_WORKER_CONCURRENCY:-2}
-      SIX_JOBS_HEARTBEAT_DIR: /tmp
-    volumes:
-      - app_data:/data
-      - privacy_data:/privacy
-    tmpfs:
-      - /tmp:size=512m,mode=1777
-    depends_on:
-      migrate:
-        condition: service_completed_successfully
-    healthcheck:
-      test:
-        - CMD-SHELL
-        - >-
-          test -f /tmp/job-worker-heartbeat &&
-          find /tmp/job-worker-heartbeat -mmin -2 -print -quit | grep -q .
-      interval: 30s
-      timeout: 5s
-      retries: 4
-      start_period: 45s
-    networks:
-      backend:
-      egress:
-        gw_priority: 1
-
-  migrate:
-    image: ${SIX_API_IMAGE:-sixsentences-community-api:local}
     command: ["alembic", "upgrade", "head"]
     restart: "no"
     read_only: true
@@ -170,8 +163,6 @@ services:
     logging: *default-logging
     environment:
       <<: *runtime-environment
-      SIX_ERASURE_LEDGER_PATH: /privacy/erasure-ledger.jsonl
-      SIX_ERASURE_LEDGER_HMAC_KEY: ${SIX_ERASURE_LEDGER_HMAC_KEY:?run deploy/community/init-env.sh first}
     volumes:
       - app_data:/data
       - privacy_data:/privacy
@@ -182,6 +173,164 @@ services:
         condition: service_healthy
     networks:
       - backend
+
+  # One-off operator commands, for example `docker compose run --rm ops six-community doctor`.
+  ops:
+    image: ${SIX_API_IMAGE:-sixsentences-community-api:local}
+    profiles: [ops]
+    command: ["six-community", "--help"]
+    init: true
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    logging: *default-logging
+    environment:
+      <<: *app-environment
+    volumes:
+      - app_data:/data
+      - privacy_data:/privacy
+    tmpfs:
+      - /tmp:size=256m,mode=1777
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      backend:
+      egress:
+        gw_priority: 1
+
+  identity:
+    <<: *api
+    profiles: [services]
+    environment:
+      <<: *app-environment
+      SIX_SERVICE: identity
+
+  library:
+    <<: *api
+    profiles: [services]
+    environment:
+      <<: *app-environment
+      SIX_SERVICE: library
+
+  research:
+    <<: *api
+    profiles: [services]
+    environment:
+      <<: *app-environment
+      SIX_SERVICE: research
+
+  writing:
+    <<: *api
+    profiles: [services]
+    environment:
+      <<: *app-environment
+      SIX_SERVICE: writing
+
+  datahub:
+    <<: *api
+    profiles: [services]
+    environment:
+      <<: *app-environment
+      SIX_SERVICE: datahub
+
+  studies:
+    <<: *api
+    profiles: [services]
+    environment:
+      <<: *app-environment
+      SIX_SERVICE: studies
+
+  platform:
+    <<: *api
+    profiles: [services]
+    environment:
+      <<: *app-environment
+      SIX_SERVICE: platform
+
+  api:
+    <<: *api
+    profiles: [all-in-one]
+    environment:
+      <<: *app-environment
+      SIX_SERVICE: all
+    networks:
+      backend:
+        # Answers to every deployable's name, so the gateway configuration is
+        # the same in both profiles.
+        aliases: [identity, library, research, writing, datahub, studies, platform]
+      egress:
+        gw_priority: 1
+
+  worker-chat:
+    <<: *worker
+    profiles: [services]
+    environment:
+      <<: *worker-environment
+      SIX_JOBS_WORKER_LANE: chat
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          test -f /tmp/job-worker-chat-heartbeat &&
+          find /tmp/job-worker-chat-heartbeat -mmin -2 -print -quit | grep -q .
+      interval: 30s
+      timeout: 5s
+      retries: 4
+      start_period: 45s
+
+  worker-research:
+    <<: *worker
+    profiles: [services]
+    environment:
+      <<: *worker-environment
+      SIX_JOBS_WORKER_LANE: research
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          test -f /tmp/job-worker-research-heartbeat &&
+          find /tmp/job-worker-research-heartbeat -mmin -2 -print -quit | grep -q .
+      interval: 30s
+      timeout: 5s
+      retries: 4
+      start_period: 45s
+
+  worker-background:
+    <<: *worker
+    profiles: [services]
+    environment:
+      <<: *worker-environment
+      SIX_JOBS_WORKER_LANE: background
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          test -f /tmp/job-worker-background-heartbeat &&
+          find /tmp/job-worker-background-heartbeat -mmin -2 -print -quit | grep -q .
+      interval: 30s
+      timeout: 5s
+      retries: 4
+      start_period: 45s
+
+  worker:
+    <<: *worker
+    profiles: [all-in-one]
+    environment:
+      <<: *worker-environment
+      SIX_JOBS_WORKER_LANE: all
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          test -f /tmp/job-worker-heartbeat &&
+          find /tmp/job-worker-heartbeat -mmin -2 -print -quit | grep -q .
+      interval: 30s
+      timeout: 5s
+      retries: 4
+      start_period: 45s
 
   web:
     image: ${SIX_WEB_IMAGE:-sixsentences-community-web:local}
@@ -236,10 +385,32 @@ services:
     tmpfs:
       - /tmp:size=64m,mode=1777
     depends_on:
-      api:
-        condition: service_healthy
       web:
         condition: service_healthy
+      api:
+        condition: service_healthy
+        required: false
+      identity:
+        condition: service_healthy
+        required: false
+      library:
+        condition: service_healthy
+        required: false
+      research:
+        condition: service_healthy
+        required: false
+      writing:
+        condition: service_healthy
+        required: false
+      datahub:
+        condition: service_healthy
+        required: false
+      studies:
+        condition: service_healthy
+        required: false
+      platform:
+        condition: service_healthy
+        required: false
     healthcheck:
       test: ["CMD", "caddy", "validate", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile"]
       interval: 30s

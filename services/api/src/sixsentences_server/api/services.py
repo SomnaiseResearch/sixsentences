@@ -1,9 +1,11 @@
 """Service registry: which route factories make up each deployable service."""
 
 from collections.abc import Callable, Sequence
+from functools import lru_cache
 
 from fastapi import APIRouter, FastAPI
 
+import sixsentences_server
 from sixsentences_server.api import (
     assistant,
     datahub,
@@ -15,6 +17,7 @@ from sixsentences_server.api import (
     writing,
 )
 from sixsentences_server.api.context import AppContext, build_context
+from sixsentences_server.api.gateway import DEPLOYABLES
 from sixsentences_server.api.http import create_base_app
 
 RouterFactory = Callable[[AppContext], APIRouter]
@@ -94,18 +97,53 @@ ALL_IN_ONE_ORDER: tuple[RouterFactory, ...] = (
 
 
 def create_service_app(name: str) -> FastAPI:
-    """Create the application for one service, or for all of them with ``"all"``."""
-    if name != "all" and name not in SERVICES:
+    """Create the application for one service package, or for all of them with ``"all"``."""
+    if name == "all":
+        return _assemble(create_base_app(), tuple(SERVICES))
+    if name not in SERVICES:
         raise ValueError(f"unknown service: {name}")
-    app = create_base_app()
+    return _assemble(create_base_app(), (name,))
+
+
+def create_deployable_app(name: str) -> FastAPI:
+    """Create the application of one deployable from ``api/gateway.py``, or ``"all"``."""
+    if name == "all":
+        return create_service_app("all")
+    if name not in DEPLOYABLES:
+        raise ValueError(f"unknown deployable: {name}")
+    return _assemble(create_base_app(), DEPLOYABLES[name])
+
+
+@lru_cache(maxsize=1)
+def contract_app() -> FastAPI:
+    """Every route on a bare application, for documents that describe the whole API.
+
+    A deployable serves only part of the API, but the public OpenAPI document it
+    publishes must still cover every operation.
+    """
+    app = FastAPI(
+        title="SixSentences_ API",
+        version=sixsentences_server.__version__,
+        docs_url=None,
+        redoc_url=None,
+        openapi_url=None,
+    )
+    return _assemble(app, tuple(SERVICES))
+
+
+def _assemble(app: FastAPI, services: Sequence[str]) -> FastAPI:
     ctx = build_context(app)
-    factories = ALL_IN_ONE_ORDER if name == "all" else SERVICES[name][0]
+    selected = set(services)
+    factories = [f for f in ALL_IN_ONE_ORDER if f.__module__.split(".")[2] in selected]
+    if platform.health.build_router not in factories:
+        # Every deployable answers its own health checks.
+        factories.insert(0, platform.health.build_router)
     for factory in factories:
         # Flat routes, as the route installers attach theirs: route-level checks
         # and the contract tooling read app.routes directly.
         app.router.routes.extend(factory(ctx).routes)
-    selected = SERVICES.values() if name == "all" else (SERVICES[name],)
-    for _routers, installers in selected:
-        for install in installers:
-            install(app)
+    for service in SERVICES:
+        if service in selected:
+            for install in SERVICES[service][1]:
+                install(app)
     return app

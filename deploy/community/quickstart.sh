@@ -171,7 +171,7 @@ if [[ "$IMAGE_SOURCE" == "pull" ]]; then
   step "Pulling published images"
   echo "The web image carries the public origin it was built for; a pulled image"
   echo "only serves the deployment mode it was published for."
-  compose pull --quiet postgres api worker web proxy
+  compose pull --quiet
 else
   step "Building images from this checkout"
   echo "This is a full application build and takes a while on a cold cache."
@@ -182,23 +182,23 @@ step "Starting the stack"
 compose up --detach --wait
 
 step "Readiness"
-if ! compose exec -T api python -c 'import urllib.request; urllib.request.urlopen("http://127.0.0.1:8000/health/ready", timeout=10).read()' >/dev/null 2>&1; then
-  fail "the API did not report ready; inspect 'docker compose logs api'"
+if ! compose run --rm --no-deps -T ops python -c 'import urllib.request; urllib.request.urlopen("http://platform:8000/health/ready", timeout=10).read()' >/dev/null 2>&1; then
+  fail "the API did not report ready; inspect 'docker compose --env-file $ENV_FILE logs'"
 fi
 echo "The API reports ready and the database migrations have been applied."
 
 step "Configuration"
 # Reports what each configured feature can actually do. A failing check does not
 # stop a running stack; it names what to fix.
-if ! compose exec -T api six-community doctor; then
+if ! compose run --rm --no-deps -T ops six-community doctor; then
   echo "The stack is running. The checks above name what still needs attention."
 fi
 
 PUBLIC_ORIGIN="$(awk 'index($0, "SIX_PUBLIC_ORIGIN=") == 1 { print substr($0, 19); exit }' "$ENV_FILE" | tr -d '\r')"
 DEPLOYMENT_MODE="$(awk 'index($0, "SIX_DEPLOYMENT_MODE=") == 1 { print substr($0, 21); exit }' "$ENV_FILE" | tr -d '\r')"
-SETUP_REQUIRED="$(compose exec -T api python -c 'import json, urllib.request; print(str(json.load(urllib.request.urlopen("http://127.0.0.1:8000/auth/setup", timeout=10))["required"]).lower())' 2>/dev/null || echo unknown)"
+SETUP_REQUIRED="$(compose run --rm --no-deps -T ops python -c 'import json, urllib.request; print(str(json.load(urllib.request.urlopen("http://identity:8000/auth/setup", timeout=10))["required"]).lower())' 2>/dev/null || echo unknown)"
 
-OWNER_COMMAND="docker compose --env-file $ENV_FILE run --rm api six-community auth create-owner --email you@example.org --org \"My Lab\""
+OWNER_COMMAND="docker compose --env-file $ENV_FILE run --rm ops six-community auth create-owner --email you@example.org --org \"My Lab\""
 if [[ "$DEPLOYMENT_MODE" == "local" && "$SETUP_REQUIRED" == "true" ]]; then
   step "First owner"
   echo "Open ${PUBLIC_ORIGIN:-the public origin} in your browser and create your account."
@@ -223,7 +223,7 @@ else
   if [[ -n "$OWNER_EMAIL" ]]; then
     read -r -p "Workspace name [My Lab]: " OWNER_ORG
     read -r -p "Owner first name (optional): " OWNER_FIRST_NAME
-    compose run --rm api six-community auth create-owner \
+    compose run --rm ops six-community auth create-owner \
       --email "$OWNER_EMAIL" \
       --org "${OWNER_ORG:-My Lab}" \
       --first-name "$OWNER_FIRST_NAME" \
@@ -239,7 +239,7 @@ echo "Open ${PUBLIC_ORIGIN:-the public origin from $ENV_FILE} and sign in."
 cat <<EOF
 
   Status   docker compose --env-file $ENV_FILE ps
-  Logs     docker compose --env-file $ENV_FILE logs --tail 100 api worker web proxy
+  Logs     docker compose --env-file $ENV_FILE logs --tail 100
   Stop     docker compose --env-file $ENV_FILE down
   Backup   bash deploy/community/backup.sh $ENV_FILE
 
