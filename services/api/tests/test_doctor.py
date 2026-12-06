@@ -12,6 +12,7 @@ from typer.testing import CliRunner
 from sixsentences_server.cli import DOCTOR_JSON_FIELDS, app
 from sixsentences_server.config import Settings, get_settings
 from sixsentences_server.core.db import init_db
+from sixsentences_server.corpus.duckdb_store import DuckDBCorpus
 from sixsentences_server.ops.doctor import (
     _latex_check,
     _mail_check,
@@ -65,6 +66,7 @@ def test_no_configured_secret_reaches_the_output(
     monkeypatch.setenv("SIX_PUBMED_ENABLED", "true")
     monkeypatch.setenv("SIX_PUBMED_EMAIL", "pubmed-contact-canary@example.org")
     monkeypatch.setenv("SIX_PUBMED_API_KEY", "pubmed-key-canary")
+    monkeypatch.setenv("SIX_OPENALEX_API_KEY", "openalex-key-canary")
     init_db()
 
     rendered = " ".join(f"{check.name} {check.detail}" for check in run_doctor(Settings()))
@@ -75,6 +77,7 @@ def test_no_configured_secret_reaches_the_output(
         "gemini-key-canary",
         "pubmed-contact-canary",
         "pubmed-key-canary",
+        "openalex-key-canary",
     ):
         assert canary not in rendered
     # The enabled feature is still reported, just without its credential.
@@ -88,6 +91,7 @@ def test_no_configured_secret_reaches_the_output(
         "gemini-key-canary",
         "pubmed-contact-canary",
         "pubmed-key-canary",
+        "openalex-key-canary",
     ):
         assert canary not in emitted
 
@@ -219,3 +223,28 @@ def test_latex_without_a_service_reports_the_local_engine(
     missing = _latex_check(Settings(latex_service_url="", tectonic_cmd="no-such-engine"))
     assert missing.state == "off"
     assert "cannot compile" in missing.detail
+
+
+def test_literature_search_reports_the_index_it_would_use(settings: Settings) -> None:
+    def literature(current: Settings) -> tuple[str, str]:
+        check = next(c for c in run_doctor(current) if c.name == "literature search")
+        return check.state, check.detail
+
+    settings.openalex_api_key = ""
+    state, detail = literature(settings)
+    assert state == "off"
+    assert "SIX_OPENALEX_API_KEY" in detail
+
+    settings.openalex_api_key = "synthetic-openalex-key"
+    state, detail = literature(settings)
+    assert state == "ok"
+    assert "OpenAlex live" in detail
+    assert "synthetic-openalex-key" not in detail
+
+
+def test_literature_search_prefers_an_installed_snapshot(
+    corpus: DuckDBCorpus, settings: Settings
+) -> None:
+    check = next(c for c in run_doctor(settings) if c.name == "literature search")
+    assert check.state == "ok"
+    assert corpus.version().version in check.detail

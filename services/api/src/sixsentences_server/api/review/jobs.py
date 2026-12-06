@@ -9,6 +9,7 @@ from sixsentences_server.api.review.helpers import (
     _confirmed_persisted_web_search,
     _confirmed_protocol_web_search,
     _execute_extraction_batch,
+    _literature_search_failure_message,
     _load_import_batches,
     _PubMedRuntimeUnavailableError,
     _record_living_refresh_completion,
@@ -22,6 +23,7 @@ from sixsentences_server.api.shared.runs import (
     _recover_failed_run,
 )
 from sixsentences_server.config import get_settings
+from sixsentences_server.connectors.openalex import OpenAlexError
 from sixsentences_server.core import control
 from sixsentences_server.core.db import Org, ProtocolRow, Run, RunEvent, db_session
 from sixsentences_server.core.entitlements import (
@@ -31,7 +33,8 @@ from sixsentences_server.core.entitlements import (
 )
 from sixsentences_server.core.models import ReviewProtocol, RunStatus
 from sixsentences_server.core.state import is_terminal
-from sixsentences_server.corpus.duckdb_store import CorpusNotSyncedError, DuckDBCorpus
+from sixsentences_server.corpus.duckdb_store import CorpusNotSyncedError
+from sixsentences_server.corpus.live_openalex import workspace_corpus
 from sixsentences_server.jobs import terminalize_extraction_action
 from sixsentences_server.llm.models import AUTO_ID
 from sixsentences_server.pipeline.run import execute_run, resume_run
@@ -63,7 +66,7 @@ def _execute(
     frozen_protocol: dict[str, Any] | None = None,
 ) -> None:
     settings = get_settings()
-    corpus = DuckDBCorpus(settings.corpus_dir)
+    corpus = workspace_corpus(settings)
     with db_session() as session:
         run = session.get(Run, run_id)
         if run is None:
@@ -134,6 +137,13 @@ def _execute(
             run = _recover_failed_run(session, run_id, _CORPUS_UNAVAILABLE_MESSAGE)
             if action_id and run is not None:
                 finish_ai_action(session, action_id, status="failed")
+        except OpenAlexError:
+            logging.getLogger(__name__).warning(
+                "search run %s: the live scholarly index did not answer", run_id, exc_info=True
+            )
+            run = _recover_failed_run(session, run_id, _literature_search_failure_message(settings))
+            if action_id and run is not None:
+                finish_ai_action(session, action_id, status="failed")
         except Exception:
             logging.getLogger(__name__).exception("search run %s failed", run_id)
             run = _recover_failed_run(session, run_id, _GENERIC_RUN_FAILURE)
@@ -161,7 +171,7 @@ def _execute_extraction(
 def _resume(run_id: int, approved_protocol: dict[str, Any], config: dict[str, Any]) -> None:
     """Continue a gated run after the protocol has been approved."""
     settings = get_settings()
-    corpus = DuckDBCorpus(settings.corpus_dir)
+    corpus = workspace_corpus(settings)
     with db_session() as session:
         run = session.get(Run, run_id)
         if run is None or run.status != RunStatus.RUNNING.value:
@@ -242,6 +252,13 @@ def _resume(run_id: int, approved_protocol: dict[str, Any], config: dict[str, An
             run = _recover_failed_run(session, run_id, _CORPUS_UNAVAILABLE_MESSAGE)
             if action_id and run is not None:
                 finish_ai_action(session, action_id, status="failed")
+        except OpenAlexError:
+            logging.getLogger(__name__).warning(
+                "search run %s: the live scholarly index did not answer", run_id, exc_info=True
+            )
+            run = _recover_failed_run(session, run_id, _literature_search_failure_message(settings))
+            if action_id and run is not None:
+                finish_ai_action(session, action_id, status="failed")
         except Exception:
             logging.getLogger(__name__).exception("gated search run %s failed", run_id)
             run = _recover_failed_run(session, run_id, _GENERIC_RUN_FAILURE)
@@ -254,7 +271,7 @@ def _resume_paused(run_id: int, *, control_request_id: int | None = None) -> Non
     """Resume a paused run: reuse the persisted protocol (skip synthesis) and let
     the resume-safe stages skip the work already done."""
     settings = get_settings()
-    corpus = DuckDBCorpus(settings.corpus_dir)
+    corpus = workspace_corpus(settings)
     with db_session() as session:
         run = session.get(Run, run_id)
         if run is None:
@@ -344,6 +361,13 @@ def _resume_paused(run_id: int, *, control_request_id: int | None = None) -> Non
                 "paused search run %s has no active corpus: %s", run_id, exc
             )
             run = _recover_failed_run(session, run_id, _CORPUS_UNAVAILABLE_MESSAGE)
+            if action_id and run is not None:
+                finish_ai_action(session, action_id, status="failed")
+        except OpenAlexError:
+            logging.getLogger(__name__).warning(
+                "search run %s: the live scholarly index did not answer", run_id, exc_info=True
+            )
+            run = _recover_failed_run(session, run_id, _literature_search_failure_message(settings))
             if action_id and run is not None:
                 finish_ai_action(session, action_id, status="failed")
         except Exception:

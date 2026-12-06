@@ -15,6 +15,8 @@ from sqlalchemy import delete, func, select
 from sixsentences_server.api.context import AppContext
 from sixsentences_server.api.review.helpers import (
     _CORPUS_UNAVAILABLE_MESSAGE,
+    _LITERATURE_SEARCH_NEEDS_KEY_MESSAGE,
+    _LITERATURE_SEARCH_UNAVAILABLE_MESSAGE,
     _PUBMED_RUNTIME_UNAVAILABLE_MESSAGE,
     RunCreate,
     _create_run,
@@ -92,6 +94,8 @@ def _public_run_error(value: object) -> str | None:
     if raw in {
         _GENERIC_RUN_FAILURE,
         _CORPUS_UNAVAILABLE_MESSAGE,
+        _LITERATURE_SEARCH_NEEDS_KEY_MESSAGE,
+        _LITERATURE_SEARCH_UNAVAILABLE_MESSAGE,
         _PUBMED_RUNTIME_UNAVAILABLE_MESSAGE,
         AI_NOT_CONFIGURED_MESSAGE,
     }:

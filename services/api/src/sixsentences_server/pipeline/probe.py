@@ -22,7 +22,7 @@ from sixsentences_server.core.db import (
     WorkRow,
 )
 from sixsentences_server.core.models import ReviewProtocol, WorkRecord
-from sixsentences_server.corpus.duckdb_store import DuckDBCorpus
+from sixsentences_server.corpus.store import SearchCorpus
 
 _DOI_RE = re.compile(r"10\.\d{4,9}/[^\s\"'<>]+", re.IGNORECASE)
 _OPENALEX_RE = re.compile(r"\bW\d{4,}\b")
@@ -107,7 +107,7 @@ def probe_run(
     session: Session,
     run: Run,
     protocol: ReviewProtocol | None,
-    corpus: DuckDBCorpus,
+    corpus: SearchCorpus,
     query_text: str,
     *,
     resolve_external: Any | None = None,  # OpenAlexClient-like, optional

@@ -25,6 +25,7 @@ from sqlalchemy import inspect, text
 
 from sixsentences_server.config import Settings, get_settings
 from sixsentences_server.core.db import Base, db_session
+from sixsentences_server.corpus.duckdb_store import DuckDBCorpus
 from sixsentences_server.writer import latex_service
 
 CheckState = Literal["ok", "off", "failed"]
@@ -118,6 +119,36 @@ def _latex_check(settings: Settings) -> Check:
     return Check("LaTeX", "off", "no LaTeX service or local engine; manuscripts cannot compile")
 
 
+def _literature_search_check(settings: Settings) -> Check:
+    """Report which index systematic searches use: a snapshot, live OpenAlex, or none."""
+    try:
+        snapshot = DuckDBCorpus(settings.corpus_dir)
+        if snapshot.exists():
+            return Check(
+                "literature search",
+                "ok",
+                f"searches the installed corpus snapshot {snapshot.version().version}",
+            )
+    except Exception as error:  # noqa: BLE001 - a broken snapshot is reported, not raised
+        return Check(
+            "literature search",
+            "failed",
+            f"the corpus snapshot could not be read: {type(error).__name__}",
+        )
+    if settings.openalex_api_key.strip():
+        return Check(
+            "literature search",
+            "ok",
+            "searches OpenAlex live; a corpus snapshot would make searches replayable",
+        )
+    return Check(
+        "literature search",
+        "off",
+        "needs SIX_OPENALEX_API_KEY (free) or a corpus snapshot; "
+        "searches fail once the shared keyless OpenAlex budget is spent",
+    )
+
+
 def _provider_checks(settings: Settings) -> list[Check]:
     """Report what each optional integration would do, never its credential."""
 
@@ -145,6 +176,7 @@ def _provider_checks(settings: Settings) -> list[Check]:
             else "needs SIX_GEMINI_API_KEY and SIX_GEMINI_DATA_PROCESSING_CONFIRMED=true; "
             "questions, screening and writing help stay unavailable",
         ),
+        _literature_search_check(settings),
         Check(
             "metadata",
             "ok" if settings.openalex_mailto.strip() else "off",
