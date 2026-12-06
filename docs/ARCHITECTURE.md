@@ -3,6 +3,7 @@
 SixSentences runs as a set of small services behind one gateway. Every service
 is built from the code in this repository and started with one command
 (`make up`); a single machine can run all of them, and each one scales on its own.
+The API services and workers are Python; the LaTeX compile service is Go.
 
 ```mermaid
 flowchart LR
@@ -22,6 +23,7 @@ flowchart LR
     Q --> WC[worker-chat]
     Q --> WRS[worker-research]
     Q --> WB[worker-background]
+    WB & WR -->|compile, SyncTeX| TX[latex<br/>Go + Tectonic]
 ```
 
 ## Services
@@ -41,6 +43,13 @@ All Python services are one image (`services/api`) started with a different
 `services/api/src/sixsentences_server/api/<service>/`; helpers that more than one
 service uses are in `api/shared/`. `research` serves both the `review` and the
 `assistant` packages because quick answers and chats are runs today.
+
+The LaTeX compile service (`services/latex`) is a separate Go program. It
+compiles Writer projects with Tectonic and answers SyncTeX lookups for the
+`writing` service and the compile lane, so no TeX process runs next to the
+application secrets. It is internal to the backend network, keeps the Tectonic
+package cache in a volume, and limits concurrent compiles; the API services do
+not wait for it at startup, so a stopped LaTeX service affects compiles only.
 
 ## Request routing
 
@@ -73,6 +82,7 @@ migrating the queue.
 | API containers | 7 | 1 |
 | Workers | 3 | 1 |
 | Memory at idle, measured on one machine | about 1.2 GB (13 containers) | about 0.3 GB (5 containers) |
+| LaTeX service | 1 | 1 |
 | Use it for | scaling, isolating heavy work | small machines, quick trials |
 
 Set `COMPOSE_PROFILES=all-in-one` in `.env.selfhost` for the single-process

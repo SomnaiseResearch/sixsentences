@@ -1,47 +1,23 @@
 # Build from the public monorepo root:
 #   docker build -f services/api/Dockerfile .
-FROM python:3.12-slim@sha256:57cd7c3a7a273101a6485ba99423ee568157882804b1124b4dd04266317710de
+FROM python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
 
 COPY --from=ghcr.io/astral-sh/uv:latest@sha256:77280f2f771df71f90786c314fe1bbc1e023feac652969bbf139c280babf2eb7 /uv /usr/local/bin/uv
-
-ARG TARGETARCH
-ARG TECTONIC_VERSION=0.15.0
-ARG TECTONIC_SHA256_AMD64=dfb82876f2986862996e564fa507a9e576e0c1e3bee63c2c1bd677c2543e6407
-ARG TECTONIC_SHA256_ARM64=1f59f9fb8eb65e8ba18658fc9016767e7d3e12488ded8b8fffa34254e51ce42c
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \
     UV_CACHE_DIR=/tmp/uv-cache \
-    SIX_DATA_DIR=/data \
-    TECTONIC_CACHE_DIR=/data/tectonic-cache \
-    XDG_CACHE_HOME=/data/tectonic-cache
+    SIX_DATA_DIR=/data
 
-# ffmpeg/ffprobe support interview media; Tectonic and SyncTeX support Writer.
-# Every downloaded executable is version- and digest-pinned for both supported
-# architectures. texlive-binaries supplies the standalone `synctex` command.
+# ffmpeg/ffprobe support interview media. Writer compiles and SyncTeX lookups run
+# in the LaTeX service (services/latex), so this image carries no TeX toolchain.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates curl ffmpeg texlive-binaries \
-    && case "$TARGETARCH" in \
-         amd64) tectonic_arch="x86_64"; tectonic_sha="$TECTONIC_SHA256_AMD64" ;; \
-         arm64) tectonic_arch="aarch64"; tectonic_sha="$TECTONIC_SHA256_ARM64" ;; \
-         *) echo "unsupported Tectonic target architecture: $TARGETARCH" >&2; exit 1 ;; \
-       esac \
-    && tectonic_archive="/tmp/tectonic-${TECTONIC_VERSION}.tar.gz" \
-    && curl --fail --silent --show-error --location \
-         "https://github.com/tectonic-typesetting/tectonic/releases/download/tectonic%40${TECTONIC_VERSION}/tectonic-${TECTONIC_VERSION}-${tectonic_arch}-unknown-linux-musl.tar.gz" \
-         --output "$tectonic_archive" \
-    && echo "$tectonic_sha  $tectonic_archive" | sha256sum --check --strict \
-    && tar -xzf "$tectonic_archive" -C /usr/local/bin tectonic \
-    && tectonic --version >/dev/null \
+    && apt-get install -y --no-install-recommends ca-certificates ffmpeg \
     && command -v ffmpeg >/dev/null \
     && command -v ffprobe >/dev/null \
-    && command -v synctex >/dev/null \
-    && apt-get purge -y curl \
-    && apt-get autoremove -y \
-    && find /var/lib/apt/lists -mindepth 1 -delete \
-    && rm -f "$tectonic_archive"
+    && find /var/lib/apt/lists -mindepth 1 -delete
 
 RUN useradd --create-home --uid 10001 sixsentences \
     && mkdir -p /data /privacy /workspace/services/api \

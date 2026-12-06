@@ -62,10 +62,89 @@ def compose_model(case: unittest.TestCase, profile: str) -> dict[str, Any]:
 
 
 def application_services(services: dict[str, Any]) -> list[str]:
-    return [name for name in services if name not in {"postgres", "migrate", "web", "proxy"}]
+    return [
+        name for name in services if name not in {"postgres", "migrate", "latex", "web", "proxy"}
+    ]
+
+
+def service_block(source: str, name: str) -> str:
+    """Return the body of one top-level Compose service definition."""
+    match = re.search(rf"(?ms)^  {re.escape(name)}:\n(.*?)(?=^  \S|^\S|\Z)", source)
+    if match is None:
+        raise AssertionError(f"compose.yaml defines no {name} service")
+    return match.group(1)
+
+
+def dockerfile_args(path: Path) -> dict[str, str]:
+    return dict(re.findall(r"(?m)^ARG (TECTONIC_[A-Z0-9_]+)=(\S+)$", path.read_text(encoding="utf-8")))
 
 
 class SelfHostDeploymentTests(unittest.TestCase):
+    def test_latex_service_is_internal_hardened_and_cached(self) -> None:
+        source = COMPOSE.read_text(encoding="utf-8")
+        latex = service_block(source, "latex")
+        self.assertIn("image: ${SIX_LATEX_IMAGE:-sixsentences-community-latex:local}", latex)
+        self.assertIn("context: ./services/latex", latex)
+        for setting in (
+            "read_only: true",
+            "init: true",
+            "no-new-privileges:true",
+            "cap_drop:\n      - ALL",
+            "logging: *default-logging",
+            "- latex_cache:/cache",
+            "- /tmp:size=",
+            '"/usr/local/bin/latex-service", "healthcheck"',
+        ):
+            self.assertIn(setting, latex)
+        self.assertNotIn("ports:", latex)
+        self.assertNotIn("profiles:", latex)
+        networks = latex.split("    networks:\n", 1)[1]
+        self.assertIn("backend:", networks)
+        self.assertIn("egress:\n        gw_priority: 1", networks)
+        self.assertNotIn("frontend", networks)
+        self.assertRegex(source.split("\nvolumes:\n", 1)[1], r"(?m)^  latex_cache:$")
+
+    def test_services_and_workers_reach_latex_without_waiting_for_it(self) -> None:
+        for profile in PROFILES:
+            services = compose_model(self, profile)["services"]
+            self.assertIn("latex", services)
+            for name in application_services(services):
+                with self.subTest(profile=profile, service=name):
+                    service = services[name]
+                    self.assertEqual(
+                        service["environment"]["SIX_LATEX_SERVICE_URL"], "http://latex:8080"
+                    )
+                    self.assertNotIn("latex", service.get("depends_on", {}))
+            self.assertNotIn("SIX_LATEX_SERVICE_URL", services["migrate"]["environment"])
+
+    def test_latex_image_pins_its_bases_and_the_api_tectonic_release(self) -> None:
+        dockerfile = ROOT / "services" / "latex" / "Dockerfile"
+        source = dockerfile.read_text(encoding="utf-8")
+        bases = re.findall(r"(?m)^FROM (?:--platform=\S+ )?(\S+)", source)
+        self.assertGreaterEqual(len(bases), 2)
+        for base in bases:
+            self.assertRegex(base, r"@sha256:[0-9a-f]{64}$")
+        self.assertIn("sha256sum --check --strict", source)
+        self.assertIn("CGO_ENABLED=0", source)
+        self.assertIn("-trimpath", source)
+        self.assertRegex(source, r"(?m)^USER latex$")
+        self.assertRegex(source, r"(?m)^HEALTHCHECK ")
+        tectonic = dockerfile_args(dockerfile)
+        self.assertEqual(
+            set(tectonic), {"TECTONIC_VERSION", "TECTONIC_SHA256_AMD64", "TECTONIC_SHA256_ARM64"}
+        )
+        self.assertRegex(tectonic["TECTONIC_SHA256_AMD64"], r"^[0-9a-f]{64}$")
+        self.assertRegex(tectonic["TECTONIC_SHA256_ARM64"], r"^[0-9a-f]{64}$")
+
+    def test_api_image_leaves_tex_to_the_latex_service(self) -> None:
+        source = (ROOT / "services" / "api" / "Dockerfile").read_text(encoding="utf-8").lower()
+        instructions = "\n".join(
+            line for line in source.splitlines() if not line.lstrip().startswith("#")
+        )
+        for toolchain in ("tectonic", "texlive", "synctex"):
+            self.assertNotIn(toolchain, instructions)
+        self.assertIn("ffmpeg", instructions)
+
     def test_compose_keeps_state_internal_in_both_profiles(self) -> None:
         source = COMPOSE.read_text(encoding="utf-8")
         for volume in ("postgres_data", "app_data", "privacy_data", "caddy_data"):
@@ -97,7 +176,7 @@ class SelfHostDeploymentTests(unittest.TestCase):
             with self.subTest(profile=profile):
                 services = compose_model(self, profile)["services"]
                 self.assertEqual(
-                    set(services), {"postgres", "migrate", "web", "proxy", *application}
+                    set(services), {"postgres", "migrate", "latex", "web", "proxy", *application}
                 )
                 for name in application:
                     if name.startswith("worker"):

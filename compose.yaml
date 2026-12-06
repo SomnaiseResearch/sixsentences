@@ -56,6 +56,7 @@ x-app-environment: &app-environment
   # Available to an explicitly invoked operator CLI only. No HTTP route reads or
   # exposes this value; workers and migrations do not receive it.
   SIX_TYPESAFE_API_KEY: ${SIX_TYPESAFE_API_KEY:-}
+  SIX_LATEX_SERVICE_URL: http://latex:8080
 
 # One API process. The services profile runs one per deployable (identity,
 # library, research, writing, datahub, studies, platform); the all-in-one
@@ -99,6 +100,7 @@ x-worker-environment: &worker-environment
   <<: *runtime-environment
   SIX_JOBS_WORKER_CONCURRENCY: ${SIX_WORKER_CONCURRENCY:-2}
   SIX_JOBS_HEARTBEAT_DIR: /tmp
+  SIX_LATEX_SERVICE_URL: http://latex:8080
 
 x-worker: &worker
   image: ${SIX_API_IMAGE:-sixsentences-community-api:local}
@@ -332,6 +334,45 @@ services:
       retries: 4
       start_period: 45s
 
+  # Compiles Writer projects with Tectonic in its own container, away from the
+  # application secrets. API services and workers reach it on the internal
+  # network and do not wait for it: a compile fails with a clear message while
+  # it is down, and every other feature keeps working. Egress serves Tectonic
+  # package downloads on a cache miss.
+  latex:
+    image: ${SIX_LATEX_IMAGE:-sixsentences-community-latex:local}
+    build:
+      context: ./services/latex
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 30s
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    logging: *default-logging
+    environment:
+      LATEX_ADDR: ":8080"
+      LATEX_CACHE_DIR: /cache
+    volumes:
+      - latex_cache:/cache
+    tmpfs:
+      - /tmp:size=1g,mode=1777
+    expose:
+      - "8080"
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/latex-service", "healthcheck"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    networks:
+      backend:
+      egress:
+        gw_priority: 1
+
   web:
     image: ${SIX_WEB_IMAGE:-sixsentences-community-web:local}
     build:
@@ -426,6 +467,7 @@ volumes:
   postgres_data:
   app_data:
   privacy_data:
+  latex_cache:
   caddy_data:
   caddy_config:
 
@@ -433,7 +475,8 @@ networks:
   frontend:
   backend:
     internal: true
-  # API and worker need explicit outbound access for operator-selected SMTP,
-  # scholarly metadata, model and speech providers. No ports are published on
-  # this network; PostgreSQL remains attached only to the internal backend.
+  # API services and workers need explicit outbound access for operator-selected
+  # SMTP, scholarly metadata, model and speech providers, and the LaTeX service
+  # for Tectonic package downloads. No ports are published on this network;
+  # PostgreSQL remains attached only to the internal backend.
   egress:

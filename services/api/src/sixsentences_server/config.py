@@ -80,6 +80,9 @@ class Settings(BaseSettings):
     # LaTeX engine invocation for the Writer ("main.tex" is appended); the
     # deployment stack points this at the tectonic container.
     tectonic_cmd: str = "tectonic"
+    # Standalone LaTeX compile service (services/latex). When set, Writer
+    # compiles and SyncTeX lookups run there instead of in this process.
+    latex_service_url: str = ""
     # OpenRouter is reserved for explicitly approved public search. Its key
     # never enables private workspace text, OCR, audio or visual generation.
     openrouter_api_key: str = ""
@@ -171,6 +174,24 @@ class Settings(BaseSettings):
             or parsed.fragment
         ):
             raise ValueError("openrouter_base_url must be one credential-free HTTPS base URL")
+        return normalized
+
+    @field_validator("latex_service_url")
+    @classmethod
+    def _validate_latex_service_url(cls, value: str) -> str:
+        normalized = str(value or "").strip().rstrip("/")
+        if not normalized:
+            return ""
+        parsed = urlsplit(normalized)
+        if (
+            parsed.scheme not in {"http", "https"}
+            or not parsed.hostname
+            or parsed.username is not None
+            or parsed.password is not None
+            or parsed.query
+            or parsed.fragment
+        ):
+            raise ValueError("latex_service_url must be one credential-free HTTP(S) base URL")
         return normalized
 
     def openrouter_endpoint(self, path: str) -> str:

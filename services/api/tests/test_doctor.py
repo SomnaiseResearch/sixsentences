@@ -5,13 +5,21 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import httpx
 import pytest
 from typer.testing import CliRunner
 
 from sixsentences_server.cli import DOCTOR_JSON_FIELDS, app
 from sixsentences_server.config import Settings, get_settings
 from sixsentences_server.core.db import init_db
-from sixsentences_server.ops.doctor import _mail_check, _storage_check, failed, run_doctor
+from sixsentences_server.ops.doctor import (
+    _latex_check,
+    _mail_check,
+    _storage_check,
+    failed,
+    run_doctor,
+)
+from sixsentences_server.writer import latex_service
 
 
 def test_a_configured_deployment_answers_every_question(settings: Settings) -> None:
@@ -157,3 +165,57 @@ def test_unwritable_storage_is_reported_rather_than_raised(tmp_path: Path) -> No
 
     assert check.state == "failed"
     assert "not writable" in check.detail
+
+
+def _latex_client(monkeypatch: pytest.MonkeyPatch, handler) -> None:  # type: ignore[no-untyped-def]
+    monkeypatch.setattr(
+        latex_service,
+        "_internal_client",
+        lambda: httpx.Client(transport=httpx.MockTransport(handler)),
+    )
+
+
+def test_latex_reports_a_ready_service(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[str] = []
+
+    def ready(request: httpx.Request) -> httpx.Response:
+        seen.append(str(request.url))
+        return httpx.Response(200, json={"status": "ready"})
+
+    _latex_client(monkeypatch, ready)
+    check = _latex_check(Settings(latex_service_url="http://latex:8080"))
+    assert (check.state, check.detail) == ("ok", "the LaTeX service compiles manuscripts")
+    assert seen == ["http://latex:8080/readyz"]
+
+
+@pytest.mark.parametrize(
+    ("handler", "reason"),
+    [
+        (lambda request: httpx.Response(503, json={"error": "not_ready"}), "not ready (HTTP 503)"),
+        (
+            lambda request: (_ for _ in ()).throw(httpx.ConnectError("refused", request=request)),
+            "unreachable (ConnectError)",
+        ),
+    ],
+)
+def test_latex_names_why_the_service_cannot_compile(
+    monkeypatch: pytest.MonkeyPatch,
+    handler,
+    reason: str,  # type: ignore[no-untyped-def]
+) -> None:
+    _latex_client(monkeypatch, handler)
+    check = _latex_check(Settings(latex_service_url="http://latex:8080"))
+    assert check.state == "failed"
+    assert check.detail == f"the LaTeX service is {reason}"
+
+
+def test_latex_without_a_service_reports_the_local_engine(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        "shutil.which", lambda name: "/usr/bin/tectonic" if name == "tectonic" else None
+    )
+    assert _latex_check(Settings(latex_service_url="", tectonic_cmd="tectonic")).state == "ok"
+    missing = _latex_check(Settings(latex_service_url="", tectonic_cmd="no-such-engine"))
+    assert missing.state == "off"
+    assert "cannot compile" in missing.detail

@@ -42,6 +42,15 @@ equivalents for Python package metadata.
 - `make up` offers to store a Gemini API key for a local workspace. The key is read
   without echo, requires an explicit confirmation of the data processing, and is written
   into the mode-0600 environment file without appearing in output or process arguments.
+- Compile Writer projects in a standalone LaTeX service, `services/latex`, written in Go
+  with the standard library only. When `SIX_LATEX_SERVICE_URL` is set, the API and the
+  worker send the prepared project there and keep their cancellation, error messages and
+  SyncTeX source sync; without it they compile in process as before. The Compose stack
+  runs it as the read-only `latex` service with a persistent package cache in both
+  profiles; API services and workers do not wait for it, so a stopped LaTeX service
+  fails compiles with a clear message and nothing else. Documents no longer compile
+  in a process that holds application secrets, the API image drops Tectonic and
+  texlive-binaries, and `make doctor` reports whether the LaTeX service is ready.
 
 ### Changed
 
@@ -167,6 +176,9 @@ equivalents for Python package metadata.
 
 ### Security
 
+- Build the API image on the current `python:3.12-slim`, whose `perl-base`
+  5.40.1-6+deb13u1 fixes CVE-2026-13221, CVE-2026-42496 and CVE-2026-8376; the
+  previously pinned base carried the vulnerable 5.40.1-6.
 - Ship the web runtime image without npm, npx, Yarn and Corepack. The standalone
   server only needs node, and the npm bundled with `node:22-alpine` carried
   `cross-spawn` 7.0.6 (CVE-2026-137199, critical), which failed the image scan for

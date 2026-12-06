@@ -244,12 +244,21 @@ def test_driver_restores_distinct_snapshots_with_matching_api_before_receipt(
     new_image = "sixsentences-community-api:ci"
     history: list[tuple[str, str]] = []
     snapshots: list[Path] = []
+    latex_builds: list[list[str]] = []
+    latex_removals: list[str] = []
+    latex_images_started: set[str] = set()
 
     def run(command: list[str], **kwargs: Any) -> subprocess.CompletedProcess[bytes]:
         environment = kwargs["env"]
         image = environment.get("SIX_API_IMAGE", "")
         output = ""
         returncode = 0
+        if command[:2] == ["docker", "build"]:
+            latex_builds.append(command)
+        elif command[:3] == ["docker", "image", "rm"]:
+            latex_removals.append(command[3])
+        elif "up" in command:
+            latex_images_started.add(environment.get("SIX_LATEX_IMAGE", ""))
         if command[0] == "bash":
             script = Path(command[1]).name
             if script == "init-env.sh":
@@ -373,6 +382,12 @@ def test_driver_restores_distinct_snapshots_with_matching_api_before_receipt(
     ]
     assert history[: len(expected)] == expected
     assert history[-1][0] == "cleanup"
+    assert len(latex_builds) == 1
+    latex_image = latex_builds[0][latex_builds[0].index("--tag") + 1]
+    assert latex_builds[0][-1] == str(ROOT / "services/latex")
+    assert latex_image.startswith("sixsentences-community-latex:six-rehearsal-")
+    assert latex_images_started == {latex_image}
+    assert latex_removals == [latex_image]
     assert history.count(("bootstrap-corpus", old_image)) == 1
     assert ("bootstrap-corpus", new_image) not in history
     if failed_phase != "verify-rollback":
