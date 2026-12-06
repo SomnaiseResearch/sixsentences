@@ -118,7 +118,7 @@ builds its own web image with `make build-up`.
 bash deploy/community/init-env.sh --local
 bash deploy/community/preflight.sh .env.selfhost
 docker compose --env-file .env.selfhost up --build --detach --wait
-docker compose --env-file .env.selfhost run --rm api \
+docker compose --env-file .env.selfhost run --rm ops \
   six-community auth create-owner --email you@example.org --org "My Lab"
 ```
 

@@ -116,6 +116,10 @@ equivalents for Python package metadata.
 
 ### Fixed
 
+- Point the self-hosting commands at the services topology. The guides still ran
+  `doctor` with `exec api`, created owners with `run --rm api` and read logs of `api
+  worker`, which the default `services` profile does not run; they now use the `ops`
+  container, read every service's logs and describe the per-lane workers.
 - Show which password rule the server applied. Setup, registration and password changes
   answered a rejected password with "That didn't work with the current input"; they now
   name the rule, for example "do not use your name or email address". Only the server's
