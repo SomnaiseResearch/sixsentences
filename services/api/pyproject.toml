@@ -10,7 +10,7 @@ dependencies = [
     "anthropic==0.125.0",
     "defusedxml==0.7.1",
     "duckdb==1.5.5",
-    "fastapi==0.143.5",
+    "fastapi==0.165.1",
     "httpx==0.29.0",
     "pillow==13.0.0",
     "psycopg[binary]==3.3.5",
