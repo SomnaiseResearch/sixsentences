@@ -3,6 +3,11 @@
 }
 
 (api_upstream) {
+	# Spread requests over the replicas of a deployable; a replica that is
+	# still starting refuses the connection, and the next one is tried.
+	lb_policy least_conn
+	lb_try_duration 10s
+	lb_try_interval 250ms
 	# Event streams stay unbuffered; compression is deliberately web-only.
 	flush_interval -1
 	transport http {
@@ -72,49 +77,139 @@
 			path_regexp ^/(surveys|interviews|voice)(/|$)|^/public/(surveys|talk)/
 		}
 		route {
-			reverse_proxy @platform_health platform:8000 {
+			reverse_proxy @platform_health {
+				dynamic a {
+					name platform
+					port 8000
+					refresh 5s
+					versions ipv4
+				}
 				import api_upstream
 			}
-			reverse_proxy @platform_openapi platform:8000 {
+			reverse_proxy @platform_openapi {
+				dynamic a {
+					name platform
+					port 8000
+					refresh 5s
+					versions ipv4
+				}
 				import api_upstream
 			}
-			reverse_proxy @platform_usage platform:8000 {
+			reverse_proxy @platform_usage {
+				dynamic a {
+					name platform
+					port 8000
+					refresh 5s
+					versions ipv4
+				}
 				import api_upstream
 			}
-			reverse_proxy @platform_export platform:8000 {
+			reverse_proxy @platform_export {
+				dynamic a {
+					name platform
+					port 8000
+					refresh 5s
+					versions ipv4
+				}
 				import api_upstream
 			}
-			reverse_proxy @platform_erasure platform:8000 {
+			reverse_proxy @platform_erasure {
+				dynamic a {
+					name platform
+					port 8000
+					refresh 5s
+					versions ipv4
+				}
 				import api_upstream
 			}
-			reverse_proxy @identity identity:8000 {
+			reverse_proxy @identity {
+				dynamic a {
+					name identity
+					port 8000
+					refresh 5s
+					versions ipv4
+				}
 				import api_upstream
 			}
-			reverse_proxy @identity_projects identity:8000 {
+			reverse_proxy @identity_projects {
+				dynamic a {
+					name identity
+					port 8000
+					refresh 5s
+					versions ipv4
+				}
 				import api_upstream
 			}
-			reverse_proxy @identity_project identity:8000 {
+			reverse_proxy @identity_project {
+				dynamic a {
+					name identity
+					port 8000
+					refresh 5s
+					versions ipv4
+				}
 				import api_upstream
 			}
-			reverse_proxy @datahub_analyses datahub:8000 {
+			reverse_proxy @datahub_analyses {
+				dynamic a {
+					name datahub
+					port 8000
+					refresh 5s
+					versions ipv4
+				}
 				import api_upstream
 			}
-			reverse_proxy @library_runs library:8000 {
+			reverse_proxy @library_runs {
+				dynamic a {
+					name library
+					port 8000
+					refresh 5s
+					versions ipv4
+				}
 				import api_upstream
 			}
-			reverse_proxy @research research:8000 {
+			reverse_proxy @research {
+				dynamic a {
+					name research
+					port 8000
+					refresh 5s
+					versions ipv4
+				}
 				import api_upstream
 			}
-			reverse_proxy @library library:8000 {
+			reverse_proxy @library {
+				dynamic a {
+					name library
+					port 8000
+					refresh 5s
+					versions ipv4
+				}
 				import api_upstream
 			}
-			reverse_proxy @writing writing:8000 {
+			reverse_proxy @writing {
+				dynamic a {
+					name writing
+					port 8000
+					refresh 5s
+					versions ipv4
+				}
 				import api_upstream
 			}
-			reverse_proxy @datahub datahub:8000 {
+			reverse_proxy @datahub {
+				dynamic a {
+					name datahub
+					port 8000
+					refresh 5s
+					versions ipv4
+				}
 				import api_upstream
 			}
-			reverse_proxy @studies studies:8000 {
+			reverse_proxy @studies {
+				dynamic a {
+					name studies
+					port 8000
+					refresh 5s
+					versions ipv4
+				}
 				import api_upstream
 			}
 			respond 404

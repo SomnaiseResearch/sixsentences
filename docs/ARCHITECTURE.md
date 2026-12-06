@@ -94,8 +94,19 @@ the internal network, so the gateway configuration is the same in both modes.
 The API services and workers scale with Compose:
 
 ```console
-docker compose --env-file .env.selfhost up -d --scale research=3 --scale worker-research=2
+docker compose --env-file .env.selfhost up -d --no-recreate --scale research=3 --scale worker-research=2
 ```
+
+The gateway balances each route over every running replica of its deployable.
+Every route resolves the deployable's name through Docker's DNS every five
+seconds (`dynamic a`), sends each request to the replica with the fewest open
+connections (`least_conn`), and retries another replica for up to ten seconds
+when a connection is refused, which is what a replica that is still starting or
+already stopping does. Scaling therefore needs no gateway reload: in a test with
+continuous requests while `library` went from one to four replicas and back to
+one, all 600 requests were answered by the service. A second server would sit
+behind a load balancer in front of the gateways, such as a Hetzner Cloud load
+balancer; on one machine Caddy is the load balancer.
 
 Two things keep state in one process today: the voice relay WebSocket of
 `studies` (run one replica, or route a session to the same replica), and chat

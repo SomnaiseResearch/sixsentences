@@ -90,8 +90,16 @@ def deployable_for(method: str, path: str) -> str | None:
     return None
 
 
+UPSTREAM_REFRESH = "5s"
+
+
 def render_caddy_routes(indent: str = "\t\t") -> str:
-    """Render the table as Caddy named matchers plus one ordered ``route`` block."""
+    """Render the table as Caddy named matchers plus one ordered ``route`` block.
+
+    Every route resolves its deployable through DNS on a short refresh, so the
+    gateway balances across however many replicas Compose runs and picks up a
+    scaled service without a reload.
+    """
     matchers = []
     proxies = []
     for rule in RULES:
@@ -102,7 +110,13 @@ def render_caddy_routes(indent: str = "\t\t") -> str:
         lines.append(f"{indent}}}")
         matchers.append("\n".join(lines))
         proxies.append(
-            f"{indent}\treverse_proxy @{rule.name} {rule.deployable}:{SERVICE_PORT} {{\n"
+            f"{indent}\treverse_proxy @{rule.name} {{\n"
+            f"{indent}\t\tdynamic a {{\n"
+            f"{indent}\t\t\tname {rule.deployable}\n"
+            f"{indent}\t\t\tport {SERVICE_PORT}\n"
+            f"{indent}\t\t\trefresh {UPSTREAM_REFRESH}\n"
+            f"{indent}\t\t\tversions ipv4\n"
+            f"{indent}\t\t}}\n"
             f"{indent}\t\timport api_upstream\n"
             f"{indent}\t}}"
         )

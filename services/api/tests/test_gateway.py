@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 from starlette.routing import WebSocketRoute
 
+from sixsentences_server.api import gateway
 from sixsentences_server.api.gateway import DEPLOYABLES, RULES, deployable_for, render_caddy_routes
 from sixsentences_server.api.services import SERVICES, create_deployable_app, create_service_app
 
@@ -67,3 +68,16 @@ def test_committed_caddyfile_matches_the_table() -> None:
 def test_unknown_deployables_are_refused() -> None:
     with pytest.raises(ValueError, match="unknown deployable"):
         create_deployable_app("billing")
+
+
+def test_every_route_balances_over_the_replicas_of_its_deployable() -> None:
+    rendered = gateway.render_caddy_routes()
+    proxies = rendered.count("reverse_proxy @")
+    assert proxies == len(gateway.RULES)
+    assert rendered.count("dynamic a {") == proxies
+    assert rendered.count(f"refresh {gateway.UPSTREAM_REFRESH}") == proxies
+    assert f":{gateway.SERVICE_PORT} {{" not in rendered
+    caddyfile = CADDYFILE.read_text(encoding="utf-8")
+    snippet = caddyfile.split("(api_upstream) {", 1)[1].split("\n}\n", 1)[0]
+    for setting in ("lb_policy least_conn", "lb_try_duration 10s", "lb_try_interval 250ms"):
+        assert setting in snippet

@@ -236,8 +236,12 @@ class SelfHostDeploymentTests(unittest.TestCase):
         self.assertIn("uri strip_prefix /api", api_block)
         self.assertIn("# BEGIN generated routes (make gateway)", api_block)
         for deployable in ("identity", "library", "research", "writing", "datahub", "studies", "platform"):
-            self.assertRegex(api_block, rf"reverse_proxy @[a-z_]+ {deployable}:8000 {{")
+            self.assertRegex(
+                api_block,
+                rf"reverse_proxy @[a-z_]+ {{\s+dynamic a {{\s+name {deployable}\s+port 8000\s+refresh 5s",
+            )
         self.assertEqual(api_block.count("import api_upstream"), api_block.count("reverse_proxy @"))
+        self.assertEqual(api_block.count("dynamic a {"), api_block.count("reverse_proxy @"))
         self.assertIn("respond 404", api_block)
         self.assertIn("Referrer-Policy no-referrer", source)
         self.assertNotRegex(source, r"(?m)^\s*log\s*\{")
