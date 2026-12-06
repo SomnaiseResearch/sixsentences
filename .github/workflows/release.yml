@@ -691,7 +691,7 @@ jobs:
           {
             printf '%s\n' \
               '> [!NOTE]' \
-              '> This release publishes the complete tagged community application source, including the tested macOS Companion source, attested `sixsentences-engine` distributions, and digest-bound Linux amd64 container evidence. The exact API and localhost web image digests passed isolated startup, upgrade and restore checks before publication. Their SBOMs, provenance and runtime receipt are included below. TLS-origin web images and the source-only macOS app remain operator-built.' \
+              '> This release publishes the complete tagged community application source, including the tested macOS Companion source, attested `sixsentences-engine` distributions, and digest-bound Linux amd64 container evidence. The exact API and web image digests passed isolated startup, upgrade and restore checks before publication. Their SBOMs, provenance and runtime receipt are included below. The web image carries no origin, so local and TLS deployments can both use it; the source-only macOS app remains operator-built.' \
               ''
             cat release/RELEASE_NOTES.md
           } > "$RUNNER_TEMP/release-notes.md"

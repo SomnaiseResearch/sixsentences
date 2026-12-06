@@ -220,4 +220,5 @@ They cover successful and failing compilations, timeouts, cancellation by
 `DELETE` and by context including the whole process group, path traversal,
 project limits, the concurrency limit and its `503`, SyncTeX path
 normalization and both lookups, readiness, warm-up and shutdown on SIGTERM.
-Run them with `go test -race ./...` in this directory.
+Run them with `go test -race ./...` in this directory. CI runs them, builds the
+image and scans it in the `LaTeX compile service (Go)` job.

@@ -249,9 +249,11 @@ GitHub publisher's approval but within the same orchestrated run.
 The workflow checks out the verified commit and publishes Linux amd64 images
 `community-api:<tag>` and `community-web:<tag>-localhost`. It refuses to replace
 either existing tag, and registry errors other than confirmed absence stop it.
-No `latest` tag or untested ARM64 image is created. Only
-localhost is reusable because the web client bakes its public origin at build
-time; TLS operators must build their own.
+No `latest` tag or untested ARM64 image is created. The web image is built
+without an API or app origin and with the legal-document path `/legal`, so the
+browser uses whatever origin serves it and local and TLS deployments can share
+it; the `-localhost` suffix names the origin its runtime rehearsal uses. Only
+operators who publish legal documents outside `/legal` build their own.
 
 BuildKit records SBOM and provenance in the registry. The workflow retrieves
 them by digest, validates nonempty SPDX package inventories and build

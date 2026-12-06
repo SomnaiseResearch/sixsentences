@@ -96,7 +96,7 @@ its own domain does not offer browser setup; there the script prompts once for
 the first owner, because self-signup stays off until mail is configured.
 
 After the unified release workflow publishes the complete `IMAGE_DIGESTS` and
-runtime evidence, its approved images let a localhost deployment skip the build:
+runtime evidence, its approved images let a deployment skip the build:
 
 ```console
 RELEASE=v0.2.0-alpha.4  # use a published release with image evidence attached
@@ -105,9 +105,11 @@ export SIX_WEB_IMAGE=ghcr.io/somnaiseresearch/community-web:$RELEASE-localhost
 make up
 ```
 
-The web client bakes its public origin at build time, so the published web image
-serves `http://localhost` only; a public TLS deployment builds its own with
-`make build-up`.
+Web images released after v0.2.0-alpha.4 carry no origin: the browser calls the
+API at `/api` on whatever address serves the page, so the same image serves
+`http://localhost` and a public TLS deployment. Earlier releases serve
+`http://localhost` only. A deployment whose legal documents live outside `/legal`
+builds its own web image with `make build-up`.
 
 <details>
 <summary>The same start as individual commands</summary>

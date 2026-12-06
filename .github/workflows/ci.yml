@@ -183,6 +183,49 @@ jobs:
       - name: Require the complete web contract
         run: uv run --frozen --no-sync python scripts/check_web_contracts.py --require-complete
 
+  latex-service:
+    name: LaTeX compile service (Go)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: services/latex
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up pinned Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.26.11"
+          cache: false
+      - name: Check formatting
+        run: |
+          unformatted="$(gofmt -l .)"
+          if [ -n "$unformatted" ]; then
+            echo "$unformatted"
+            exit 1
+          fi
+      - name: Vet the service
+        run: go vet ./...
+      - name: Test the service with the race detector
+        run: go test -race ./...
+      - name: Build the service image
+        run: docker build --tag sixsentences-community-latex:ci .
+      - name: Scan the candidate LaTeX image for fixable critical vulnerabilities
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: image
+          image-ref: sixsentences-community-latex:ci
+          scanners: vuln
+          severity: CRITICAL
+          ignore-unfixed: true
+          format: table
+          exit-code: "1"
+          hide-progress: true
+          version: v0.69.3
+
   web:
     name: Web type-check, tests, and production build (Node 22.9)
     runs-on: ubuntu-24.04
@@ -370,6 +413,10 @@ jobs:
             --web-image sixsentences-community-web:ci \
             --upgrade-from ghcr.io/somnaiseresearch/community-api@sha256:31b374cfb4b45c2cceb6a609d3b0ec8853ee47cd0a3d1588dfa48305bcb3498d \
             --report "$RUNNER_TEMP/community-rehearsal.json"
+      - name: Route every deployable through the gateway in the services topology
+        run: |
+          bash deploy/community/smoke-services.sh \
+            sixsentences-community-api:ci sixsentences-community-web:ci
       - name: Retain sanitized deployment evidence
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
