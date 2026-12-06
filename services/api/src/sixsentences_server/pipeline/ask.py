@@ -103,7 +103,10 @@ from sixsentences_server.core.entitlements import (
     question_settlement_cost,
 )
 from sixsentences_server.core.evidence_type import filter_primary_research
-from sixsentences_server.core.locale import response_language_instruction
+from sixsentences_server.core.locale import (
+    infer_response_language,
+    response_language_instruction,
+)
 from sixsentences_server.core.models import ReviewProtocol, RunStatus, StageName, WorkRecord
 from sixsentences_server.core.plans import Capability
 from sixsentences_server.core.protocol import _heuristic_query
@@ -1385,6 +1388,15 @@ def _persist_ask_sources(
     session.flush()
 
 
+def _ask_response_language(run: Run) -> str:
+    """Answer in the question's language, as a chat turn does.
+
+    The interface language saved when the run was created only decides when
+    the question itself does not clearly identify its language.
+    """
+    return infer_response_language(run.question, (run.config or {}).get("language"))
+
+
 def _answer_capability_question(
     session: Session, run: Run, pool: LLMPool, recorder: RunRecorder
 ) -> None:
@@ -1392,8 +1404,7 @@ def _answer_capability_question(
     response = _stream_ask_completion(
         pool,
         recorder,
-        system=CAPABILITY_SYSTEM
-        + response_language_instruction((run.config or {}).get("language")),
+        system=CAPABILITY_SYSTEM + response_language_instruction(_ask_response_language(run)),
         prompt=run.question,
         max_tokens=800,
         sources=0,
@@ -2730,13 +2741,13 @@ def execute_ask(session: Session, run: Run, *, pool: LLMPool | None) -> None:
         response_reasoning: str | None = None
         response_text = workspace_action_confirmation_text(
             workspace_actions,
-            language=(run.config or {}).get("language"),
+            language=_ask_response_language(run),
         )
     else:
         response = _stream_ask_completion(
             pool,
             recorder,
-            system=ASK_SYSTEM + response_language_instruction((run.config or {}).get("language")),
+            system=ASK_SYSTEM + response_language_instruction(_ask_response_language(run)),
             prompt="\n\n".join(prompt_parts),
             max_tokens=1300,
             sources=len(works) + web_source_count,

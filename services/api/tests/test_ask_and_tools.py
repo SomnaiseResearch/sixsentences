@@ -1106,6 +1106,8 @@ def test_first_quick_answer_turn_prepares_a_native_visual_without_feature_jargon
 def test_first_quick_answer_workspace_control_is_deterministic_and_provider_free(
     monkeypatch: pytest.MonkeyPatch, settings: object
 ) -> None:
+    """A German request is confirmed in German, as a chat turn would answer it,
+    although the account's saved interface language is English."""
     del settings
     provider_prompts: list[str] = []
 
@@ -1139,8 +1141,8 @@ def test_first_quick_answer_workspace_control_is_deterministic_and_provider_free
     assert action["provider"] == "zotero"
     assert action["requires_confirmation"] is True
     assistant = next(message for message in history if message["role"] == "assistant")
-    assert "editable preview" in assistant["content"]
-    assert "confirm the action" in assistant["content"]
+    assert "bearbeitbare Vorschau" in assistant["content"]
+    assert "bestätige die Aktion" in assistant["content"]
     assert "Zitierkarte" not in assistant["content"]
     assert not any(
         message["payload"].get("tool") in {"find_papers", "web_search", "cite"}
