@@ -1,11 +1,21 @@
 {
 	admin off
+	# Behind another reverse proxy, SIX_TRUSTED_PROXIES lists its addresses (or
+	# private_ranges) so the client address it forwards is kept; unset, no remote
+	# proxy is trusted and a client-sent X-Forwarded-For is ignored.
+	servers {
+		trusted_proxies static {$SIX_TRUSTED_PROXIES:127.0.0.1/32}
+		trusted_proxies_strict
+		client_ip_headers X-Forwarded-For
+	}
 }
 
 (api_upstream) {
 	# Spread requests over the replicas of a deployable; a replica that is
 	# still starting refuses the connection, and the next one is tried.
 	lb_policy least_conn
+	# The API rate limits by the last X-Forwarded-For entry: send exactly the client.
+	header_up X-Forwarded-For {client_ip}
 	lb_try_duration 10s
 	lb_try_interval 250ms
 	# Event streams stay unbuffered; compression is deliberately web-only.
