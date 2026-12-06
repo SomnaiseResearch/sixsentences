@@ -111,6 +111,10 @@ equivalents for Python package metadata.
 
 ### Fixed
 
+- Show which password rule the server applied. Setup, registration and password changes
+  answered a rejected password with "That didn't work with the current input"; they now
+  name the rule, for example "do not use your name or email address". Only the server's
+  four fixed rules are shown; any other text stays behind the generic message.
 - Verify releases against `SomnaiseResearch/sixsentences`. The release bundle check still
   expected the image source and release repository of the old `SixSentences` organization,
   while the workflows label and publish under the renamed one, so the next release would

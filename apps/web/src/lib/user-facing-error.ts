@@ -167,6 +167,27 @@ const SAFE_PUBLIC_MESSAGES = new Set<string>([
   "The saved proposal request ended. You can start a new review request; the manuscript stayed unchanged.",
 ]);
 
+const PASSWORD_POLICY_ISSUES = new Set<string>([
+  "use at least 12 characters",
+  "use at least three character types or a passphrase with 16 characters",
+  "avoid common passwords, repeated characters and sequences",
+  "do not use your name or email address",
+]);
+
+/**
+ * The password rules the server applied, shown only when every reason is one
+ * of its fixed rules. Accepts the server's wording and the formatted message,
+ * so the text survives a second pass through the component sanitizer.
+ */
+function passwordPolicyMessage(candidate: unknown): string | null {
+  if (typeof candidate !== "string") return null;
+  const match = /^[Cc]hoose a stronger password: (.+?)\.?$/.exec(candidate.trim());
+  if (!match) return null;
+  const issues = match[1].split("; ");
+  if (!issues.every((issue) => PASSWORD_POLICY_ISSUES.has(issue))) return null;
+  return `Choose a stronger password: ${issues.join("; ")}.`;
+}
+
 function record(value: unknown): Record<string, unknown> | null {
   return value !== null && typeof value === "object" && !Array.isArray(value)
     ? value as Record<string, unknown>
@@ -236,6 +257,7 @@ export function userFacingApiErrorMessage(
 ): string {
   if (status === 401 || status === 403) return fallbackForStatus(status);
   return approvedCodeMessage(candidate)
+    ?? passwordPolicyMessage(candidate)
     ?? normalizedExactMessage(candidate)
     ?? fallbackForStatus(status);
 }
@@ -260,7 +282,7 @@ export function userFacingErrorMessage(
     : typeof error === "string"
       ? error
       : envelope?.message;
-  const approved = normalizedExactMessage(candidate);
+  const approved = passwordPolicyMessage(candidate) ?? normalizedExactMessage(candidate);
   if (approved) return approved;
   return safeFallback(fallback, status === null ? DEFAULT_PUBLIC_ERROR : fallbackForStatus(status));
 }
