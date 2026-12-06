@@ -91,6 +91,21 @@ equivalents for Python package metadata.
   fails compiles with a clear message and nothing else. Documents no longer compile
   in a process that holds application secrets, the API image drops Tectonic and
   texlive-binaries, and `make doctor` reports whether the LaTeX service is ready.
+- Extensions for the API. A separately installed package that registers a factory
+  under the `sixsentences.extensions` entry point group and is named in
+  `SIX_EXTENSIONS` can mount routers on any deployable after the community routes,
+  declare deployables of its own, add gateway rules after the community rules,
+  add command groups under `six-community` and bring tables with an Alembic branch
+  of its own. `six-community db upgrade` migrates the community schema and every
+  enabled branch; `scripts/render_gateway.py --caddyfile` renders the routes into
+  another Caddyfile. A missing or ambiguous extension, a route that another route
+  already answers or that the gateway would send to another deployable, a router
+  for an unknown deployable, an invalid gateway rule and a name that is already
+  taken stop startup. `sixsentences_server.extension_api` is the import surface
+  for extensions, and a contract test pins it. Without `SIX_EXTENSIONS` nothing is
+  loaded: routes, gateway table and migrations are unchanged, and the CLI only gains
+  `db upgrade`. `docs/EXTENSIONS.md` explains how to write, register, enable and
+  test an extension.
 
 ### Changed
 

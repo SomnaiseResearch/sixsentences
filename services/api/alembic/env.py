@@ -1,4 +1,4 @@
-"""Alembic environment for the sanitized community schema."""
+"""Alembic environment for the sanitized community schema and extension branches."""
 
 from __future__ import annotations
 
@@ -9,11 +9,13 @@ from sqlalchemy import create_engine, pool
 
 from sixsentences_server.config import get_settings
 from sixsentences_server.core.db import Base
+from sixsentences_server.migrations import prepare_extension_branches
 
 config = context.config
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
+prepare_extension_branches(context.script)
 target_metadata = Base.metadata
 
 

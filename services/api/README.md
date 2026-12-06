@@ -73,6 +73,15 @@ service's `jobs.py` and are registered by name in `sixsentences_server/jobs.py`.
 Tests that replace a dependency of the API layer use `patch_api` from
 `tests/api_seams.py`, which patches the name in every API module that holds it.
 
+## Extensions
+
+A separately packaged extension can add routes, deployables, gateway rules,
+`six-community` command groups and tables with an Alembic branch of their own
+without changing these files. It loads only when `SIX_EXTENSIONS` names it, and
+`six-community db upgrade` migrates the community schema together with every
+enabled extension. [docs/EXTENSIONS.md](../../docs/EXTENSIONS.md) explains how to
+write, register, enable and test one.
+
 ## Development
 
 Use Python 3.12 and install `requirements-dev.lock` in an isolated environment.

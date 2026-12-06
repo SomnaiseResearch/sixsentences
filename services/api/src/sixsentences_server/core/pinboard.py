@@ -100,7 +100,8 @@ def write_pinboard(
         sizes = {note.id: note.size for note in previous.notes}
         normalized_notes = [
             note.model_copy(update={"size": sizes.get(note.id, 1.0)})
-            if "size" not in note.model_fields_set else note
+            if "size" not in note.model_fields_set
+            else note
             for note in state.notes
         ]
     notes = [note.model_dump(mode="json") for note in normalized_notes]

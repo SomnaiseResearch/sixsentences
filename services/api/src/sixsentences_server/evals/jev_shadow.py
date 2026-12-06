@@ -256,9 +256,9 @@ class JevShadowUsageSummary(BaseModel):
     output_tokens: int = Field(ge=0)
     input_price_usd_per_million_tokens: float = Field(ge=0.0)
     estimated_input_cost_usd: float = Field(ge=0.0)
-    calculation_basis: Literal[
+    calculation_basis: Literal["provider_reported_input_tokens_x_published_input_price"] = (
         "provider_reported_input_tokens_x_published_input_price"
-    ] = "provider_reported_input_tokens_x_published_input_price"
+    )
     provider_invoice: Literal[False] = False
 
 
@@ -402,6 +402,7 @@ def _gate(
         passed=passed,
     )
 
+
 def _quality_evidence(
     dataset: JevShadowDataset,
     records: tuple[JevShadowRecordResult, ...],
@@ -411,17 +412,13 @@ def _quality_evidence(
     tuple[JevShadowGate, ...],
     tuple[str, ...],
 ]:
-    labeled = [
-        (record.gold, record.shadow.signal)
-        for record in records
-        if record.gold is not None
-    ]
+    labeled = [(record.gold, record.shadow.signal) for record in records if record.gold is not None]
     if not labeled:
         return None, (), (), ("no independent gold labels",)
 
     overall = _screening_metrics(labeled)
-    grouped: defaultdict[str, list[tuple[JevShadowGoldVerdict, JevAdvisorySignal]]] = (
-        defaultdict(list)
+    grouped: defaultdict[str, list[tuple[JevShadowGoldVerdict, JevAdvisorySignal]]] = defaultdict(
+        list
     )
     unlabeled_count = 0
     missing_domain_count = 0
@@ -508,9 +505,7 @@ def _quality_evidence(
     if missing_domain_count:
         blockers.append(f"{missing_domain_count} labeled records lack a domain")
     domain_inventory = Counter(
-        record.domain
-        for record in records
-        if record.gold is not None and record.domain is not None
+        record.domain for record in records if record.gold is not None and record.domain is not None
     )
     if domain_inventory and min(domain_inventory.values()) < limits.min_cases_per_domain:
         blockers.append("at least one labeled domain has fewer than two records")
@@ -597,9 +592,7 @@ def run_jev_shadow_evaluation(
     total_input_tokens = sum(item.shadow.usage.input_tokens for item in immutable_records)
     total_output_tokens = sum(item.shadow.usage.output_tokens for item in immutable_records)
     estimated_cost = (
-        Decimal(total_input_tokens)
-        * JEV_INPUT_USD_PER_MILLION_TOKENS
-        / Decimal(1_000_000)
+        Decimal(total_input_tokens) * JEV_INPUT_USD_PER_MILLION_TOKENS / Decimal(1_000_000)
     )
     return JevShadowEvaluationReport(
         generated_at=datetime.now(UTC),

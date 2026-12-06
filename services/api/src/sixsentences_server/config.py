@@ -344,6 +344,20 @@ class Settings(BaseSettings):
         return self.data_dir / "privacy" / "erasure-ledger.jsonl"
 
 
+class ExtensionSettings(BaseSettings):
+    """``SIX_EXTENSIONS``, the installed extensions to load, read on its own.
+
+    The CLI reads it while it starts, before a command needs the rest of the
+    configuration, so an invalid setting still fails in the command that uses it
+    and ``six-community --version`` works as before. The value is a
+    comma-separated list of names (docs/EXTENSIONS.md); empty loads none.
+    """
+
+    model_config = SettingsConfigDict(env_prefix="SIX_", env_file=".env", extra="ignore")
+
+    extensions: str = ""
+
+
 @lru_cache
 def get_settings() -> Settings:
     _load_local_env()

@@ -321,8 +321,7 @@ def _advisory_signal(
     criteria: tuple[JevCriterionResult, ...], minimum_confidence: float
 ) -> JevAdvisorySignal:
     if any(
-        result.confidence < minimum_confidence or result.choice == "unclear"
-        for result in criteria
+        result.confidence < minimum_confidence or result.choice == "unclear" for result in criteria
     ):
         return JevAdvisorySignal.UNSURE
     if any(

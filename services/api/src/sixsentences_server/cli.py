@@ -14,18 +14,22 @@ six eval --dataset --query         SYNERGY recall report
 six quality predict                execute the shipped pipeline on a pinned suite
 six quality evaluate               evaluate all review stages against a pinned suite
 six db init                        create database tables
+six db upgrade                     migrate the community and every enabled extension
 six runs cancel --public-id ID     stop one active run with an audit event
 six api                            start the API server
 """
 
+import re
+from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
 from pathlib import Path
 
 import typer
 import uvicorn
 from sqlalchemy import select
+from typer.main import get_command
 
-from sixsentences_server import __version__
+from sixsentences_server import __version__, extensions
 from sixsentences_server.chat.service import ChatError, answer_question
 from sixsentences_server.config import get_settings
 from sixsentences_server.connectors.openalex import OpenAlexClient
@@ -45,10 +49,12 @@ from sixsentences_server.core.state import is_terminal, set_status
 from sixsentences_server.corpus.duckdb_store import CorpusManifestError, DuckDBCorpus
 from sixsentences_server.corpus.ingest import sync_corpus, sync_micro_corpus
 from sixsentences_server.corpus.manifest import production_corpus_plan
+from sixsentences_server.extensions import ExtensionError
 from sixsentences_server.jobs import cancel_run_jobs
 from sixsentences_server.llm.base import BudgetGovernor, LLMConfigError
 from sixsentences_server.llm.pool import LLMPool, RoutingConfig
 from sixsentences_server.llm.providers import PROVIDERS
+from sixsentences_server.migrations import upgrade as upgrade_database
 from sixsentences_server.ops.doctor import Check, failed, run_doctor
 from sixsentences_server.pipeline.run import execute_run
 from sixsentences_server.reporting.exports import (
@@ -433,6 +439,21 @@ def retractions_sync() -> None:
 def db_init() -> None:
     init_db()
     typer.echo("database tables created")
+
+
+ALEMBIC_CONFIG = Path("alembic.ini")
+
+
+@db_app.command("upgrade")
+def db_upgrade(
+    config: Path = typer.Option(ALEMBIC_CONFIG, "--config", help="Alembic configuration file"),
+) -> None:
+    """Apply every pending migration of the community and of each enabled extension."""
+    if not config.is_file():
+        typer.echo(f"error: no Alembic configuration at {config}; pass --config", err=True)
+        raise typer.Exit(2)
+    heads = upgrade_database(config)
+    typer.echo(f"database schema at {', '.join(heads)}")
 
 
 @runs_app.command("cancel")
@@ -831,7 +852,9 @@ def quality_jev_shadow(
         loaded = load_jev_shadow_dataset(dataset)
     except (OSError, ValueError, ValidationError) as exc:
         # Pydantic errors can echo the rejected title, abstract, or criterion.
-        typer.echo("invalid Jev shadow dataset; check its schema and public-data boundary", err=True)
+        typer.echo(
+            "invalid Jev shadow dataset; check its schema and public-data boundary", err=True
+        )
         raise typer.Exit(2) from exc
     if not loaded.metadata.license_verified:
         typer.echo(
@@ -864,13 +887,17 @@ def quality_jev_shadow(
                 text=True,
                 timeout=5,
             ).stdout.strip()
-            git_revision = subprocess.run(
-                ["git", "rev-parse", "HEAD"],
-                check=True,
-                capture_output=True,
-                text=True,
-                timeout=5,
-            ).stdout.strip().lower()
+            git_revision = (
+                subprocess.run(
+                    ["git", "rev-parse", "HEAD"],
+                    check=True,
+                    capture_output=True,
+                    text=True,
+                    timeout=5,
+                )
+                .stdout.strip()
+                .lower()
+            )
         except (OSError, subprocess.SubprocessError) as exc:
             typer.echo(f"could not verify the Jev evaluation Git worktree: {exc}", err=True)
             raise typer.Exit(2) from exc
@@ -1423,10 +1450,6 @@ def api_cmd(port: int = typer.Option(8000)) -> None:
     )
 
 
-if __name__ == "__main__":
-    app()
-
-
 #: The field names `doctor --json` emits. They are an interface: a monitor
 #: alerting on `state` breaks the day one of them is renamed, so treat a change
 #: here the way a change to an API response is treated.
@@ -1476,3 +1499,63 @@ def doctor_cmd(
         raise typer.Exit(1)
     typer.echo("")
     typer.echo("Every configured feature answered.")
+
+
+_COMMAND_NAME = re.compile(r"[a-z][a-z0-9-]*")
+
+
+def _mount_extension_commands(root: typer.Typer) -> None:
+    """Add the command groups of every enabled extension under ``root``.
+
+    Every group is checked before the first one is added. A group may not take
+    the name of a community command or of a group another extension adds, which
+    it would silently replace.
+    """
+    groups = [
+        (extension.name, name, group)
+        for extension in extensions.loaded()
+        if extension.cli is not None
+        for name, group in _command_groups(extension.name, extension.cli).items()
+    ]
+    if not groups:
+        return
+    owners = dict.fromkeys(getattr(get_command(root), "commands", {}), "six-community")
+    for owner, name, group in groups:
+        if not isinstance(group, typer.Typer) or not _COMMAND_NAME.fullmatch(name):
+            raise ExtensionError(
+                f"extension {owner!r} adds {group!r} as command group {name!r}; a group "
+                "is a typer.Typer named with lower-case letters, digits and hyphens"
+            )
+        if name in owners:
+            raise ExtensionError(
+                f"extension {owner!r} adds the command group {name!r}, "
+                f"which {owners[name]} already provides"
+            )
+        owners[name] = f"extension {owner!r}"
+    for _owner, name, group in groups:
+        root.add_typer(group, name=name)
+
+
+def _command_groups(
+    owner: str, factory: Callable[[], Mapping[str, typer.Typer]]
+) -> Mapping[str, typer.Typer]:
+    """Call the command factory of extension ``owner`` and check what it returns."""
+    try:
+        groups = factory()
+    except ExtensionError:
+        raise
+    except Exception as exc:
+        raise ExtensionError(
+            f"the command groups of extension {owner!r} could not be created: {exc}"
+        ) from exc
+    if not isinstance(groups, Mapping):
+        raise ExtensionError(
+            f"extension {owner!r} returned {groups!r} instead of command groups by name"
+        )
+    return groups
+
+
+_mount_extension_commands(app)
+
+if __name__ == "__main__":
+    app()
