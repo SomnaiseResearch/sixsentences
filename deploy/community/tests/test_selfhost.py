@@ -30,6 +30,7 @@ def read_env(path: Path) -> dict[str, str]:
 
 
 PROFILES = ("services", "all-in-one")
+AUTOSCALE = "services,autoscale"
 _MODELS: dict[str, dict[str, Any]] = {}
 
 
@@ -188,6 +189,60 @@ class SelfHostDeploymentTests(unittest.TestCase):
             set(api["networks"]["backend"]["aliases"]),
             {"identity", "library", "research", "writing", "datahub", "studies", "platform"},
         )
+
+    def test_autoscaler_runs_only_in_the_autoscale_profile(self) -> None:
+        for profile in PROFILES:
+            with self.subTest(profile=profile):
+                self.assertNotIn("autoscaler", compose_model(self, profile)["services"])
+        services = compose_model(self, AUTOSCALE)["services"]
+        self.assertEqual(
+            set(services) - set(compose_model(self, "services")["services"]), {"autoscaler"}
+        )
+        self.assertEqual(services["autoscaler"]["profiles"], ["autoscale"])
+        block = service_block(COMPOSE.read_text(encoding="utf-8"), "autoscaler")
+        self.assertIn("profiles: [autoscale]", block)
+        self.assertIn("context: ./services/autoscaler", block)
+        self.assertIn(
+            "image: ${SIX_AUTOSCALER_IMAGE:-sixsentences-community-autoscaler:local}", block
+        )
+
+    def test_autoscaler_is_hardened_internal_and_holds_the_docker_socket(self) -> None:
+        autoscaler = compose_model(self, AUTOSCALE)["services"]["autoscaler"]
+        self.assertEqual(autoscaler["cap_drop"], ["ALL"])
+        self.assertNotIn("cap_add", autoscaler)
+        self.assertIs(autoscaler["read_only"], True)
+        self.assertIn("no-new-privileges:true", autoscaler["security_opt"])
+        self.assertNotIn("privileged", autoscaler)
+        self.assertEqual(set(autoscaler["networks"]), {"backend"})
+        self.assertNotIn("ports", autoscaler)
+        self.assertEqual(autoscaler["restart"], "unless-stopped")
+        self.assertEqual(autoscaler["logging"]["driver"], "json-file")
+        self.assertEqual(
+            [(volume["type"], volume["source"], volume["target"]) for volume in autoscaler["volumes"]],
+            [("bind", "/var/run/docker.sock", "/var/run/docker.sock")],
+        )
+        self.assertTrue(any(mount.startswith("/tmp:") for mount in autoscaler["tmpfs"]))
+        self.assertEqual(
+            autoscaler["healthcheck"]["test"], ["CMD", "/usr/local/bin/autoscaler", "healthcheck"]
+        )
+        environment = autoscaler["environment"]
+        self.assertEqual(environment["SIX_JOBS_WORKER_CONCURRENCY"], "2")
+        self.assertTrue(all(name.startswith(("AUTOSCALER_", "SIX_JOBS_")) for name in environment))
+        self.assertFalse(
+            {"POSTGRES_PASSWORD", "SIX_DATABASE_URL", "SIX_CONNECTOR_ENCRYPTION_KEY"} & set(environment)
+        )
+
+    def test_autoscaler_image_pins_its_bases_and_builds_a_static_binary(self) -> None:
+        source = (ROOT / "services" / "autoscaler" / "Dockerfile").read_text(encoding="utf-8")
+        bases = re.findall(r"(?m)^FROM (?:--platform=\S+ )?(\S+)", source)
+        self.assertEqual(len(bases), 2)
+        for base in bases:
+            self.assertRegex(base, r"@sha256:[0-9a-f]{64}$")
+        self.assertTrue(bases[1].startswith("gcr.io/distroless/static-"), bases[1])
+        self.assertIn("CGO_ENABLED=0", source)
+        self.assertIn("-trimpath", source)
+        self.assertRegex(source, r"(?m)^HEALTHCHECK .*\n\s+CMD \[\"/usr/local/bin/autoscaler\", \"healthcheck\"\]")
+        self.assertNotRegex(source, r"(?m)^USER ")
 
     def test_proxy_listens_on_the_configured_bind_address(self) -> None:
         source = COMPOSE.read_text(encoding="utf-8")
@@ -409,6 +464,45 @@ class SelfHostDeploymentTests(unittest.TestCase):
                     )
                     self.assertNotEqual(result.returncode, 0)
                     self.assertIn(message, result.stderr)
+
+    def test_preflight_accepts_the_autoscaler_only_with_the_services_topology(self) -> None:
+        if shutil.which("docker") is None:
+            self.skipTest("docker is not installed")
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / "local.env"
+            subprocess.run(
+                ["bash", str(COMMUNITY / "init-env.sh"), "--local", "--output", str(target)],
+                check=True,
+                capture_output=True,
+            )
+            source = re.sub(
+                r"(?m)^SIX_BACKUP_DIR=.*$",
+                f"SIX_BACKUP_DIR={Path(directory).resolve() / 'backups'}",
+                target.read_text(encoding="utf-8"),
+            )
+            for profiles, message in (
+                ("services,autoscale", ""),
+                ("all-in-one,autoscale", "the autoscale profile scales the services topology"),
+            ):
+                with self.subTest(profiles=profiles):
+                    target.write_text(
+                        source.replace("COMPOSE_PROFILES=services\n", f"COMPOSE_PROFILES={profiles}\n"),
+                        encoding="utf-8",
+                    )
+                    target.chmod(0o600)
+                    result = subprocess.run(
+                        ["bash", str(COMMUNITY / "preflight.sh"), str(target)],
+                        cwd=ROOT,
+                        check=False,
+                        capture_output=True,
+                        text=True,
+                        env={key: value for key, value in os.environ.items() if not key.startswith("COMPOSE_")},
+                    )
+                    if message:
+                        self.assertNotEqual(result.returncode, 0)
+                        self.assertIn(message, result.stderr)
+                    else:
+                        self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_only_local_mode_addresses_legal_documents_on_loopback(self) -> None:
         """The web client omits legal navigation when the legal base is a loopback URL."""
@@ -638,6 +732,112 @@ class SelfHostDeploymentTests(unittest.TestCase):
                     if expected
                     else [],
                 )
+
+    def test_backup_sees_a_service_with_several_replicas_as_running(self) -> None:
+        source = (COMMUNITY / "backup.sh").read_text(encoding="utf-8")
+        function = source.split("was_running() {", 1)[1].split("\n}\n", 1)[0]
+        for containers, running, expected in (
+            ("", "", 1),
+            ("one", "one", 0),
+            ("one\ntwo", "two", 0),
+            ("one\ntwo\nthree", "three", 0),
+            ("one\ntwo", "", 1),
+        ):
+            with self.subTest(containers=containers, running=running):
+                script = "\n".join(
+                    [
+                        "set -euo pipefail",
+                        'compose() { printf "$TEST_CONTAINERS"; }',
+                        'docker() { if [[ "${!#}" == "$TEST_RUNNING" ]]; then echo true; else echo false; fi; }',
+                        "COMPOSE=(compose)",
+                        "was_running() {" + function + "\n}",
+                        "was_running library",
+                    ]
+                )
+                result = subprocess.run(
+                    ["bash", "-c", script],
+                    check=False,
+                    capture_output=True,
+                    text=True,
+                    env={**os.environ, "TEST_CONTAINERS": containers, "TEST_RUNNING": running},
+                )
+                self.assertEqual(result.returncode, expected, result.stderr)
+
+    def test_backup_and_restore_pause_the_autoscaler(self) -> None:
+        backup = (COMMUNITY / "backup.sh").read_text(encoding="utf-8")
+        self.assertIn('AUTOSCALER_COMPOSE=("${COMPOSE[@]}" --profile autoscale)', backup)
+        check = backup.index('AUTOSCALER_IDS="$("${AUTOSCALER_COMPOSE[@]}" ps --quiet autoscaler)"')
+        self.assertLess(backup.index("trap resume_services EXIT"), check)
+        self.assertLess(check, backup.index('"${AUTOSCALER_COMPOSE[@]}" stop --timeout 40 autoscaler'))
+        self.assertLess(
+            backup.index('"${AUTOSCALER_COMPOSE[@]}" stop --timeout 40 autoscaler'),
+            backup.index('stop --timeout 310 "${RUNNING_WORKERS[@]}"'),
+        )
+        resume = backup.split("resume_services() {", 1)[1].split("\n}\n", 1)[0]
+        self.assertIn("resume_autoscaler || true", resume)
+        success = backup.rsplit("\nstart_previously_running_services\n", 1)[1]
+        self.assertTrue(success.startswith("resume_autoscaler"), success)
+        function = backup.split("resume_autoscaler() {", 1)[1].split("\n}\n", 1)[0]
+        for running, expected in (
+            ("true", ["--profile autoscale up --no-deps --detach --wait --wait-timeout 180 autoscaler"]),
+            ("false", []),
+            ("", []),
+        ):
+            with self.subTest(running=running), tempfile.TemporaryDirectory() as directory:
+                output = Path(directory) / "commands.txt"
+                script = "\n".join(
+                    [
+                        "set -euo pipefail",
+                        'record() { printf "%s\\n" "$*" >> "$TEST_COMMAND_OUTPUT"; }',
+                        "AUTOSCALER_COMPOSE=(record --profile autoscale)",
+                        f"AUTOSCALER_RUNNING={running}" if running else "unset AUTOSCALER_RUNNING",
+                        "resume_autoscaler() {" + function + "\n}",
+                        "resume_autoscaler",
+                    ]
+                )
+                result = subprocess.run(
+                    ["bash", "-c", script],
+                    check=False,
+                    capture_output=True,
+                    text=True,
+                    env={**os.environ, "TEST_COMMAND_OUTPUT": str(output)},
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                commands = output.read_text().splitlines() if output.exists() else []
+                self.assertEqual(commands, expected)
+
+        restore = (COMMUNITY / "restore.sh").read_text(encoding="utf-8")
+        block = restore.split("RESTORE_PHASE=stop_services\n", 1)[1].split(
+            "# With the API stopped the live journal is immutable.", 1
+        )[0]
+        for running, first in (
+            ("0123456789ab\n", "--profile autoscale stop --timeout 40 autoscaler"),
+            ("", "stop --timeout 30 proxy web"),
+        ):
+            with self.subTest(running=running), tempfile.TemporaryDirectory() as directory:
+                output = Path(directory) / "commands.txt"
+                script = "\n".join(
+                    [
+                        "set -euo pipefail",
+                        'record() { if [[ "$*" == *" ps "* ]]; then printf "$TEST_RUNNING"; '
+                        'elif [[ "$1" == config ]]; then printf "postgres\\nweb\\n"; '
+                        'else printf "%s\\n" "$*" >> "$TEST_COMMAND_OUTPUT"; fi; }',
+                        "COMPOSE=(record)",
+                        block,
+                    ]
+                )
+                subprocess.run(
+                    ["bash", "-c", script],
+                    check=False,
+                    capture_output=True,
+                    text=True,
+                    env={**os.environ, "TEST_COMMAND_OUTPUT": str(output), "TEST_RUNNING": running},
+                )
+                self.assertEqual(output.read_text().splitlines()[0], first)
+        self.assertLess(
+            restore.index("up --detach --wait --wait-timeout 180 web proxy"),
+            restore.index('"${AUTOSCALER_COMPOSE[@]}" up --no-deps --detach --wait --wait-timeout 180 autoscaler'),
+        )
 
     def test_backup_and_restore_share_an_atomic_operation_lock(self) -> None:
         lock_name = ".sixsentences-state-operation.lock"

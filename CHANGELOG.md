@@ -10,6 +10,16 @@ equivalents for Python package metadata.
 
 ### Added
 
+- An optional autoscaler (`services/autoscaler`, Go, standard library only) adds and
+  removes replicas of the API services on CPU load and of the workers on the depth of
+  their job queues, through the Docker Engine API. `COMPOSE_PROFILES=services,autoscale`
+  enables it, and the preflight accepts the profile only together with `services`. A new
+  replica is a copy of replica 1 with Compose's labels, so `docker compose ps` and
+  `docker compose down` manage it; a scale-down stops the highest-numbered replica with
+  its stop timeout and never touches replica 1. Bounds, thresholds, windows, cooldowns
+  and a memory reserve are configurable, and `studies` is never scaled. `backup.sh` and
+  `restore.sh` stop the autoscaler while they stop the application. CI tests, builds and
+  scans it in the `Autoscaler service (Go)` job.
 - Balance the gateway over every replica of a service. Each route resolves its deployable
   through Docker's DNS every five seconds, prefers the replica with the fewest open
   connections and retries another one when a connection is refused, so
@@ -123,6 +133,8 @@ equivalents for Python package metadata.
   `doctor` with `exec api`, created owners with `run --rm api` and read logs of `api
   worker`, which the default `services` profile does not run; they now use the `ops`
   container, read every service's logs and describe the per-lane workers.
+- `backup.sh` stops a service that runs several replicas. It inspected the container ids
+  of all replicas as one name, took the service for stopped and backed up while it ran.
 - Show which password rule the server applied. Setup, registration and password changes
   answered a rejected password with "That didn't work with the current input"; they now
   name the rule, for example "do not use your name or email address". Only the server's

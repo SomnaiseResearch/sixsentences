@@ -3,7 +3,8 @@
 SixSentences runs as a set of small services behind one gateway. Every service
 is built from the code in this repository and started with one command
 (`make up`); a single machine can run all of them, and each one scales on its own.
-The API services and workers are Python; the LaTeX compile service is Go.
+The API services and workers are Python; the LaTeX compile service and the
+optional autoscaler are Go.
 
 ```mermaid
 flowchart LR
@@ -113,6 +114,65 @@ Two things keep state in one process today: the voice relay WebSocket of
 turns in `research`, which run as threads of the replica that started them and are
 reaped as failed if that replica stops. Cancellation already crosses processes
 through the database.
+
+### Automatic scaling
+
+The optional `autoscaler` service (`services/autoscaler`, Go, standard library
+only) adds and removes replicas of the API services and workers as their load
+changes. `COMPOSE_PROFILES=services,autoscale` enables it; it scales the
+`services` topology only. Every 15 seconds it reads one signal per service:
+
+| Services | Signal | Scale up | Scale down |
+| --- | --- | --- | --- |
+| `identity`, `library`, `research`, `writing`, `datahub`, `platform` | CPU cores per replica, averaged over the replicas, from one-shot container statistics | above 0.75 in 2 intervals in a row | below 0.2 for 5 minutes |
+| `worker-chat`, `worker-research`, `worker-background` | due and running jobs of the worker's lanes in `background_jobs`, read with `psql` inside the database container | more queued jobs than the replicas run at once (`SIX_JOBS_WORKER_CONCURRENCY`, 2 each) in 2 intervals in a row | no queued job, and the running jobs fit on one replica fewer, for 5 minutes |
+
+A decision moves a service by one replica. Another scale-up waits 60 seconds
+after the last one, another scale-down 300 seconds; a scale-up never waits for
+a scale-down, because the gap between the thresholds keeps the removal of one
+replica from overloading the others. Each service stays within its bounds:
+
+| Service | Replicas | Service | Replicas |
+| --- | --- | --- | --- |
+| `identity` | 1 to 2 | `platform` | 1 to 2 |
+| `library` | 1 to 4 | `worker-chat` | 1 to 3 |
+| `research` | 1 to 4 | `worker-research` | 1 to 4 |
+| `writing` | 1 to 3 | `worker-background` | 1 to 3 |
+| `datahub` | 1 to 3 | | |
+
+Before a scale-up the autoscaler compares the host's memory with what the
+running containers use and adds no replica that would leave less than 1 GiB
+free. Bounds, thresholds, windows, cooldowns and the reserve are environment
+settings ([services/autoscaler/README.md](../services/autoscaler/README.md)).
+
+A new replica is a copy of replica 1, created through the Docker Engine API
+with the same configuration, networks, aliases and Compose labels. The gateway
+sends it traffic within five seconds, `docker compose ps` lists it and
+`docker compose down` removes it; `docker compose up` brings every service back
+to one replica. A scale-down stops the replica with the highest number with its
+stop timeout, which gives a worker up to 310 seconds to finish its jobs, and
+removes it. Replica 1 is never touched, and a service without a running replica
+is left alone. `backup.sh` and `restore.sh` stop the autoscaler while they stop
+the application.
+
+Never scaled:
+
+- `studies`, because the voice relay WebSocket keeps its state in the process;
+- `postgres`, `migrate`, `latex`, `web` and `proxy`, which run one container
+  each, and the `api` and `worker` processes of `all-in-one`.
+
+Scaling `research` down ends the chat turns that run as threads of the removed
+replica; they are reaped as failed and can be sent again.
+
+The autoscaler mounts the Docker socket, and access to it is control over every
+container on the host, which amounts to root on the host: the autoscaler can
+read the environment of every container, including the deployment's secrets,
+and start containers with any configuration. Its container therefore holds no
+secrets, has no egress and is attached to the internal backend network only,
+runs a static image without a shell, drops every capability, forbids privilege
+escalation and mounts its root file system read-only. It never logs the
+configuration of other containers. Deployments that cannot accept the socket in
+a container leave the profile off and scale by hand.
 
 ## Shared database, separate ownership
 

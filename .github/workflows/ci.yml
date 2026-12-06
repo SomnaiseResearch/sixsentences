@@ -231,6 +231,50 @@ jobs:
           hide-progress: true
           version: v0.69.3
 
+  autoscaler-service:
+    name: Autoscaler service (Go)
+    if: vars.SIX_SKIP_COMMUNITY_WORKFLOWS != 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: services/autoscaler
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up pinned Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.26.11"
+          cache: false
+      - name: Check formatting
+        run: |
+          unformatted="$(gofmt -l .)"
+          if [ -n "$unformatted" ]; then
+            echo "$unformatted"
+            exit 1
+          fi
+      - name: Vet the service
+        run: go vet ./...
+      - name: Test the service with the race detector
+        run: go test -race ./...
+      - name: Build the service image
+        run: docker build --tag sixsentences-community-autoscaler:ci .
+      - name: Scan the candidate autoscaler image for fixable critical vulnerabilities
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: image
+          image-ref: sixsentences-community-autoscaler:ci
+          scanners: vuln
+          severity: CRITICAL
+          ignore-unfixed: true
+          format: table
+          exit-code: "1"
+          hide-progress: true
+          version: v0.69.3
+
   web:
     name: Web type-check, tests, and production build (Node 22.9)
     if: vars.SIX_SKIP_COMMUNITY_WORKFLOWS != 'true'

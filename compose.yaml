@@ -373,6 +373,52 @@ services:
       egress:
         gw_priority: 1
 
+  # Adds and removes replicas of the API services and workers as their load
+  # changes (docs/ARCHITECTURE.md, Automatic scaling). Enable it with
+  # COMPOSE_PROFILES=services,autoscale. The Docker socket gives this container
+  # control over every container on the host, so it runs without capabilities,
+  # on a read-only file system and on the internal network only. Empty
+  # settings keep the defaults of services/autoscaler/README.md.
+  autoscaler:
+    image: ${SIX_AUTOSCALER_IMAGE:-sixsentences-community-autoscaler:local}
+    build:
+      context: ./services/autoscaler
+      dockerfile: Dockerfile
+    profiles: [autoscale]
+    restart: unless-stopped
+    # Lets a replica that is being added or removed finish before it exits.
+    stop_grace_period: 40s
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    logging: *default-logging
+    environment:
+      AUTOSCALER_INTERVAL: ${SIX_AUTOSCALER_INTERVAL:-}
+      AUTOSCALER_REPLICAS: ${SIX_AUTOSCALER_REPLICAS:-}
+      AUTOSCALER_CPU_UP_THRESHOLD: ${SIX_AUTOSCALER_CPU_UP_THRESHOLD:-}
+      AUTOSCALER_CPU_DOWN_THRESHOLD: ${SIX_AUTOSCALER_CPU_DOWN_THRESHOLD:-}
+      AUTOSCALER_UP_INTERVALS: ${SIX_AUTOSCALER_UP_INTERVALS:-}
+      AUTOSCALER_DOWN_WINDOW: ${SIX_AUTOSCALER_DOWN_WINDOW:-}
+      AUTOSCALER_UP_COOLDOWN: ${SIX_AUTOSCALER_UP_COOLDOWN:-}
+      AUTOSCALER_DOWN_COOLDOWN: ${SIX_AUTOSCALER_DOWN_COOLDOWN:-}
+      AUTOSCALER_MEMORY_RESERVE: ${SIX_AUTOSCALER_MEMORY_RESERVE:-}
+      AUTOSCALER_LOG_LEVEL: ${SIX_AUTOSCALER_LOG_LEVEL:-}
+      SIX_JOBS_WORKER_CONCURRENCY: ${SIX_WORKER_CONCURRENCY:-2}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    tmpfs:
+      - /tmp:size=1m,mode=1777
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/autoscaler", "healthcheck"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    networks:
+      - backend
+
   web:
     image: ${SIX_WEB_IMAGE:-sixsentences-community-web:local}
     build:

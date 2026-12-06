@@ -1,0 +1,10 @@
+misconfigurations:
+  - id: AVD-DS-0002
+    paths:
+      - services/autoscaler/Dockerfile
+    statement: >-
+      The autoscaler talks to the Docker Engine through the mounted socket, and
+      access to that socket is equivalent to root on the host whichever user the
+      process runs as. It therefore keeps the image default user and is confined
+      instead: no capabilities, read-only root file system, no-new-privileges,
+      internal network only, and the autoscale Compose profile is opt-in.

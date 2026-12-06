@@ -36,6 +36,9 @@ mkdir -p -- "$BACKUP_ROOT"
 chmod 700 "$BACKUP_ROOT"
 
 COMPOSE=(docker compose --env-file "$ENV_FILE" --file "$COMPOSE_FILE")
+# A running autoscaler keeps running when its profile is switched off, so its
+# commands name the profile explicitly.
+AUTOSCALER_COMPOSE=("${COMPOSE[@]}" --profile autoscale)
 "${COMPOSE[@]}" exec -T postgres pg_isready --username sixsentences --dbname sixsentences \
   >/dev/null
 
@@ -45,12 +48,17 @@ if ! mkdir -m 700 "$LOCK_DIR" 2>/dev/null; then
   exit 1
 fi
 
+# A scaled service has one container per replica; it runs while any of them does.
 was_running() {
   local service="$1"
   local container_id
-  container_id="$("${COMPOSE[@]}" ps --quiet "$service")"
-  [[ -n "$container_id" ]] \
-    && [[ "$(docker inspect --format '{{.State.Running}}' "$container_id")" == "true" ]]
+  while IFS= read -r container_id || [[ -n "$container_id" ]]; do
+    [[ -n "$container_id" ]] || continue
+    if [[ "$(docker inspect --format '{{.State.Running}}' "$container_id")" == "true" ]]; then
+      return 0
+    fi
+  done < <("${COMPOSE[@]}" ps --quiet "$service")
+  return 1
 }
 
 # The application services of the active profile: one API process or one per
@@ -68,6 +76,7 @@ done < <(profile_services '^(api|identity|library|research|writing|datahub|studi
 while IFS= read -r service; do
   [[ -n "$service" ]] && was_running "$service" && RUNNING_WORKERS+=("$service")
 done < <(profile_services '^worker(-[a-z]+)?$')
+AUTOSCALER_RUNNING=false
 
 image_identity() {
   local service="$1"
@@ -107,10 +116,17 @@ start_previously_running_services() {
   fi
 }
 
+resume_autoscaler() {
+  if [[ "${AUTOSCALER_RUNNING:-false}" == true ]]; then
+    "${AUTOSCALER_COMPOSE[@]}" up --no-deps --detach --wait --wait-timeout 180 autoscaler >/dev/null
+  fi
+}
+
 resume_services() {
   local status=$?
   trap - EXIT HUP INT TERM
   start_previously_running_services || true
+  resume_autoscaler || true
   if [[ $status -ne 0 ]]; then
     if [[ -n "$TEMP_DIR" ]]; then
       rm -rf -- "$TEMP_DIR"
@@ -125,6 +141,13 @@ trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
+# The autoscaler would add replicas to the services this backup stops, so it
+# pauses while they are stopped.
+AUTOSCALER_IDS="$("${AUTOSCALER_COMPOSE[@]}" ps --quiet autoscaler)"
+if [[ -n "$AUTOSCALER_IDS" ]]; then
+  AUTOSCALER_RUNNING=true
+  "${AUTOSCALER_COMPOSE[@]}" stop --timeout 40 autoscaler >/dev/null
+fi
 if [[ ${#RUNNING_WORKERS[@]} -gt 0 ]]; then
   "${COMPOSE[@]}" stop --timeout 310 "${RUNNING_WORKERS[@]}" >/dev/null
 fi
@@ -193,6 +216,8 @@ chmod -R go-rwx "$TEMP_DIR"
 mv -- "$TEMP_DIR" "$FINAL_DIR"
 
 start_previously_running_services
+resume_autoscaler \
+  || echo "The autoscaler did not start again; start it with: docker compose up --detach autoscaler" >&2
 rmdir -- "$LOCK_DIR"
 trap - EXIT HUP INT TERM
 
