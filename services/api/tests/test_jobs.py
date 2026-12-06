@@ -576,11 +576,13 @@ def test_production_lanes_partition_every_registered_task() -> None:
     assert frozenset().union(*lanes) == jobs.worker_lane_tasks("all")
 
 
-
 def test_background_lane_group_serves_every_non_interactive_lane() -> None:
     background = jobs.worker_lane_tasks("background")
     expected = frozenset().union(
-        *(jobs.worker_lane_tasks(lane) for lane in ("documents", "compile", "media", "notifications"))
+        *(
+            jobs.worker_lane_tasks(lane)
+            for lane in ("documents", "compile", "media", "notifications")
+        )
     )
     assert background == expected
     assert not background & jobs.worker_lane_tasks("chat")

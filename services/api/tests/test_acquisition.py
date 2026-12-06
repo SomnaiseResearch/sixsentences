@@ -485,9 +485,7 @@ def test_extract_root_name_at_scan_limit_keeps_historical_unknown_fallback(
 def test_extract_unknown_prolog_keeps_article_xml_priority(
     prolog: str, expected: TextStatus
 ) -> None:
-    out = _extract_via(
-        f"{prolog}<article><p>{_HTML_BODY}</p></article>", "text/html", "xml"
-    )
+    out = _extract_via(f"{prolog}<article><p>{_HTML_BODY}</p></article>", "text/html", "xml")
     assert out.status is expected
 
 

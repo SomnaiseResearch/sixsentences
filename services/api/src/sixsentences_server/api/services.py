@@ -1,11 +1,19 @@
-"""Service registry: which route factories make up each deployable service."""
+"""Service registry: which route factories make up each deployable service.
 
+Enabled extensions add routers to deployables (``sixsentences_server.extensions``).
+Their routes are mounted after the community routes of the same application.
+"""
+
+import re
 from collections.abc import Callable, Sequence
 from functools import lru_cache
+from typing import Any
 
 from fastapi import APIRouter, FastAPI
+from starlette.routing import BaseRoute, Match, Route, WebSocketRoute
 
 import sixsentences_server
+from sixsentences_server import extensions
 from sixsentences_server.api import (
     assistant,
     datahub,
@@ -17,11 +25,17 @@ from sixsentences_server.api import (
     writing,
 )
 from sixsentences_server.api.context import AppContext, build_context
-from sixsentences_server.api.gateway import DEPLOYABLES
+from sixsentences_server.api.gateway import all_deployables, all_rules, deployable_for
 from sixsentences_server.api.http import create_base_app
+from sixsentences_server.extensions import ExtensionError, RouterSpec
 
 RouterFactory = Callable[[AppContext], APIRouter]
 Installer = Callable[[FastAPI], None]
+ExtensionRouter = tuple[str, RouterSpec]
+
+_PATH_PARAMETER = re.compile(r"\{[^{}:]+(?::([^{}]+))?\}")
+_PROBE_WORDS = ("probe", "1")
+_UUID_PROBE = "00000000-0000-0000-0000-000000000000"
 
 SERVICES: dict[str, tuple[Sequence[RouterFactory], Sequence[Installer]]] = {
     "identity": (identity.ROUTERS, identity.INSTALLERS),
@@ -97,29 +111,39 @@ ALL_IN_ONE_ORDER: tuple[RouterFactory, ...] = (
 
 
 def create_service_app(name: str) -> FastAPI:
-    """Create the application for one service package, or for all of them with ``"all"``."""
+    """Create the application for one service package, or for all of them with ``"all"``.
+
+    ``"all"`` also serves the routers of every enabled extension.
+    """
     if name == "all":
-        return _assemble(create_base_app(), tuple(SERVICES))
+        routers = _extension_routers(None)
+        return _assemble(create_base_app(), tuple(SERVICES), routers)
     if name not in SERVICES:
         raise ValueError(f"unknown service: {name}")
     return _assemble(create_base_app(), (name,))
 
 
 def create_deployable_app(name: str) -> FastAPI:
-    """Create the application of one deployable from ``api/gateway.py``, or ``"all"``."""
+    """Create the application of one deployable from ``api/gateway.py``, or ``"all"``.
+
+    Enabled extensions can declare deployables and mount routers on any deployable.
+    """
     if name == "all":
         return create_service_app("all")
-    if name not in DEPLOYABLES:
+    deployables = all_deployables()
+    if name not in deployables:
         raise ValueError(f"unknown deployable: {name}")
-    return _assemble(create_base_app(), DEPLOYABLES[name])
+    routers = _extension_routers(name)
+    return _assemble(create_base_app(), deployables[name], routers)
 
 
 @lru_cache(maxsize=1)
 def contract_app() -> FastAPI:
-    """Every route on a bare application, for documents that describe the whole API.
+    """Every community route on a bare application, for documents that describe the API.
 
     A deployable serves only part of the API, but the public OpenAPI document it
-    publishes must still cover every operation.
+    publishes must still cover every operation. Extension routes are left out:
+    API keys cannot call them, so that document has nothing to say about them.
     """
     app = FastAPI(
         title="SixSentences_ API",
@@ -131,7 +155,9 @@ def contract_app() -> FastAPI:
     return _assemble(app, tuple(SERVICES))
 
 
-def _assemble(app: FastAPI, services: Sequence[str]) -> FastAPI:
+def _assemble(
+    app: FastAPI, services: Sequence[str], routers: Sequence[ExtensionRouter] = ()
+) -> FastAPI:
     ctx = build_context(app)
     selected = set(services)
     factories = [f for f in ALL_IN_ONE_ORDER if f.__module__.split(".")[2] in selected]
@@ -146,4 +172,132 @@ def _assemble(app: FastAPI, services: Sequence[str]) -> FastAPI:
         if service in selected:
             for install in SERVICES[service][1]:
                 install(app)
+    if routers:
+        app.router.routes.extend(_extension_routes(ctx, routers))
     return app
+
+
+def _extension_routers(deployable: str | None) -> tuple[ExtensionRouter, ...]:
+    """The routers enabled extensions mount on ``deployable``, or on any for ``None``.
+
+    Every extension router and gateway rule is checked, not only the selected
+    ones, so a contribution that no deployable or gateway could use stops each
+    process instead of going missing.
+    """
+    all_rules()
+    known = all_deployables()
+    selected: list[ExtensionRouter] = []
+    for extension in extensions.loaded():
+        for spec in extension.routers:
+            if not isinstance(spec, RouterSpec):
+                raise ExtensionError(f"extension {extension.name!r} lists {spec!r} as a router")
+            if spec.deployable not in known:
+                raise ExtensionError(
+                    f"extension {extension.name!r} mounts a router on the unknown "
+                    f"deployable {spec.deployable!r}"
+                )
+            if deployable is None or spec.deployable == deployable:
+                selected.append((extension.name, spec))
+    return tuple(selected)
+
+
+def _extension_routes(ctx: AppContext, routers: Sequence[ExtensionRouter]) -> list[BaseRoute]:
+    """Build extension routers and refuse a route that could not run.
+
+    A route runs only if no route mounted before it answers its requests, the
+    community routes of every deployable included, and if the gateway sends
+    those requests to the deployable it is mounted on.
+    """
+    taken: list[tuple[str, BaseRoute]] = [("the community", route) for route in _community_routes()]
+    built: list[BaseRoute] = []
+    for owner, spec in routers:
+        router = spec.build(ctx)
+        if not isinstance(router, APIRouter):
+            raise ExtensionError(f"a router factory of extension {owner!r} returned {router!r}")
+        for route in router.routes:
+            if not isinstance(route, (Route, WebSocketRoute)):
+                raise ExtensionError(
+                    f"extension {owner!r} mounts a {type(route).__name__}; "
+                    "only HTTP and WebSocket routes are supported"
+                )
+            _check_unanswered(owner, route, taken)
+            _check_gateway(owner, spec.deployable, route)
+            taken.append((f"extension {owner!r}", route))
+            built.append(route)
+    return built
+
+
+@lru_cache(maxsize=1)
+def _community_routes() -> tuple[BaseRoute, ...]:
+    """Every community route of every deployable, to test extension routes against."""
+    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+    return tuple(_assemble(app, tuple(SERVICES)).routes)
+
+
+def _check_unanswered(
+    owner: str, route: Route | WebSocketRoute, taken: Sequence[tuple[str, BaseRoute]]
+) -> None:
+    """Fail if a route mounted earlier answers requests meant for ``route``."""
+    for method in _methods(route):
+        for path in _probe_paths(route.path):
+            scope = _probe_scope(method, path)
+            for holder, other in taken:
+                if other.matches(scope)[0] is Match.FULL:
+                    raise ExtensionError(
+                        f"extension {owner!r} adds {method} {route.path}, but {holder} "
+                        f"already answers it with {method} {getattr(other, 'path', other)}"
+                    )
+
+
+def _check_gateway(owner: str, deployable: str, route: Route | WebSocketRoute) -> None:
+    """Fail if the gateway would send requests for ``route`` to another deployable."""
+    for method in _methods(route):
+        for path in _probe_paths(route.path):
+            target = deployable_for("GET" if method == "WS" else method, path)
+            if target != deployable:
+                reason = (
+                    "no gateway rule matches it"
+                    if target is None
+                    else f"the gateway sends it to {target!r}"
+                )
+                raise ExtensionError(
+                    f"extension {owner!r} mounts {method} {route.path} on {deployable!r}, "
+                    f"but {reason}"
+                )
+
+
+def _methods(route: Route | WebSocketRoute) -> tuple[str, ...]:
+    """The methods of ``route``, with ``WS`` for a WebSocket."""
+    if isinstance(route, WebSocketRoute):
+        return ("WS",)
+    return tuple(sorted(route.methods or ()))
+
+
+def _probe_paths(path: str) -> tuple[str, ...]:
+    """Concrete paths that ``path`` matches, with parameters as words and as numbers.
+
+    A route that answers only one of the two, such as one with an ``int``
+    parameter, still counts; a ``path`` parameter spans two segments.
+    """
+    return tuple(_concrete(path, word) for word in _PROBE_WORDS)
+
+
+def _concrete(path: str, word: str) -> str:
+    """Fill every parameter of ``path`` with a value its converter accepts."""
+
+    def value(parameter: re.Match[str]) -> str:
+        converter = parameter.group(1) or "str"
+        if converter == "uuid":
+            return _UUID_PROBE
+        if converter in {"int", "float"}:
+            return "1"
+        return f"{word}/{word}" if converter == "path" else word
+
+    return _PATH_PARAMETER.sub(value, path)
+
+
+def _probe_scope(method: str, path: str) -> dict[str, Any]:
+    """The request scope of ``method path``, to ask a route whether it answers."""
+    if method == "WS":
+        return {"type": "websocket", "path": path, "root_path": ""}
+    return {"type": "http", "path": path, "root_path": "", "method": method}

@@ -19,7 +19,7 @@ from sixsentences_server.config import Settings, get_settings
 from sixsentences_server.corpus.duckdb_store import DuckDBCorpus
 from sixsentences_server.corpus.ingest import WORKS_SCHEMA
 
-pytest_plugins = ("_pytest_sharding",)
+pytest_plugins = ("_pytest_sharding", "extension_site")
 
 SAMPLE_WORKS = [
     {

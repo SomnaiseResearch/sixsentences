@@ -208,11 +208,7 @@ def test_complete_multidomain_gold_can_evaluate_existing_screening_gates() -> No
             title=("include" if index < 100 else "exclude") + f" title {index}",
             abstract=f"public abstract {index}",
             domain=domains[index % len(domains)],
-            gold=(
-                JevShadowGoldVerdict.INCLUDE
-                if index < 100
-                else JevShadowGoldVerdict.EXCLUDE
-            ),
+            gold=(JevShadowGoldVerdict.INCLUDE if index < 100 else JevShadowGoldVerdict.EXCLUDE),
         )
         for index in range(500)
     )

@@ -127,7 +127,8 @@ def test_legacy_client_preserves_existing_sizes_and_can_add_default_size_notes(
     legacy["text"] = "Synthetic legacy edit"
     added = {key: value for key, value in note().items() if key != "size"}
     response = clients[0].put(
-        "/auth/pinboard", json={"revision": saved["revision"], "notes": [legacy, added]},
+        "/auth/pinboard",
+        json={"revision": saved["revision"], "notes": [legacy, added]},
     )
     assert response.status_code == 200, response.text
     assert response.json() == {
@@ -141,13 +142,20 @@ def test_legacy_client_preserves_existing_sizes_and_can_add_default_size_notes(
         assert row.notes == response.json()["notes"]
     # An explicit size is a deliberate update, including reset to the default.
     reset = clients[0].put(
-        "/auth/pinboard", json={"revision": 2, "notes": [{**legacy, "size": 1.0}]},
+        "/auth/pinboard",
+        json={"revision": 2, "notes": [{**legacy, "size": 1.0}]},
     )
     assert reset.status_code == 200, reset.text
     assert reset.json()["notes"][0]["size"] == 1.0
-    assert clients[0].put(
-        "/auth/pinboard", json={"revision": 2, "notes": [legacy]},
-    ).status_code == 409
+    assert (
+        clients[0]
+        .put(
+            "/auth/pinboard",
+            json={"revision": 2, "notes": [legacy]},
+        )
+        .status_code
+        == 409
+    )
     assert clients[0].get("/auth/pinboard").json() == reset.json()
 
 
@@ -156,9 +164,15 @@ def test_legacy_size_lookup_never_reads_another_creators_note(
 ) -> None:
     original = note(size=2.4)
     legacy = {key: value for key, value in original.items() if key != "size"}
-    assert clients[0].put(
-        "/auth/pinboard", json={"revision": 0, "notes": [original]},
-    ).status_code == 200
+    assert (
+        clients[0]
+        .put(
+            "/auth/pinboard",
+            json={"revision": 0, "notes": [original]},
+        )
+        .status_code
+        == 200
+    )
     for other in clients[1:]:
         assert other.put("/auth/pinboard", json={"revision": 0, "notes": []}).status_code == 200
         response = other.put("/auth/pinboard", json={"revision": 1, "notes": [legacy]})
@@ -222,7 +236,8 @@ def test_bounded_note_schema(clients: tuple[TestClient, ...], change: dict[str, 
 
 @pytest.mark.parametrize("size", [float("nan"), float("inf"), float("-inf")])
 def test_nonfinite_note_size_is_rejected_without_writes(
-    clients: tuple[TestClient, ...], size: float,
+    clients: tuple[TestClient, ...],
+    size: float,
 ) -> None:
     # Raw JSON deliberately exercises permissive JSON parsers with non-finite
     # input rather than relying on the HTTP client's strict JSON encoder.
@@ -264,8 +279,9 @@ def test_export_and_erasure_are_personal_even_for_workspace_owner(
         clients, ("Owner canary", "Member canary", "Outsider canary"), (1.4, 0.6, 2.4), strict=True
     ):
         assert (
-            client.put("/auth/pinboard", json={"revision": 0, "notes": [note(text, size=size)]})
-            .status_code
+            client.put(
+                "/auth/pinboard", json={"revision": 0, "notes": [note(text, size=size)]}
+            ).status_code
             == 200
         )
     for client, expected, size in ((owner, "Owner canary", 1.4), (member, "Member canary", 0.6)):
@@ -333,9 +349,15 @@ def test_concurrent_legacy_edit_and_resize_cannot_overwrite_each_other(
     clients: tuple[TestClient, ...],
 ) -> None:
     original = note(size=1.8)
-    assert clients[0].put(
-        "/auth/pinboard", json={"revision": 0, "notes": [original]},
-    ).status_code == 200
+    assert (
+        clients[0]
+        .put(
+            "/auth/pinboard",
+            json={"revision": 0, "notes": [original]},
+        )
+        .status_code
+        == 200
+    )
     with db_session() as session:
         user = session.scalar(select(User).where(User.email == "desk-owner@example.org"))
         assert user is not None
@@ -350,7 +372,9 @@ def test_concurrent_legacy_edit_and_resize_cannot_overwrite_each_other(
         try:
             with db_session() as session:
                 write_pinboard(
-                    session, user_id=user_id, org_id=org_id,
+                    session,
+                    user_id=user_id,
+                    org_id=org_id,
                     state=PinboardState.model_validate({"revision": 1, "notes": [draft]}),
                 )
             return True

@@ -62,9 +62,7 @@ SAFE_TEST_SECRET_CANARIES = {
     "tests/test_security.py": {b"-----BEGIN " + b"PRIVATE KEY-----"},
 }
 PRIVATE_MARKERS = {
-    "absolute-home-path": re.compile(
-        rb"(?:/Users|/home)/[A-Za-z0-9._-]+(?:/|$)"
-    ),
+    "absolute-home-path": re.compile(rb"(?:/Users|/home)/[A-Za-z0-9._-]+(?:/|$)"),
 }
 FORBIDDEN_SOURCE_MARKERS = (
     "stripe",
@@ -103,7 +101,15 @@ REQUIRED_ROUTE_FRAGMENTS = (
     "/repository-",
 )
 MANIFEST_NAME = "COMMUNITY_EXPORT_MANIFEST.json"
-IGNORED_DIRS = {".mypy_cache", ".pytest_cache", ".ruff_cache", ".venv", "__pycache__", "data", "venv"}
+IGNORED_DIRS = {
+    ".mypy_cache",
+    ".pytest_cache",
+    ".ruff_cache",
+    ".venv",
+    "__pycache__",
+    "data",
+    "venv",
+}
 
 
 def sha256(path: Path) -> str:
@@ -176,12 +182,14 @@ def refresh_manifest(root: Path, files: list[Path]) -> tuple[str, ...]:
     ]
     after = {str(entry["path"]): str(entry["sha256"]) for entry in entries}
     payload["files"] = sorted(entries, key=lambda entry: str(entry["path"]))
-    manifest_path.write_text(
-        json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8"
-    )
+    manifest_path.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     return tuple(
         sorted(
-            [f"changed:{name}" for name in before.keys() & after.keys() if before[name] != after[name]]
+            [
+                f"changed:{name}"
+                for name in before.keys() & after.keys()
+                if before[name] != after[name]
+            ]
             + [f"added:{name}" for name in after.keys() - before.keys()]
             + [f"removed:{name}" for name in before.keys() - after.keys()]
         )
@@ -252,7 +260,11 @@ def verify_codeql_regressions(root: Path) -> None:
 
 
 def verify_runtime(root: Path) -> None:
-    """Import the packaged app and verify the exact community contract."""
+    """Import the packaged app and verify the exact community contract.
+
+    The contract covers the community alone, so no extension is loaded; an empty
+    SIX_EXTENSIONS also outranks one set in a local .env file.
+    """
 
     source = str(root / "src")
     if source not in sys.path:
@@ -260,6 +272,7 @@ def verify_runtime(root: Path) -> None:
     with tempfile.TemporaryDirectory(prefix="six-community-audit-") as temporary:
         os.environ["SIX_DATA_DIR"] = temporary
         os.environ["SIX_DATABASE_URL"] = "sqlite:///:memory:"
+        os.environ["SIX_EXTENSIONS"] = ""
         from starlette.routing import WebSocketRoute
 
         from sixsentences_server.api.app import create_app
