@@ -415,10 +415,10 @@
       "sha256": "c21ce601a5eca21b66424769038b7668d1848dbe54349aee8f9c44b51dc12c9b"
     },
     {
-      "bytes": 4266,
+      "bytes": 4741,
       "mode": "0644",
       "path": "src/sixsentences_server/api/gateway.py",
-      "sha256": "d6afe3e34633c7a91f7305c575d1a691508b22a9d53da9bc0612412bb962fef6"
+      "sha256": "4c4547a142b78f671bb3fa3706a5d976eaa97f56c908bd292b7b76d30a511e82"
     },
     {
       "bytes": 4584,
@@ -2443,10 +2443,10 @@
       "sha256": "99e33e7b1701f1f30c7071b08d7070d1f0e9a941592f81a99549c7c1545c7586"
     },
     {
-      "bytes": 2585,
+      "bytes": 3285,
       "mode": "0644",
       "path": "tests/test_gateway.py",
-      "sha256": "f0a19dfa382092f56e31601f4fe87041407d4b2381976b171d0e6cc578d6a51e"
+      "sha256": "27486cc97ba7a8093594e1d590c9447b02eae7fd2a3726123f55e6d73dc55c9b"
     },
     {
       "bytes": 18310,

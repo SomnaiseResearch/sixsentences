@@ -10,6 +10,11 @@ equivalents for Python package metadata.
 
 ### Added
 
+- Balance the gateway over every replica of a service. Each route resolves its deployable
+  through Docker's DNS every five seconds, prefers the replica with the fewest open
+  connections and retries another one when a connection is refused, so
+  `docker compose up --scale` takes effect without a gateway reload and replicas that are
+  starting or stopping do not fail requests.
 - Run the API as separate services. `SIX_SERVICE` selects one deployable (identity,
   library, research, writing, datahub, studies, platform); the gateway table in
   `api/gateway.py` decides which deployable answers which path and renders the
