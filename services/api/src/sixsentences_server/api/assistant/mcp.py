@@ -12,6 +12,7 @@ from sixsentences_server.api.shared.auth import require_auth
 from sixsentences_server.api.shared.entitlements import _http_402
 from sixsentences_server.api.shared.runs import _final_decisions, _owned_run, _public_review_reason
 from sixsentences_server.config import get_settings
+from sixsentences_server.connectors.openalex import OpenAlexError
 from sixsentences_server.connectors.retractions import load_retracted_dois
 from sixsentences_server.core.auth import AuthContext
 from sixsentences_server.core.db import Org, ProtocolRow, Run, db_session
@@ -19,7 +20,8 @@ from sixsentences_server.core.db import run_visible_to_user as _run_visible_to_u
 from sixsentences_server.core.entitlements import EntitlementError, check_capability
 from sixsentences_server.core.models import ReviewProtocol
 from sixsentences_server.core.plans import Capability
-from sixsentences_server.corpus.duckdb_store import CorpusNotSyncedError, DuckDBCorpus
+from sixsentences_server.corpus.duckdb_store import CorpusNotSyncedError
+from sixsentences_server.corpus.live_openalex import workspace_corpus
 from sixsentences_server.mcp.server import (
     McpToolError,
     handle_rpc,
@@ -63,11 +65,13 @@ def _call_mcp_tool(session: Session, ctx: AuthContext, name: str, arguments: dic
             ast = parse_query(query_text)
         except QueryParseError as exc:
             raise McpToolError(invalid_query_text(query_text)) from exc
-        corpus = DuckDBCorpus(get_settings().corpus_dir)
+        corpus = workspace_corpus(get_settings())
         try:
             works = corpus.search(ast, limit=200)
         except CorpusNotSyncedError as exc:
             raise McpToolError("the literature corpus is not synced on this workspace") from exc
+        except OpenAlexError as exc:
+            raise McpToolError("the live scholarly index did not answer; try again later") from exc
         ranked = rank_works(works, ReviewProtocol(question=query_text, query_string=query_text))
         return {
             "query": query_text,

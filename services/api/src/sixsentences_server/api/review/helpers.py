@@ -29,7 +29,7 @@ from sixsentences_server.chat.service import (
     explicit_paper_discovery_request,
     explicit_web_research_request,
 )
-from sixsentences_server.config import get_settings
+from sixsentences_server.config import Settings, get_settings
 from sixsentences_server.core.auth import AuthContext
 from sixsentences_server.core.db import (
     CapacityReservationRow,
@@ -132,6 +132,22 @@ def _uses_expert_query(query: str | None) -> bool:
 _CORPUS_UNAVAILABLE_MESSAGE = (
     "Scholarly search is still being prepared on this server. Please try again in a few minutes."
 )
+
+_LITERATURE_SEARCH_NEEDS_KEY_MESSAGE = (
+    "Literature search needs an OpenAlex API key on this server. The keys are free; the "
+    "operator adds SIX_OPENALEX_API_KEY as the self-hosting guide describes."
+)
+
+_LITERATURE_SEARCH_UNAVAILABLE_MESSAGE = (
+    "OpenAlex did not answer the literature search. Please try again in a few minutes."
+)
+
+
+def _literature_search_failure_message(settings: Settings) -> str:
+    """Explain a failed live search: a missing key needs the operator, an outage needs time."""
+    if settings.openalex_api_key.strip():
+        return _LITERATURE_SEARCH_UNAVAILABLE_MESSAGE
+    return _LITERATURE_SEARCH_NEEDS_KEY_MESSAGE
 
 
 _PUBMED_RUNTIME_UNAVAILABLE_MESSAGE = (

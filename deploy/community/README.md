@@ -197,13 +197,35 @@ The confirmation records that the operator accepts Google's processing of the
 content sent to these features under the key's terms; the key alone never enables
 egress. `make doctor` reports the state as `AI models`.
 
+## Literature search
+
+Systematic searches, snowballing and the assistant's literature tool use the
+installed corpus snapshot when there is one. Without a snapshot they search the
+live OpenAlex index and record the retrieval date as the corpus version, so a
+report states what was searched and when. Each live search keeps at most 5,000
+records, and the report says when a search reached that cap.
+
+OpenAlex answers requests without a key only from a small daily budget shared by
+everyone on the same IP address. Get a free key at
+<https://openalex.org/settings/api-key>; `make up` offers to store it for a local
+workspace. To add it later:
+
+```console
+SIX_OPENALEX_API_KEY=your-key
+make update
+```
+
+Searches send their query terms to OpenAlex. `make doctor` reports which index a
+deployment searches as `literature search`.
+
 ## External services
 
 All external features are off when their credentials are empty.
 
 - `SIX_SMTP_*` configures transactional mail. Public registration additionally
   requires email verification and a non-example sender.
-- `SIX_OPENALEX_*` identifies scholarly-metadata requests.
+- `SIX_OPENALEX_MAILTO` identifies scholarly-metadata requests; `SIX_OPENALEX_API_KEY`
+  is described under [Literature search](#literature-search).
 - `SIX_PUBMED_ENABLED=true` plus a valid contact `SIX_PUBMED_EMAIL` enables
   the optional native PubMed arm; `SIX_PUBMED_API_KEY` is optional and remains
   server-side. The browser sees only a boolean capability from `/models`.

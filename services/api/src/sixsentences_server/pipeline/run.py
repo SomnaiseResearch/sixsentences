@@ -85,7 +85,7 @@ from sixsentences_server.core.models import (
 from sixsentences_server.core.protocol import synthesize_protocol
 from sixsentences_server.core.ratelimit import DatabaseRateLimiter, RateLimiterUnavailable
 from sixsentences_server.core.state import set_status
-from sixsentences_server.corpus.duckdb_store import DuckDBCorpus
+from sixsentences_server.corpus.store import SearchCorpus
 from sixsentences_server.coverage.estimator import CoverageReport, estimate_completeness
 from sixsentences_server.integrity.report import IntegrityReport, Severity, assess_corpus
 from sixsentences_server.integrity.venue import is_non_peer_reviewed, load_venue_lists
@@ -846,7 +846,7 @@ def execute_run(
     session: Session,
     run: Run,
     *,
-    corpus: DuckDBCorpus,
+    corpus: SearchCorpus,
     pool: LLMPool | None = None,
     query_override: str | None = None,
     live: bool = False,
@@ -1016,6 +1016,8 @@ def execute_run(
     capture_counts: dict[str, int] = {}
     live_search_truncated = False
     live_search_stop_reason = "not_requested"
+    query_cap = min(retrieval_limit, corpus_version.result_cap or retrieval_limit)
+    corpus_capped_queries = 0
     live_search_returned = 0
     pubmed_search_failed = False
     pubmed_search_returned = 0
@@ -1063,23 +1065,27 @@ def execute_run(
 
     def run_query(query_string: str, source_label: str) -> int:
         """Execute one query against the corpus; return count of NEW works."""
-        nonlocal identified, control_signal
+        nonlocal identified, control_signal, corpus_capped_queries
         control_signal = control.poll(run.id, org_id=run.org_id)
         if control_signal:
             return 0
         hits = corpus.search(
             parse_query(query_string),
-            limit=retrieval_limit,
+            limit=query_cap,
             year_from=protocol.year_from,
             year_to=protocol.year_to,
         )
         identified += len(hits)
+        cap_note = f"result cap {query_cap}"
+        if corpus_version.result_cap is not None and len(hits) >= query_cap:
+            corpus_capped_queries += 1
+            cap_note += " (cap reached, results truncated)"
         executions.append(
             SearchExecution(
                 source=source_label,
                 platform=corpus_version.version,
                 query_verbatim=query_string,
-                limits=[f"result cap {retrieval_limit}"] + ([year_note] if year_note else []),
+                limits=[cap_note] + ([year_note] if year_note else []),
                 records_returned=len(hits),
             )
         )
@@ -1125,9 +1131,13 @@ def execute_run(
             if not variants:
                 stopped_because = "no_new_variants"
                 break
-            new_in_round = sum(
-                run_query(variant, "sixsentences-corpus/expansion") for variant in variants
-            )
+            try:
+                new_in_round = sum(
+                    run_query(variant, "sixsentences-corpus/expansion") for variant in variants
+                )
+            except OpenAlexError:
+                stopped_because = "provider_error"
+                break
             novelty = new_in_round / before if before else 1.0
             recorder.emit(
                 StageName.RETRIEVAL,
@@ -2535,6 +2545,32 @@ def execute_run(
                 ),
             }
         )
+    if stopped_because == "provider_error":
+        quality_warnings.append(
+            {
+                "code": "corpus_expansion_interrupted",
+                "severity": "warning",
+                "title": "Query expansion ended early",
+                "detail": (
+                    "The live scholarly index stopped answering during query expansion. "
+                    "The review continued with every record already retrieved; "
+                    "additional matching records may exist."
+                ),
+            }
+        )
+    if corpus_capped_queries:
+        quality_warnings.append(
+            {
+                "code": "corpus_results_capped",
+                "severity": "warning",
+                "title": "Searches reached the live index's result cap",
+                "detail": (
+                    f"{corpus_capped_queries:,} of the searches returned the {query_cap:,}-record "
+                    "cap of the live scholarly index. Additional matching records may exist; "
+                    "an installed corpus snapshot searches without this cap."
+                ),
+            }
+        )
     if live_search_truncated:
         quality_warnings.append(
             {
@@ -2823,7 +2859,7 @@ def resume_run(
     session: Session,
     run: Run,
     *,
-    corpus: DuckDBCorpus,
+    corpus: SearchCorpus,
     approved_protocol: ReviewProtocol,
     pool: LLMPool | None = None,
     live: bool = False,

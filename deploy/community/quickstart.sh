@@ -116,9 +116,22 @@ env_file_value() {
   awk -v key="$1" 'index($0, key "=") == 1 { print substr($0, length(key) + 2); exit }' "$ENV_FILE" | tr -d '\r'
 }
 
+# Replaces the NAME= line of the environment file with the value of NEW_VALUE.
+# The value travels through the environment, never through arguments or output,
+# and the mode-0600 file is replaced atomically.
+replace_env_value() {
+  local temp_file
+  temp_file="$(umask 077 && mktemp "$ENV_FILE.tmp.XXXXXX")"
+  awk -v name="$1" '
+    index($0, name "=") == 1 { print name "=" ENVIRON["NEW_VALUE"]; next }
+    { print }
+  ' "$ENV_FILE" >"$temp_file"
+  chmod 600 "$temp_file"
+  mv -- "$temp_file" "$ENV_FILE"
+}
+
 # Offers the one provider key a local workspace needs for its AI features. The
-# key is read without echo, passed to awk through the environment and written
-# into the mode-0600 file atomically; it never appears in output or arguments.
+# key is read without echo and stored through replace_env_value.
 offer_gemini_key() {
   [[ -t 0 ]] || return 0
   [[ "$(env_file_value SIX_DEPLOYMENT_MODE)" == "local" ]] || return 0
@@ -126,7 +139,7 @@ offer_gemini_key() {
   step "AI model"
   echo "Quick answers, screening and writing help run on Google Gemini. Content you send"
   echo "to these features is processed by Google under the terms of your API key."
-  local gemini_key confirm temp_file
+  local gemini_key confirm
   read -r -s -p "Gemini API key (Enter to skip): " gemini_key
   echo
   if [[ -z "$gemini_key" ]]; then
@@ -142,19 +155,39 @@ offer_gemini_key() {
     echo "Skipped. Nothing was saved."
     return 0
   fi
-  temp_file="$(umask 077 && mktemp "$ENV_FILE.tmp.XXXXXX")"
-  GEMINI_KEY="$gemini_key" awk '
-    index($0, "SIX_GEMINI_API_KEY=") == 1 { print "SIX_GEMINI_API_KEY=" ENVIRON["GEMINI_KEY"]; next }
-    index($0, "SIX_GEMINI_DATA_PROCESSING_CONFIRMED=") == 1 { print "SIX_GEMINI_DATA_PROCESSING_CONFIRMED=true"; next }
-    { print }
-  ' "$ENV_FILE" >"$temp_file"
-  chmod 600 "$temp_file"
-  mv -- "$temp_file" "$ENV_FILE"
+  NEW_VALUE="$gemini_key" replace_env_value SIX_GEMINI_API_KEY
+  NEW_VALUE=true replace_env_value SIX_GEMINI_DATA_PROCESSING_CONFIRMED
   unset gemini_key
   echo "Saved. AI features are enabled once the stack starts."
 }
 
+# Offers the free OpenAlex key that literature search needs when no corpus
+# snapshot is installed; without it, searches share a small keyless budget.
+offer_openalex_key() {
+  [[ -t 0 ]] || return 0
+  [[ "$(env_file_value SIX_DEPLOYMENT_MODE)" == "local" ]] || return 0
+  [[ -z "$(env_file_value SIX_OPENALEX_API_KEY)" ]] || return 0
+  step "Literature search"
+  echo "Searches run against OpenAlex and send it their query terms. OpenAlex needs a"
+  echo "free API key: https://openalex.org/settings/api-key"
+  local openalex_key
+  read -r -s -p "OpenAlex API key (Enter to skip): " openalex_key
+  echo
+  if [[ -z "$openalex_key" ]]; then
+    echo "Skipped. Add SIX_OPENALEX_API_KEY to $ENV_FILE later and run 'make update'."
+    return 0
+  fi
+  if [[ ! "$openalex_key" =~ ^[A-Za-z0-9._-]{8,200}$ ]]; then
+    echo "That does not look like an OpenAlex API key, so nothing was saved."
+    return 0
+  fi
+  NEW_VALUE="$openalex_key" replace_env_value SIX_OPENALEX_API_KEY
+  unset openalex_key
+  echo "Saved. Literature search uses the key once the stack starts."
+}
+
 offer_gemini_key
+offer_openalex_key
 
 step "Preflight"
 bash "$SCRIPT_DIR/preflight.sh" "$ENV_FILE"
@@ -187,7 +220,7 @@ if ! compose run --rm --no-deps -T ops python -c 'import urllib.request; urllib.
 fi
 echo "The API reports ready and the database migrations have been applied."
 
-step "Configuration"
+step "Features"
 # Reports what each configured feature can actually do. A failing check does not
 # stop a running stack; it names what to fix.
 if ! compose run --rm --no-deps -T ops six-community doctor; then

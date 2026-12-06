@@ -25,6 +25,17 @@ equivalents for Python package metadata.
   the `ops` container. Backup, restore and the quick start work in both profiles.
 - `docs/ARCHITECTURE.md` documents the services, routing, background lanes,
   topologies, scaling and the steps towards separate databases.
+- Systematic searches work on a fresh installation. Without a corpus snapshot, runs,
+  snowballing and the assistant's literature tool search the live OpenAlex index
+  through `corpus/live_openalex.py`; the run records `openalex-live-<date>` as its
+  corpus version. A search that reaches the live cap of 5,000 records is marked
+  as truncated in the search appendix and adds a quality warning, and an
+  expansion round that loses the provider ends with a warning instead of failing
+  the run. Installed snapshots are used as before.
+- `make up` offers to store a free OpenAlex API key for a local workspace, since
+  keyless requests share a small daily budget per IP address. A run whose live
+  search fails says whether the key is missing or OpenAlex did not answer, and
+  `make doctor` reports which index a deployment searches.
 - First-run setup in the browser. A local workspace without any account opens on
   `/setup`, where the first owner is created and signed in. `GET /auth/setup` reports
   whether an account is still needed; `POST /auth/setup` creates it only while the

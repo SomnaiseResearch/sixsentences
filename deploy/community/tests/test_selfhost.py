@@ -582,11 +582,29 @@ class SelfHostDeploymentTests(unittest.TestCase):
         self.assertIn('[[ -t 0 ]] || return 0', offer)
         self.assertIn('SIX_DEPLOYMENT_MODE)" == "local"', offer)
         self.assertIn("Send research content to Gemini", offer)
-        self.assertIn('GEMINI_KEY="$gemini_key" awk', offer)
-        self.assertIn('ENVIRON["GEMINI_KEY"]', offer)
+        self.assertIn('NEW_VALUE="$gemini_key" replace_env_value SIX_GEMINI_API_KEY', offer)
+        self.assertIn("NEW_VALUE=true replace_env_value SIX_GEMINI_DATA_PROCESSING_CONFIRMED", offer)
         self.assertNotIn("echo \"$gemini_key", offer)
-        self.assertNotIn("-v key=\"$gemini_key", offer)
         self.assertLess(source.index("offer_gemini_key\n"), source.index('step "Preflight"'))
+
+    def test_quickstart_offers_the_openalex_key_without_exposing_it(self) -> None:
+        source = (COMMUNITY / "quickstart.sh").read_text(encoding="utf-8")
+        offer = source.split("offer_openalex_key() {", 1)[1].split("\n}\n", 1)[0]
+        self.assertIn('read -r -s -p "OpenAlex API key', offer)
+        self.assertIn('[[ -t 0 ]] || return 0', offer)
+        self.assertIn('SIX_DEPLOYMENT_MODE)" == "local"', offer)
+        self.assertIn('NEW_VALUE="$openalex_key" replace_env_value SIX_OPENALEX_API_KEY', offer)
+        self.assertNotIn("echo \"$openalex_key", offer)
+        self.assertLess(source.index("offer_openalex_key\n"), source.index('step "Preflight"'))
+
+    def test_quickstart_stores_keys_through_the_environment_atomically(self) -> None:
+        source = (COMMUNITY / "quickstart.sh").read_text(encoding="utf-8")
+        helper = source.split("replace_env_value() {", 1)[1].split("\n}\n", 1)[0]
+        self.assertIn('ENVIRON["NEW_VALUE"]', helper)
+        self.assertIn('-v name="$1"', helper)
+        self.assertIn("umask 077", helper)
+        self.assertIn('chmod 600 "$temp_file"', helper)
+        self.assertIn('mv -- "$temp_file" "$ENV_FILE"', helper)
 
     def test_quickstart_never_overwrites_an_existing_environment_file(self) -> None:
         source = (COMMUNITY / "quickstart.sh").read_text(encoding="utf-8")
