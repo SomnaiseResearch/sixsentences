@@ -129,6 +129,8 @@ equivalents for Python package metadata.
 
 ### Fixed
 
+- The web test suite passes on machines with a German or other non-English locale; the
+  writer selection test expected the English thousands separator.
 - Point the self-hosting commands at the services topology. The guides still ran
   `doctor` with `exec api`, created owners with `run --rm api` and read logs of `api
   worker`, which the default `services` profile does not run; they now use the `ops`

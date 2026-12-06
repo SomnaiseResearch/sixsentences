@@ -234,7 +234,10 @@ test("Writer selection rejects an over-bound passage instead of truncating it", 
   const quote = "x".repeat(WRITER_SELECTION_MAX_CHARACTERS + 1);
   const result = buildWriterPdfSelection([{ quote, page: 1 }]);
   assert.equal(result.selection, null);
-  assert.match(result.error, /at most 12,000 characters/);
+  assert.ok(
+    result.error.includes(`at most ${WRITER_SELECTION_MAX_CHARACTERS.toLocaleString()} characters`),
+    result.error,
+  );
 
   const tooManyRanges = buildWriterPdfSelection(
     Array.from({ length: WRITER_SELECTION_MAX_SEGMENTS + 1 }, (_, index) => ({
