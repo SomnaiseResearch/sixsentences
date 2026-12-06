@@ -33,6 +33,9 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { ExtensionBoundary, ExtensionIcon, ExtensionSlot } from "@/extensions/components";
+import { extensionText, reportsPageViews, settingsTabs } from "@/extensions/registry";
+import type { ExtensionSettingsTabId } from "@/extensions/types";
 import { useAuth } from "@/lib/auth";
 import { legalDocumentsLocalOnly, legalNavigationUrl } from "@/lib/public-links";
 import { cn } from "@/lib/utils";
@@ -44,7 +47,8 @@ export type SettingsTab =
   | "integrations"
   | "team"
   | "webhooks"
-  | "legal";
+  | "legal"
+  | ExtensionSettingsTabId;
 
 /** Account and security controls stay reachable during a legal reacceptance. */
 export function AccountRightsControls() {
@@ -61,6 +65,7 @@ export function AccountRightsControls() {
           : "These controls remain available without accepting the updated terms. Sensitive actions still require identity confirmation."}
       </p>
       <AccountDataSettings isGerman={isGerman} />
+      <ExtensionSlot name="account-rights" />
       <PasswordSettings isGerman={isGerman} />
       <TwoFactorSettings />
       <ApiKeySettings revocationOnly />
@@ -143,11 +148,16 @@ function LegalSettings() {
       ) : null}
       <SettingsSection title={isGerman ? "Produktanalyse" : "Product analytics"} icon={<ChartNoAxesColumn className="size-3.5" />}>
         <p className="text-[0.75rem] leading-relaxed text-muted-foreground">
-          {isGerman
-            ? "Optionale Produktanalyse im Browser ist in dieser Open-Source-Anwendung deaktiviert. Betreiber können notwendige Sicherheits- und Betriebsprotokolle serverseitig verarbeiten."
-            : "Optional in-browser product analytics is disabled in this open-source application. Operators may process necessary security and operational logs on the server."}
+          {reportsPageViews
+            ? (isGerman
+              ? "Eine Erweiterung dieser Instanz erhält für die Produktanalyse die Pfade der Workspace-Seiten, die du öffnest. Die Datenschutzerklärung dieser Instanz erklärt, was erfasst wird und warum."
+              : "An extension of this deployment receives the paths of the workspace pages you open, for product analytics. The privacy policy of this deployment explains what is recorded and why.")
+            : (isGerman
+              ? "Optionale Produktanalyse im Browser ist in dieser Open-Source-Anwendung deaktiviert. Betreiber können notwendige Sicherheits- und Betriebsprotokolle serverseitig verarbeiten."
+              : "Optional in-browser product analytics is disabled in this open-source application. Operators may process necessary security and operational logs on the server.")}
         </p>
       </SettingsSection>
+      <ExtensionSlot name="legal-documents" />
     </div>
   );
 }
@@ -168,6 +178,7 @@ export default function SettingsDialog({
   const { me } = useAuth();
   const isGerman = me?.language === "de";
   const mobileNavRef = useRef<HTMLDivElement>(null);
+  const extensionTabs = settingsTabs(me);
   const tabs: Array<{ value: SettingsTab; label: string; icon: React.ReactNode }> = [
     { value: "account", label: isGerman ? "Konto" : "Account", icon: <User className="size-4" /> },
     { value: "assistant", label: isGerman ? "KI-Verhalten" : "AI behavior", icon: <SlidersHorizontal className="size-4" /> },
@@ -176,8 +187,19 @@ export default function SettingsDialog({
     { value: "team", label: "Team", icon: <Users className="size-4" /> },
     { value: "webhooks", label: "Webhooks", icon: <Webhook className="size-4" /> },
     { value: "legal", label: isGerman ? "Rechtliches" : "Legal", icon: <Scale className="size-4" /> },
+    ...extensionTabs.map((item) => ({
+      value: item.id,
+      label: extensionText(item.label, me?.language),
+      icon: <ExtensionIcon icon={item.icon} contribution={item.id} className="size-4" />,
+    })),
   ];
   const active = tabs.find((item) => item.value === tab) ?? tabs[0];
+  const activeExtensionTab = extensionTabs.find((item) => item.id === tab);
+  const unavailableExtensionTab = tab.startsWith("ext:") && !activeExtensionTab;
+
+  useEffect(() => {
+    if (unavailableExtensionTab) onTabChange("account");
+  }, [unavailableExtensionTab, onTabChange]);
 
   useEffect(() => {
     if (!open) return;
@@ -252,6 +274,19 @@ export default function SettingsDialog({
               {tab === "team" ? <TeamSettings /> : null}
               {tab === "webhooks" ? <WebhookSettings /> : null}
               {tab === "legal" ? <LegalSettings /> : null}
+              {activeExtensionTab ? (
+                <ExtensionBoundary
+                  key={activeExtensionTab.id}
+                  contribution={activeExtensionTab.id}
+                  fallback={
+                    <p className="text-sm text-muted-foreground">
+                      {isGerman ? "Dieser Bereich ist gerade nicht verfügbar." : "This section is unavailable right now."}
+                    </p>
+                  }
+                >
+                  <activeExtensionTab.Component />
+                </ExtensionBoundary>
+              ) : null}
             </div>
           </div>
         </div>

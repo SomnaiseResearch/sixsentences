@@ -13,6 +13,7 @@ import {
 import Link from "next/link";
 
 import type { SettingsTab } from "@/components/settings/settings-dialog";
+import { UserMenuExtensionLinks } from "@/components/shell/extension-links";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -21,6 +22,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { ExtensionSlot } from "@/extensions/components";
 import { useAuth } from "@/lib/auth";
 
 export default function UserMenu({
@@ -46,6 +48,7 @@ export default function UserMenu({
           </span>
           <span className="block truncate text-[0.6875rem] text-muted-foreground">
             {me.role}
+            <ExtensionSlot name="user-menu-subtitle" />
           </span>
         </span>
         <ChevronsUpDown className="size-3.5 shrink-0 text-muted-foreground" />
@@ -58,6 +61,7 @@ export default function UserMenu({
         <DropdownMenuItem onSelect={() => onOpenSettings("account")}>
           <Settings className="size-4" /> {isGerman ? "Einstellungen" : "Settings"}
         </DropdownMenuItem>
+        <UserMenuExtensionLinks />
         <DropdownMenuItem onSelect={() => onOpenSettings("api-keys")}>
           <KeyRound className="size-4" /> {isGerman ? "API-Schlüssel" : "API keys"}
         </DropdownMenuItem>

@@ -33,11 +33,21 @@ const SECURITY_HEADERS = [
   },
 ];
 
+// A deployment selects its web extension module at build time with a path
+// relative to this directory; the community build uses the empty module.
+const WEB_EXTENSIONS_MODULE =
+  process.env.SIX_WEB_EXTENSIONS?.trim() || "./src/extensions/none.ts";
+
 const nextConfig: NextConfig = {
   output: "standalone",
   // Caddy also strips this response header as defense in depth. Keeping the
   // framework setting explicit protects direct standalone deployments too.
   poweredByHeader: false,
+  turbopack: {
+    resolveAlias: {
+      "@sixsentences/web-extensions": WEB_EXTENSIONS_MODULE,
+    },
+  },
   // Registration reads the API's runtime gate; recovery is always available
   // to existing users. Build-time redirects would make an admin toggle stale.
   async headers() {

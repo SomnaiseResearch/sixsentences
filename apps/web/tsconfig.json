@@ -19,7 +19,8 @@
       }
     ],
     "paths": {
-      "@/*": ["./src/*"]
+      "@/*": ["./src/*"],
+      "@sixsentences/web-extensions": ["./src/extensions/none.ts"]
     }
   },
   "include": [
