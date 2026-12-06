@@ -21,6 +21,7 @@ permissions:
 jobs:
   analyze:
     name: ${{ matrix.name }}
+    if: vars.SIX_SKIP_COMMUNITY_WORKFLOWS != 'true'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     strategy:

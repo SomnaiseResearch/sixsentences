@@ -70,6 +70,9 @@ equivalents for Python package metadata.
 
 ### Changed
 
+- Every workflow job is skipped when the repository variable
+  `SIX_SKIP_COMMUNITY_WORKFLOWS` is `true`, so a downstream copy of this repository
+  runs only its own workflows. Unset, as here and in forks, nothing changes.
 - Build the released web image without an API or app origin, so the same image serves
   `http://localhost` and a TLS deployment instead of `http://localhost` only. The
   browser calls the API at `/api` on the address that served the page and links legal
