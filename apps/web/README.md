@@ -115,6 +115,55 @@ repository's proxy. Explicit origins must be HTTPS (or loopback HTTP with the
 local-build opt-in); this prevents an image from silently targeting local
 development or hosted infrastructure.
 
+## Deployment extensions
+
+A deployment can add navigation entries, settings tabs, components in named
+slots, overlays, a handler for HTTP 402 answers, page-view reporting and new
+pages without changing community files. An extension is chosen at build time;
+the community build selects `src/extensions/none.ts`, which exports an empty
+list, so nothing changes without one.
+
+An overlay is a directory that mirrors this app and only adds files below
+`src/extensions/`, `src/app/` and `public/`, for example
+`src/extensions/<name>/index.ts` and `src/app/(app)/<route>/page.tsx`.
+`node scripts/apply-web-extension.mjs <overlay>` copies it into the app; it
+refuses any other path and any file that would replace a different one, and a
+second run changes nothing. `SIX_WEB_EXTENSIONS` then names the extension
+module by its path in the app; Turbopack (the default bundler) aliases
+`@sixsentences/web-extensions` to it.
+
+| Build | Selection |
+| --- | --- |
+| `npm run dev`, `npm run build` | apply the overlay, then set `SIX_WEB_EXTENSIONS=./src/extensions/<name>/index.ts` |
+| Dockerfile | `--build-context web-extension=<overlay> --build-arg SIX_WEB_EXTENSIONS=./src/extensions/<name>/index.ts`; the context replaces the empty `web-extension` stage. Pass both: overlay files without a selected module add pages but no contributions |
+
+The module exports `webExtensions: readonly WebExtension[]`; the contract is in
+[`src/extensions/types.ts`](src/extensions/types.ts).
+
+| Contribution | Where it appears |
+| --- | --- |
+| `nav` | `sidebar`: after the workspace destinations; `user-menu`: after Settings. In-app paths only; `visible(account)` receives a frozen copy of the `/auth/me` payload, fields of API extensions included |
+| `settingsTabs` | after the community tabs; ids look like `ext:example` and open through the `six:open-settings` event |
+| `slots` | `sidebar-footer` (above the user menu), `user-menu-subtitle` (inline text after the role, inside the menu button), `header-end` (compact header), `account-settings` (before the danger zone), `account-rights` (account controls of the re-acceptance gate), `legal-documents` (end of the Legal tab), `reacceptance-links` (footer of the re-acceptance gate) |
+| `overlays` | mounted once in the signed-in workspace |
+| `onApiError` | sees every HTTP 402 answer that would show the default notice; returning true skips the notice. `apiRequest` from `@/lib/api` calls the API with the same session handling |
+| `analytics.pageView` | receives the path of each workspace page, ids of opened items included, without query or fragment; the Legal tab then says that an extension receives page paths |
+
+Sidebar entries and the `sidebar-footer` slot also render in the mobile
+navigation sheet while it is open. Each contribution renders inside an error
+boundary, so a failing component disappears on its own and is logged.
+Duplicate ids, paths outside the app, malformed tab ids, unknown slots and
+non-numeric orders fail the build. Extension modules are evaluated on the
+server too, and the API client imports the registry and with it the extension
+module, so extension code may use `@/lib/api` only inside functions, must not
+touch browser globals at module scope, and nothing but the registry should
+import the extension module itself. The selection is a Turbopack alias and
+applies to Turbopack builds, the default.
+
+`tests/fixtures/web-extension` holds a sample overlay;
+`SIX_WEB_EXTENSION_BUILD=1 node --test tests/extensions-overlay-build.test.mjs`
+builds the app with it.
+
 ## Application map
 
 | Area | Representative source |
@@ -129,6 +178,7 @@ development or hosted infrastructure.
 | Manuscript and LaTeX workspace | `src/app/(app)/writer`, `src/components/writer` |
 | Knowledge and brainstorming | `src/app/(app)/knowledge`, `src/app/(app)/brainstorming` |
 | API types, transport, and error contracts | `src/lib/api.ts`, `src/lib/types.ts` |
+| Deployment extension registry | `src/extensions` |
 | Streaming run progress | `src/hooks/use-run-stream.ts` |
 | Reusable interface components | `src/components/ui` |
 

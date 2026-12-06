@@ -29,6 +29,7 @@ import { toast } from "sonner";
 
 import SixMark from "@/components/brand/six-mark";
 import type { SettingsTab } from "@/components/settings/settings-dialog";
+import { SidebarExtensionLinks } from "@/components/shell/extension-links";
 import UserMenu from "@/components/shell/user-menu";
 import {
   AlertDialog,
@@ -53,6 +54,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { ExtensionSlot } from "@/extensions/components";
 import { useProjects, useRuns } from "@/hooks/queries";
 import { api } from "@/lib/api";
 import { historyBucket } from "@/lib/format";
@@ -819,6 +821,7 @@ export default function Sidebar({ onToggle, onOpenSettings, onNavigate }: Sideba
           {isGerman ? "Bibliothek" : "Library"}
         </button>
       </div>
+      <SidebarExtensionLinks onNavigate={onNavigate} />
       </div>
 
       {/* Projects (expandable folders, drop targets for runs) */}
@@ -880,6 +883,7 @@ export default function Sidebar({ onToggle, onOpenSettings, onNavigate }: Sideba
 
       {/* Footer */}
       <div className="shrink-0 border-t border-sidebar-border px-3 py-2">
+        <ExtensionSlot name="sidebar-footer" />
         <UserMenu onOpenSettings={onOpenSettings} />
       </div>
     </div>

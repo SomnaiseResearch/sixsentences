@@ -4,11 +4,18 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
 
+# An optional deployment overlay of new files, empty in the community build. A
+# private build replaces this stage with --build-context web-extension=<dir>
+# and selects its module with --build-arg SIX_WEB_EXTENSIONS=<path in the app>.
+FROM scratch AS web-extension
+
 FROM node:22-alpine AS builder
 WORKDIR /app
 ENV NEXT_TELEMETRY_DISABLED=1
 COPY --from=dependencies /app/node_modules ./node_modules
 COPY . .
+COPY --from=web-extension / /tmp/web-extension/
+RUN node scripts/apply-web-extension.mjs /tmp/web-extension && rm -rf /tmp/web-extension
 
 # Explicit origins are compiled into browser code, so a production image must
 # never silently point at localhost or at the hosted SixSentences deployment.
@@ -23,6 +30,7 @@ ARG NEXT_PUBLIC_TERMS_VERSION
 ARG NEXT_PUBLIC_PRIVACY_VERSION
 ARG NEXT_PUBLIC_DPA_VERSION
 ARG NEXT_PUBLIC_GOOGLE_CLIENT_ID=""
+ARG SIX_WEB_EXTENSIONS=""
 RUN validate_public_url() { \
       value="$1"; name="$2"; \
       case "$value" in \
@@ -54,7 +62,8 @@ ENV NEXT_PUBLIC_SIX_API_URL=$NEXT_PUBLIC_SIX_API_URL \
     NEXT_PUBLIC_TERMS_VERSION=$NEXT_PUBLIC_TERMS_VERSION \
     NEXT_PUBLIC_PRIVACY_VERSION=$NEXT_PUBLIC_PRIVACY_VERSION \
     NEXT_PUBLIC_DPA_VERSION=$NEXT_PUBLIC_DPA_VERSION \
-    NEXT_PUBLIC_GOOGLE_CLIENT_ID=$NEXT_PUBLIC_GOOGLE_CLIENT_ID
+    NEXT_PUBLIC_GOOGLE_CLIENT_ID=$NEXT_PUBLIC_GOOGLE_CLIENT_ID \
+    SIX_WEB_EXTENSIONS=$SIX_WEB_EXTENSIONS
 RUN npm run build
 
 FROM node:22-alpine AS runner

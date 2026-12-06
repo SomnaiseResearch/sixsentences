@@ -6,6 +6,7 @@
  * Legacy 402 responses use stable codes to distinguish deployment resource limits.
  */
 
+import { handleApiError } from "@/extensions/registry";
 import type { WriterSelection } from "@/lib/writer-selection";
 import type { PinboardState } from "@/lib/pinboard";
 import { apiBaseUrl } from "@/lib/deployment-urls";
@@ -346,8 +347,9 @@ function announce(name: string, detail?: unknown) {
 }
 
 function announceAvailabilityError(error: ApiError, sentToken: string | null) {
+  if (getToken() !== sentToken || handleApiError(error)) return;
   const kind = availabilityErrorKind(error.status, error.detail);
-  if (!kind || getToken() !== sentToken) return;
+  if (!kind) return;
   announce("six:availability", {
     kind,
     message: error.message,
@@ -423,14 +425,16 @@ async function readTextResponse(response: Response): Promise<string> {
   }
 }
 
+export type ApiRequestInit = {
+  method?: string;
+  body?: unknown;
+  auth?: boolean;
+  signal?: AbortSignal;
+};
+
 async function request<T>(
   path: string,
-  init: {
-    method?: string;
-    body?: unknown;
-    auth?: boolean;
-    signal?: AbortSignal;
-  } = {},
+  init: ApiRequestInit = {},
 ): Promise<T> {
   const { method = "GET", body, auth = true, signal } = init;
   const headers: Record<string, string> = {};
@@ -470,6 +474,23 @@ async function request<T>(
   }
   if (res.status === 204) return undefined as T;
   return readJsonResponse<T>(res);
+}
+
+const DOT_SEGMENT = /(?:^|\/)(?:\.|%2e){1,2}(?:\/|$)/i;
+const UNSAFE_PATH_CHARACTER = /[\\\s\u0000-\u001f\u007f]/;
+
+/**
+ * JSON request for extension modules, handled like every built-in call: the
+ * session token, sign-out on 401, and extension handlers before the default
+ * notice on 402. `path` stays below the API base: it starts with `/` and has
+ * no dot segments, backslashes or control characters.
+ */
+export async function apiRequest<T>(path: string, init: ApiRequestInit = {}): Promise<T> {
+  const [pathname] = path.split(/[?#]/, 1);
+  if (!pathname.startsWith("/") || UNSAFE_PATH_CHARACTER.test(path) || DOT_SEGMENT.test(pathname)) {
+    throw new TypeError("apiRequest needs a path below the API base, such as /example.");
+  }
+  return request<T>(path, init);
 }
 
 export interface ChatTurnReplay {

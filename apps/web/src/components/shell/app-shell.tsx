@@ -13,6 +13,7 @@ import SettingsDialog, { type SettingsTab } from "@/components/settings/settings
 import Sidebar from "@/components/shell/sidebar";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
+import { ExtensionOverlays, ExtensionPageViews, ExtensionSlot } from "@/extensions/components";
 import type { AvailabilityEventDetail } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { cn } from "@/lib/utils";
@@ -211,6 +212,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
               <Plus className="size-4.5" />
             </Button>
           </div>
+          <ExtensionSlot name="header-end" />
         </header>
 
         <main
@@ -228,6 +230,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         onOpenChange={(open) => setSettings((s) => ({ ...s, open }))}
         onTabChange={(tab) => setSettings((s) => ({ ...s, tab }))}
       />
+      <ExtensionOverlays />
       <OnboardingOverlay
         open={showIntro}
         onClose={() => setShowIntro(false)}
@@ -235,6 +238,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       />
       <ProductTour />
       <Analytics />
+      <ExtensionPageViews />
     </div>
     </SidebarUiContext.Provider>
   );

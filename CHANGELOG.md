@@ -20,6 +20,20 @@ equivalents for Python package metadata.
   and a memory reserve are configurable, and `studies` is never scaled. `backup.sh` and
   `restore.sh` stop the autoscaler while they stop the application. CI tests, builds and
   scans it in the `Autoscaler service (Go)` job.
+- Web extension registry. A deployment can add navigation entries, settings tabs,
+  components in named slots, overlays, a handler for HTTP 402 answers, page-view
+  reporting and new pages to the web app without changing community files.
+  `SIX_WEB_EXTENSIONS` selects the extension module at build time through a
+  Turbopack alias; the community build selects the empty
+  `apps/web/src/extensions/none.ts`. The web Dockerfile takes overlay files from a
+  `web-extension` build context and adds them with
+  `scripts/apply-web-extension.mjs`, which only adds files below `src/extensions/`,
+  `src/app/` and `public/` and refuses to replace community files.
+  Every extension component renders inside an error boundary, a malformed
+  extension fails the build, and `apiRequest` gives extension code the client's
+  session handling. `apps/web/README.md` documents the contract, and an opt-in
+  test builds the app with the sample overlay in
+  `apps/web/tests/fixtures/web-extension`.
 - Balance the gateway over every replica of a service. Each route resolves its deployable
   through Docker's DNS every five seconds, prefers the replica with the fewest open
   connections and retries another one when a connection is refused, so

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { ExtensionSlot } from "@/extensions/components";
 import { api } from "@/lib/api";
 import { legalNavigationUrl, publicLegalUrl } from "@/lib/public-links";
 import type { Me } from "@/lib/types";
@@ -149,7 +150,7 @@ export function LegalReacceptance({
           <button type="button" onClick={() => setShowControls((value) => !value)} aria-expanded={showControls} className="min-h-11 rounded-full border border-border px-5 text-sm">{german ? "Konto und Sicherheit" : "Account and security"}</button>
           <button type="button" onClick={onSignOut} className="min-h-11 px-3 text-sm text-muted-foreground">{german ? "Abmelden" : "Sign out"}</button>
         </div>
-        <div className="mt-7 border-t border-border pt-5"><LegalInformationLinks german={german} /></div>
+        <div className="mt-7 border-t border-border pt-5"><LegalInformationLinks german={german} /><ExtensionSlot name="reacceptance-links" /></div>
         {showControls && <div className="mt-7 border-t border-border pt-6"><AccountRightsControls /></div>}
       </section>
     </main>
