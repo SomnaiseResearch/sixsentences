@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import type { ParticipantInformation, ParticipantNotice } from "@/lib/types";
 import { participantInformationGapLabels } from "@/lib/participant-information-feedback";
-import { publicLegalUrl } from "@/lib/public-links";
+import { legalNavigationUrl } from "@/lib/public-links";
 
 /** Display server-owned wording verbatim; the same surface is saved on participation. */
 export function ParticipantNoticeContent({ notice }: { notice: ParticipantNotice }) {
@@ -141,10 +141,10 @@ export function ParticipantInformationEditor({ value, onSave, gaps = [], require
           : "I am authorized by the controller, have assessed the stated legal basis, and have reviewed these facts and the deployment's processing disclosures. No additional publication or optional use is included in this participation."}
       </label>
       <p className="text-xs text-muted-foreground">A completeness check is not legal approval. Confirm your institution's processing agreement and any international-transfer safeguards before inviting participants.</p>
-      {publicLegalUrl("privacy") || publicLegalUrl("dpa") ? (
+      {legalNavigationUrl("privacy") || legalNavigationUrl("dpa") ? (
         <p className="flex gap-4 text-xs">
-          {publicLegalUrl("privacy") ? <a href={publicLegalUrl("privacy")!} target="_blank" rel="noreferrer" className="underline">Deployment privacy notice</a> : null}
-          {publicLegalUrl("dpa") ? <a href={publicLegalUrl("dpa")!} target="_blank" rel="noreferrer" className="underline">Processing agreement</a> : null}
+          {legalNavigationUrl("privacy") ? <a href={legalNavigationUrl("privacy")!} target="_blank" rel="noreferrer" className="underline">Deployment privacy notice</a> : null}
+          {legalNavigationUrl("dpa") ? <a href={legalNavigationUrl("dpa")!} target="_blank" rel="noreferrer" className="underline">Processing agreement</a> : null}
         </p>
       ) : null}
       <Button disabled={saving} onClick={async () => {

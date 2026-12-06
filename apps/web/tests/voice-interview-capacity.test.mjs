@@ -458,13 +458,60 @@ test("unencrypted relay transport is available only for the configured loopback 
     assert.equal(live.sockets[0].url, `${apiUrl.replace("http:", "ws:")}/voice/sessions/session-test/relay`);
     live.unmount();
   }
-  for (const apiUrl of ["http://api.example.test", "https://api.example.test/prefix", "https://user:password@api.example.test"]) {
+  for (const apiUrl of ["http://api.example.test", "https://user:password@api.example.test", "https://api.example.test/prefix?tenant=1"]) {
     const live = createLiveSessionHarness({ apiUrl, config: { ws_url: "/voice/sessions/session-test/relay" } });
     await live.flush();
     assert.equal(live.errors.length, 1);
     assert.equal(live.microphoneRequests.length, 0);
     assert.equal(live.sockets.length, 0);
     live.unmount();
+  }
+});
+
+test("relay sockets keep the API's proxy prefix and the page origin of a same-origin API", async (t) => {
+  const cases = [
+    ["prefixed API, server path", { apiUrl: "https://api.example.test/prefix" }, "/voice/sessions/session-test/relay", "wss://api.example.test/prefix/voice/sessions/session-test/relay"],
+    ["prefixed API with trailing slash", { apiUrl: "https://api.example.test/prefix/" }, "/voice/sessions/session-test/relay", "wss://api.example.test/prefix/voice/sessions/session-test/relay"],
+    ["prefixed API, complete URL", { apiUrl: "https://api.example.test/prefix" }, "wss://api.example.test/prefix/voice/sessions/session-test/relay", "wss://api.example.test/prefix/voice/sessions/session-test/relay"],
+    ["same-origin API behind TLS", { apiUrl: "/api", pageOrigin: "https://research.example.org" }, "/voice/sessions/session-test/relay", "wss://research.example.org/api/voice/sessions/session-test/relay"],
+    ["same-origin API in local mode", { apiUrl: "/api", pageOrigin: "http://localhost" }, "/voice/sessions/session-test/relay", "ws://localhost/api/voice/sessions/session-test/relay"],
+    ["same-origin API on a loopback port", { apiUrl: "/api", pageOrigin: "http://127.0.0.1:8080" }, "/voice/sessions/session-test/relay", "ws://127.0.0.1:8080/api/voice/sessions/session-test/relay"],
+  ];
+  for (const [label, options, ws_url, expected] of cases) {
+    await t.test(label, async () => {
+      const live = createLiveSessionHarness({ ...options, config: { ws_url } });
+      await live.flush();
+      assert.equal(live.errors.length, 0);
+      assert.equal(live.sockets.length, 1);
+      const socket = live.sockets[0];
+      assert.equal(socket.url, expected);
+      socket.open();
+      assert.deepEqual(socket.sent, [{ authenticate: { token: "test-only" } }]);
+      live.unmount();
+    });
+  }
+});
+
+test("a prefixed or same-origin API still sends tickets only to the exact relay route", async (t) => {
+  const prefixed = { apiUrl: "https://api.example.test/prefix" };
+  const sameOrigin = { apiUrl: "/api", pageOrigin: "https://research.example.org" };
+  const invalid = [
+    ["prefix dropped", prefixed, "wss://api.example.test/voice/sessions/session-test/relay"],
+    ["another prefix", prefixed, "wss://api.example.test/other/voice/sessions/session-test/relay"],
+    ["prefix repeated by the response", prefixed, "/prefix/voice/sessions/session-test/relay"],
+    ["proxy path repeated by the response", sameOrigin, "/api/voice/sessions/session-test/relay"],
+    ["response host instead of the page origin", sameOrigin, "wss://api.example.test/api/voice/sessions/session-test/relay"],
+    ["unencrypted page origin outside loopback", { apiUrl: "/api", pageOrigin: "http://192.168.1.20" }, "/voice/sessions/session-test/relay"],
+  ];
+  for (const [label, options, ws_url] of invalid) {
+    await t.test(label, async () => {
+      const live = createLiveSessionHarness({ ...options, config: { ws_url } });
+      await live.flush();
+      assert.equal(live.errors.length, 1);
+      assert.equal(live.microphoneRequests.length, 0);
+      assert.equal(live.sockets.length, 0);
+      live.unmount();
+    });
   }
 });
 

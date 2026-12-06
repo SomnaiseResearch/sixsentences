@@ -10,10 +10,13 @@ ENV NEXT_TELEMETRY_DISABLED=1
 COPY --from=dependencies /app/node_modules ./node_modules
 COPY . .
 
-# Both origins are compiled into browser code. A production image must never
-# silently point at localhost or at the hosted SixSentences deployment.
-ARG NEXT_PUBLIC_SIX_API_URL
-ARG NEXT_PUBLIC_APP_URL
+# Explicit origins are compiled into browser code, so a production image must
+# never silently point at localhost or at the hosted SixSentences deployment.
+# Without an API or app origin the browser uses the origin that served the
+# page and calls the API at /api there, so one image serves any domain. The
+# API and legal-document locations may also be paths on that origin.
+ARG NEXT_PUBLIC_SIX_API_URL=""
+ARG NEXT_PUBLIC_APP_URL=""
 ARG NEXT_PUBLIC_LEGAL_BASE_URL
 ARG SIX_ALLOW_INSECURE_LOCAL_HTTP="false"
 ARG NEXT_PUBLIC_TERMS_VERSION
@@ -30,9 +33,18 @@ RUN validate_public_url() { \
       echo "$name must be HTTPS (or loopback HTTP with the explicit local-build opt-in)" >&2; \
       return 1; \
     }; \
-    validate_public_url "$NEXT_PUBLIC_SIX_API_URL" NEXT_PUBLIC_SIX_API_URL \
- && validate_public_url "$NEXT_PUBLIC_APP_URL" NEXT_PUBLIC_APP_URL \
- && validate_public_url "$NEXT_PUBLIC_LEGAL_BASE_URL" NEXT_PUBLIC_LEGAL_BASE_URL \
+    validate_base_url() { \
+      case "$1" in \
+        //*|*[!A-Za-z0-9._~/_-]*) ;; \
+        /?*) return 0 ;; \
+      esac; \
+      validate_public_url "$1" "$2" 2>/dev/null && return 0; \
+      echo "$2 must be HTTPS, a path on the app's origin such as /legal, or loopback HTTP with the explicit local-build opt-in" >&2; \
+      return 1; \
+    }; \
+    { test -z "$NEXT_PUBLIC_SIX_API_URL" || validate_base_url "$NEXT_PUBLIC_SIX_API_URL" NEXT_PUBLIC_SIX_API_URL; } \
+ && { test -z "$NEXT_PUBLIC_APP_URL" || validate_public_url "$NEXT_PUBLIC_APP_URL" NEXT_PUBLIC_APP_URL; } \
+ && validate_base_url "$NEXT_PUBLIC_LEGAL_BASE_URL" NEXT_PUBLIC_LEGAL_BASE_URL \
  && test -n "$NEXT_PUBLIC_TERMS_VERSION" \
  && test -n "$NEXT_PUBLIC_PRIVACY_VERSION" \
  && test -n "$NEXT_PUBLIC_DPA_VERSION"

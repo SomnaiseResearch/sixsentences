@@ -477,7 +477,7 @@ test("paper enrichment is explicit, exact-identity bound, and review-first", () 
 test("paper enrichment reuses one durable start intent after an ambiguous response", () => {
   assert.match(paperEnrichment, /const startRequestId = useRef<string \| null>\(null\)/);
   assert.match(paperEnrichment, /mutationFn: \(requestId: string\)/);
-  assert.match(paperEnrichment, /startRequestId\.current \?\?= `enrich:\$\{crypto\.randomUUID\(\)\}`/);
+  assert.match(paperEnrichment, /startRequestId\.current \?\?= `enrich:\$\{randomUUID\(\)\}`/);
   assert.match(paperEnrichment, /start\.mutate\(startRequestId\.current\)/);
   assert.match(paperEnrichment, /onSuccess:[\s\S]*startRequestId\.current = null/);
   assert.doesNotMatch(paperEnrichment, /mutationFn:[^\n]*randomUUID/);

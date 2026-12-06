@@ -13,7 +13,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/api";
-import { publicLegalUrl } from "@/lib/public-links";
+import { legalNavigationUrl } from "@/lib/public-links";
 import type { PublicSurvey, SurveyQuestion } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -252,7 +252,7 @@ export default function PublicSurveyPage() {
         </form>
         <p className="mt-8 text-center text-[0.6875rem] leading-relaxed text-muted-foreground">
           The research team that shared this link is responsible for this survey and for how responses are processed. Responses are submitted to its configured research workspace.
-          {publicLegalUrl("privacy") ? <>{" "}<a href={publicLegalUrl("privacy")!} className="underline underline-offset-2 hover:text-foreground">Privacy</a></> : null}
+          {legalNavigationUrl("privacy") ? <>{" "}<a href={legalNavigationUrl("privacy")!} className="underline underline-offset-2 hover:text-foreground">Privacy</a></> : null}
         </p>
         <p className="mt-3 text-center font-mono text-[0.59375rem] uppercase tracking-[0.18em] text-muted-foreground">SixSentences_ research workspace</p>
       </div>

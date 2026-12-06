@@ -8,7 +8,9 @@
 
 import type { WriterSelection } from "@/lib/writer-selection";
 import type { PinboardState } from "@/lib/pinboard";
+import { apiBaseUrl } from "@/lib/deployment-urls";
 import { PUBLIC_WEB_SEARCH_NOTICE_VERSION } from "@/lib/public-web-search-query";
+import { randomUUID } from "@/lib/random-id";
 import {
   availabilityErrorKind,
   type AvailabilityErrorKind,
@@ -194,8 +196,11 @@ import type {
 export type RunRef = number | string;
 export type WriterRef = number | string;
 
-export const API_URL =
-  process.env.NEXT_PUBLIC_SIX_API_URL ?? "http://127.0.0.1:8000";
+/** An absolute URL, or a path such as `/api` on the page's own origin. */
+export const API_URL = apiBaseUrl(
+  process.env.NEXT_PUBLIC_SIX_API_URL,
+  process.env.NODE_ENV,
+);
 
 const TOKEN_KEY = "six_token";
 
@@ -326,7 +331,7 @@ export interface SpecialistTurnReplay<T> {
 }
 
 export function createSpecialistTurnId(): string {
-  return `agent_${globalThis.crypto.randomUUID().replaceAll("-", "")}`;
+  return `agent_${randomUUID().replaceAll("-", "")}`;
 }
 
 export interface AvailabilityEventDetail {

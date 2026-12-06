@@ -15,6 +15,7 @@ import {
   keepPinboardHandleVisible, pinboardDragStarted, pinboardPaper, pinboardPoint, pinboardPosition, resizePinboardNote,
   type PinboardNote, type PinboardSession,
 } from "@/lib/pinboard";
+import { randomUUID } from "@/lib/random-id";
 import { usePinboard } from "@/lib/use-pinboard";
 
 import styles from "./personal-pinboard.module.css";
@@ -95,7 +96,7 @@ function Board({ session, de, protectedArea }: { session: PinboardSession; de: b
     if (!canAdd) return;
     setMenu(null);
     setShowNotes(false);
-    setEditor({ note: { ...newPinboardNote(crypto.randomUUID(), state.notes.length), x: position.x, y: position.y }, isNew: true });
+    setEditor({ note: { ...newPinboardNote(randomUUID(), state.notes.length), x: position.x, y: position.y }, isNew: true });
   };
   const openNote = (note: PinboardNote) => {
     setMenu(null);

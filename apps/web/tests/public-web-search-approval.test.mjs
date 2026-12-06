@@ -55,6 +55,6 @@ test("expandable details distinguish formulated requests from targeted terms wit
   assert.doesNotMatch(details, /anonymous|anonymisiert|legally guaranteed|rechtssicher/i);
   assert.match(approval, /const exact = exactQuery \?\? editable/);
   assert.match(details, /full anonymization/);
-  assert.match(approval, /const privacyUrl = publicLegalUrl\("privacy"\)/);
+  assert.match(approval, /const privacyUrl = legalNavigationUrl\("privacy"\)/);
   assert.match(details, /href=\{privacyUrl\}/);
 });

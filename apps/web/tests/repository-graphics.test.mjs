@@ -95,17 +95,17 @@ test("repository intent, caches and auth cleanup remain tenant isolated", () => 
 
 test("idempotent retries keep ambiguous requests but terminal retries mint a new id", () => {
   const updateIntent = dialog.slice(dialog.indexOf("const updateIntent"), dialog.indexOf("const repositoryError"));
-  assert.match(updateIntent, /prepareNewAnalysis[\s\S]*?request_id: createRequestId\(\)[\s\S]*?setAnalysisId\(null\)/);
+  assert.match(updateIntent, /prepareNewAnalysis[\s\S]*?request_id: randomUUID\(\)[\s\S]*?setAnalysisId\(null\)/);
 
   const createMutation = dialog.slice(dialog.indexOf("const create = useMutation"), dialog.indexOf("const cancel = useMutation"));
-  assert.doesNotMatch(createMutation, /onError[\s\S]*?createRequestId/);
+  assert.doesNotMatch(createMutation, /onError[\s\S]*?randomUUID/);
   assert.match(dialog, /Retrying uses the same request ID/);
   assert.match(dialog, /\["error", "cancelled", "needs_scope"\][\s\S]*?onClick=\{prepareNewAnalysis\}/);
   assert.match(dialog, /analysis\.status === "ready" && !requestSubmitted/);
   assert.match(dialog, /analysis\.status === "ready" && requestSubmitted/);
   assert.match(dialog, /stored\.analysis_request_id === stored\.request\.request_id/);
   assert.match(dialog, /setAnalysisRequestId\(null\)[\s\S]*?setRequestSubmitted\(false\)/);
-  assert.match(dialog, /previousProjectRef\.current === projectId[\s\S]*?request_id: createRequestId\(\)[\s\S]*?setAnalysisRequestId\(null\)/);
+  assert.match(dialog, /previousProjectRef\.current === projectId[\s\S]*?request_id: randomUUID\(\)[\s\S]*?setAnalysisRequestId\(null\)/);
   assert.match(dialog, /const normalizedGoal = analysisGoal\.trim\(\)[\s\S]*?setAnalysisId\(null\)/);
   assert.match(dialog, /\.\.\.\(projectId !== null \? \{ project_id: projectId \} : \{\}\)/);
 });

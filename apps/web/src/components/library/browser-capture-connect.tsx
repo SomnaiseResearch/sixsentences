@@ -12,7 +12,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { api, API_URL } from "@/lib/api";
+import { useApiUrl } from "@/hooks/use-api-url";
+import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 
 interface BrowserCaptureRequest {
@@ -39,8 +40,18 @@ function requestFromUrl(): BrowserCaptureRequest | null {
   };
 }
 
+/** The host a capture is sent to; a server-rendered same-origin path has none yet. */
+function hostnameOf(url: string): string {
+  try {
+    return new URL(url).hostname;
+  } catch {
+    return url;
+  }
+}
+
 export function BrowserCaptureConnect() {
   const { me } = useAuth();
+  const apiUrl = useApiUrl();
   const german = me?.language === "de";
   const [request, setRequest] = useState<BrowserCaptureRequest | null>(null);
   const [open, setOpen] = useState(false);
@@ -105,7 +116,7 @@ export function BrowserCaptureConnect() {
             ))}
           </ul>
           <p className="mt-3 text-[0.6875rem] text-muted-foreground">
-            {german ? "Kein vollständiger Seiteninhalt, Browserverlauf, Cookies oder Request-Header. Ein markierter Textausschnitt wird nur nach Bestätigung gespeichert." : "No full page body, browsing history, cookies or request headers. A selected passage is saved only after confirmation."} API: {new URL(API_URL).hostname}
+            {german ? "Kein vollständiger Seiteninhalt, Browserverlauf, Cookies oder Request-Header. Ein markierter Textausschnitt wird nur nach Bestätigung gespeichert." : "No full page body, browsing history, cookies or request headers. A selected passage is saved only after confirmation."} API: {hostnameOf(apiUrl)}
           </p>
         </div>
         <Button className="rounded-full" onClick={connect} disabled={pending}>

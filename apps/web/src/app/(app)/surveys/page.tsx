@@ -19,6 +19,7 @@ import { track } from "@/lib/analytics";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { formatDate } from "@/lib/format";
+import { randomUUID } from "@/lib/random-id";
 import type { Survey } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -44,7 +45,7 @@ export default function SurveysPage() {
         description: "",
         questions: [
           {
-            id: crypto.randomUUID(),
+            id: randomUUID(),
             title: "What would you like us to know?",
             description: "",
             type: "long_text",

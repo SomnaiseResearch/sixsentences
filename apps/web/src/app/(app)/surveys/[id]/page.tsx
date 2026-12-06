@@ -89,6 +89,7 @@ import {
   useSpecialistTurnControl,
 } from "@/hooks/use-durable-specialist-turn";
 import { useActiveProject } from "@/lib/project-context";
+import { randomUUID } from "@/lib/random-id";
 import { projectConfirmedSurveyChange } from "@/lib/survey-agent-sync";
 import { isParticipantInformationRequired, SURVEY_PARTICIPANT_INFORMATION_REQUIRED } from "@/lib/participant-information-feedback";
 import { userFacingErrorMessage } from "@/lib/user-facing-error";
@@ -138,7 +139,7 @@ const ANALYSIS_STARTERS = [
 
 function newQuestion(): SurveyQuestion {
   return {
-    id: crypto.randomUUID(),
+    id: randomUUID(),
     title: "New question",
     description: "",
     type: "short_text",

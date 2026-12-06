@@ -395,6 +395,41 @@ class SelfHostDeploymentTests(unittest.TestCase):
                     self.assertNotEqual(result.returncode, 0)
                     self.assertIn(message, result.stderr)
 
+    def test_only_local_mode_addresses_legal_documents_on_loopback(self) -> None:
+        """The web client omits legal navigation when the legal base is a loopback URL."""
+        with tempfile.TemporaryDirectory() as directory:
+            local_target = Path(directory) / "local.env"
+            tls_target = Path(directory) / "tls.env"
+            for arguments, target in (
+                (["--local"], local_target),
+                (["--domain", "research.example.org"], tls_target),
+            ):
+                created = subprocess.run(
+                    ["bash", str(COMMUNITY / "init-env.sh"), *arguments, "--output", str(target)],
+                    check=False,
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual(created.returncode, 0, created.stderr)
+            self.assertEqual(read_env(local_target)["SIX_LEGAL_BASE_URL"], "http://localhost/legal")
+
+            published = "SIX_LEGAL_BASE_URL=https://research.example.org/legal\n"
+            tls_source = tls_target.read_text(encoding="utf-8")
+            self.assertIn(published, tls_source)
+            tls_target.write_text(
+                tls_source.replace(published, "SIX_LEGAL_BASE_URL=http://localhost/legal\n"),
+                encoding="utf-8",
+            )
+            refused = subprocess.run(
+                ["bash", str(COMMUNITY / "preflight.sh"), str(tls_target)],
+                cwd=ROOT,
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+            self.assertNotEqual(refused.returncode, 0)
+            self.assertIn("SIX_LEGAL_BASE_URL", refused.stderr)
+
     def test_web_http_exception_is_explicit_and_loopback_only(self) -> None:
         source = (ROOT / "apps" / "web" / "Dockerfile").read_text(encoding="utf-8")
         self.assertIn('ARG SIX_ALLOW_INSECURE_LOCAL_HTTP="false"', source)
@@ -402,6 +437,65 @@ class SelfHostDeploymentTests(unittest.TestCase):
         self.assertIn("http://127.0.0.1", source)
         self.assertIn('test "$SIX_ALLOW_INSECURE_LOCAL_HTTP" = "true"', source)
         self.assertNotIn("http://*", source)
+
+    def test_web_build_accepts_same_origin_defaults_and_rejects_unsafe_addresses(self) -> None:
+        source = (ROOT / "apps" / "web" / "Dockerfile").read_text(encoding="utf-8")
+        start = source.index("RUN validate_public_url() {") + len("RUN ")
+        end = source.index("\nENV NEXT_PUBLIC_SIX_API_URL=", start)
+        script = source[start:end].replace("\\\n", "")
+        released = {
+            "NEXT_PUBLIC_SIX_API_URL": "",
+            "NEXT_PUBLIC_APP_URL": "",
+            "NEXT_PUBLIC_LEGAL_BASE_URL": "/legal",
+            "SIX_ALLOW_INSECURE_LOCAL_HTTP": "false",
+            "NEXT_PUBLIC_TERMS_VERSION": "community-operator-v1",
+            "NEXT_PUBLIC_PRIVACY_VERSION": "community-operator-v1",
+            "NEXT_PUBLIC_DPA_VERSION": "community-operator-v1",
+        }
+        tls = {
+            "NEXT_PUBLIC_SIX_API_URL": "https://research.example.org/api",
+            "NEXT_PUBLIC_APP_URL": "https://research.example.org",
+            "NEXT_PUBLIC_LEGAL_BASE_URL": "https://research.example.org/legal",
+        }
+        local = {
+            "NEXT_PUBLIC_SIX_API_URL": "http://localhost/api",
+            "NEXT_PUBLIC_APP_URL": "http://localhost",
+            "NEXT_PUBLIC_LEGAL_BASE_URL": "http://localhost/legal",
+            "SIX_ALLOW_INSECURE_LOCAL_HTTP": "true",
+        }
+        cases = [
+            ("released any-origin image", {}, 0),
+            ("explicit TLS origins", tls, 0),
+            ("same-origin API path", {"NEXT_PUBLIC_SIX_API_URL": "/api"}, 0),
+            ("loopback HTTP with the opt-in", local, 0),
+            ("missing legal location", {"NEXT_PUBLIC_LEGAL_BASE_URL": ""}, 1),
+            (
+                "loopback HTTP without the opt-in",
+                {**local, "SIX_ALLOW_INSECURE_LOCAL_HTTP": "false"},
+                1,
+            ),
+            (
+                "public HTTP with the opt-in",
+                {**local, "NEXT_PUBLIC_SIX_API_URL": "http://research.example.org/api"},
+                1,
+            ),
+            ("protocol-relative API", {"NEXT_PUBLIC_SIX_API_URL": "//evil.example/api"}, 1),
+            ("backslash legal path", {"NEXT_PUBLIC_LEGAL_BASE_URL": "/\\evil.example"}, 1),
+            ("root legal path", {"NEXT_PUBLIC_LEGAL_BASE_URL": "/"}, 1),
+            ("app origin as a path", {"NEXT_PUBLIC_APP_URL": "/app"}, 1),
+            ("missing terms version", {"NEXT_PUBLIC_TERMS_VERSION": ""}, 1),
+        ]
+        for label, overrides, expected in cases:
+            with self.subTest(label):
+                environment = {"PATH": os.environ.get("PATH", ""), **released, **overrides}
+                result = subprocess.run(
+                    ["sh", "-c", script],
+                    check=False,
+                    capture_output=True,
+                    text=True,
+                    env=environment,
+                )
+                self.assertEqual(result.returncode, expected, result.stderr)
 
     def test_restore_requires_exact_confirmation_before_docker(self) -> None:
         result = subprocess.run(

@@ -31,6 +31,7 @@ import { Input } from "@/components/ui/input";
 import { API_URL, ApiError } from "@/lib/api";
 import type { PublicWriterShare, WriterComment } from "@/lib/types";
 import { formatDate } from "@/lib/format";
+import { randomUUID } from "@/lib/random-id";
 import { userFacingApiErrorMessage } from "@/lib/user-facing-error";
 
 function CenteredReviewState({ children }: { children: ReactNode }) {
@@ -137,7 +138,7 @@ export default function ManuscriptReviewPage() {
     setStoredLoaded(true);
     setName(window.localStorage.getItem(NAME_KEY) ?? "");
     const knownReviewer = window.localStorage.getItem(REVIEWER_KEY);
-    const identity = knownReviewer || crypto.randomUUID();
+    const identity = knownReviewer || randomUUID();
     if (!knownReviewer) window.localStorage.setItem(REVIEWER_KEY, identity);
     setReviewerKey(identity);
   }, [pwKey]);

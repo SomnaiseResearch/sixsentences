@@ -405,7 +405,7 @@ function editorFixture(original = note(), isNew = false, componentName = "NoteEd
     Plus: "Plus", Grip: "Grip", Pencil: "Pencil", RotateCcw: "RotateCcw", LoaderCircle: "LoaderCircle", ArrowUpRight: "ArrowUpRight", Scaling: "Scaling", styles: {},
     pinboardPoint, pinboardScale, pinboardNoteSize, pinboardPaper, resizePinboardNote, keepPinboardHandleVisible, pinboardDragStarted, pinboardPosition, newPinboardNote, PINBOARD_LIMIT: 24,
     PINBOARD_SIZE_MIN: 0.6, PINBOARD_SIZE_MAX: 2.4,
-    crypto: { randomUUID: () => "3d9d01c4-c0fb-4f2a-ae1e-f51365686958" },
+    randomUUID: () => "3d9d01c4-c0fb-4f2a-ae1e-f51365686958",
     PINBOARD_TEXT_LIMIT: 2000, PINBOARD_COLORS: ["butter", "sage"], PINBOARD_SHAPES: ["note", "card"],
     COLOR_LABELS: { butter: ["Butter", "Butter"], sage: ["Sage", "Salbei"] },
     SHAPE_LABELS: { note: ["Sticky note", "Notiz"], card: ["Index card", "Karte"] },

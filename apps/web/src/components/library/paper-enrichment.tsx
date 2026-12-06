@@ -18,6 +18,7 @@ import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import { api, ApiError } from "@/lib/api";
+import { randomUUID } from "@/lib/random-id";
 import type {
   LibraryDocument,
   PaperEnrichmentJob,
@@ -255,7 +256,7 @@ export function PaperEnrichment({
   });
   const active = job?.status === "queued" || job?.status === "running";
   const startCheck = () => {
-    startRequestId.current ??= `enrich:${crypto.randomUUID()}`;
+    startRequestId.current ??= `enrich:${randomUUID()}`;
     start.mutate(startRequestId.current);
   };
   const canStart = (

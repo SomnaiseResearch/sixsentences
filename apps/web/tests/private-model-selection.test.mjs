@@ -224,6 +224,6 @@ test("figure rendering describes the deployment-configured provider without prov
   const figures = read("src/app/(app)/figures/page.tsx");
   assert.match(figures, /Rendered through the model provider configured by this deployment/);
   assert.doesNotMatch(figures, /Google Gemini provider|paid Google Gemini API/);
-  assert.match(figures, /publicLegalUrl\("privacy"\)[\s\S]*>Data processing and retention/);
+  assert.match(figures, /legalNavigationUrl\("privacy"\)[\s\S]*>Data processing and retention/);
   assert.doesNotMatch(figures, /Zero Data Retention routes only|endpoint may\s+be selected dynamically/);
 });

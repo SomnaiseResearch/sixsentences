@@ -39,6 +39,7 @@ import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { FIGURE_PROMPT_MAX_CHARACTERS } from "@/lib/figure-limits";
 import { useActiveProject } from "@/lib/project-context";
+import { randomUUID } from "@/lib/random-id";
 import type {
   AssistantPreferences,
   SurveyQuestion,
@@ -841,7 +842,7 @@ export function WorkspaceActionCard({
           .filter((item) => item.title.trim())
           .map((item) => ({
             ...item,
-            id: crypto.randomUUID(),
+            id: randomUUID(),
             title: item.title.trim(),
             description: item.description.trim(),
             options: [...new Set(item.options.map((option) => option.trim()).filter(Boolean))],

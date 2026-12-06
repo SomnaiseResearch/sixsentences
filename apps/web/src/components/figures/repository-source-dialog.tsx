@@ -46,6 +46,7 @@ import {
 } from "@/components/ui/select";
 import { api } from "@/lib/api";
 import { formatDate } from "@/lib/format";
+import { randomUUID } from "@/lib/random-id";
 import type {
   RepositoryAnalysis,
   RepositoryAnalysisCreate,
@@ -158,23 +159,13 @@ type RepositorySourceDialogProps = {
   onAnalysisDeleted?: (analysisId: string) => void;
 };
 
-function createRequestId(): string {
-  if (typeof crypto !== "undefined" && "randomUUID" in crypto) {
-    return crypto.randomUUID();
-  }
-  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (token) => {
-    const value = Math.floor(Math.random() * 16);
-    return (token === "x" ? value : (value & 0x3) | 0x8).toString(16);
-  });
-}
-
 function storageKey(userId: number): string {
   return `${STORAGE_PREFIX}${userId}:intent`;
 }
 
 function emptyIntent(language: "en" | "de"): RepositoryIntent {
   return {
-    request_id: createRequestId(),
+    request_id: randomUUID(),
     repository_url: "",
     repository_connection_id: null,
     ref: "",
@@ -435,7 +426,7 @@ export function RepositorySourceDialog({
     ?? (activeAnalysis?.public_id === analysisId ? activeAnalysis : null);
 
   const updateIntent = (patch: Partial<Omit<RepositoryIntent, "request_id">>) => {
-    setIntent((value) => ({ ...value, ...patch, request_id: createRequestId() }));
+    setIntent((value) => ({ ...value, ...patch, request_id: randomUUID() }));
     setAnalysisRequestId(null);
     setRequestSubmitted(false);
     setRightsConfirmed(false);
@@ -443,7 +434,7 @@ export function RepositorySourceDialog({
   };
 
   const prepareNewAnalysis = () => {
-    setIntent((value) => ({ ...value, request_id: createRequestId() }));
+    setIntent((value) => ({ ...value, request_id: randomUUID() }));
     setAnalysisId(null);
     setAnalysisRequestId(null);
     setRequestSubmitted(false);
@@ -546,7 +537,7 @@ export function RepositorySourceDialog({
     const normalizedGoal = analysisGoal.trim();
     if (previousGoalRef.current === normalizedGoal) return;
     previousGoalRef.current = normalizedGoal;
-    setIntent((value) => ({ ...value, request_id: createRequestId() }));
+    setIntent((value) => ({ ...value, request_id: randomUUID() }));
     setAnalysisId(null);
     setAnalysisRequestId(null);
     setRequestSubmitted(false);
@@ -557,7 +548,7 @@ export function RepositorySourceDialog({
   useEffect(() => {
     if (previousProjectRef.current === projectId) return;
     previousProjectRef.current = projectId;
-    setIntent((value) => ({ ...value, request_id: createRequestId() }));
+    setIntent((value) => ({ ...value, request_id: randomUUID() }));
     setAnalysisId(null);
     setAnalysisRequestId(null);
     setRequestSubmitted(false);
@@ -713,7 +704,7 @@ export function RepositorySourceDialog({
       if (analysisId === id) {
         setAnalysisId(null);
         setAnalysisRequestId(null);
-        setIntent((value) => ({ ...value, request_id: createRequestId() }));
+        setIntent((value) => ({ ...value, request_id: randomUUID() }));
         setRequestSubmitted(false);
         setRightsConfirmed(false);
       }

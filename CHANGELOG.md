@@ -75,6 +75,13 @@ equivalents for Python package metadata.
   the same handler in the same order. Background tasks are registered by name with
   the module that owns them, and tests patch API dependencies with
   `tests/api_seams.py`. Seven helpers that nothing referenced were removed.
+- Let one web image serve any origin. Without `NEXT_PUBLIC_SIX_API_URL` and
+  `NEXT_PUBLIC_APP_URL`, the browser calls the API at `/api` on the address that served
+  the page and links legal documents below a same-origin `NEXT_PUBLIC_LEGAL_BASE_URL`
+  such as `/legal`; the Dockerfile accepts those empty origins and same-origin paths.
+  Explicit values still take precedence, and `npm run dev` without them still reaches the
+  API at `http://127.0.0.1:8000`. Without an app origin, Next.js composes social-preview
+  image URLs from its local default.
 - Set the web client in the typefaces of the hosted SixSentences app: Geist Sans for
   interface text, Geist Mono for code and labels, and Instrument Serif for display
   headings, in place of the system fonts and Georgia. Both families are OFL-1.1 and
@@ -110,6 +117,32 @@ equivalents for Python package metadata.
   `SIX_BACKUP_DIR` to `/var/backups/sixsentences-community`, which an ordinary macOS or
   Linux account cannot create, so `make backup` failed on a local workspace. Local mode
   now proposes `~/sixsentences-backups`; TLS deployments keep `/var/backups`.
+- Connect spoken interviews behind the reference proxy. The browser refused every API
+  address with a path, so with the API at `/api`, as `init-env.sh` configures it, the
+  audio relay never connected. The relay socket now keeps the API's path prefix and,
+  for an API on the page's own origin, uses that origin. The one-use ticket still goes
+  only to that origin and the exact relay route the server names, never to a host or
+  path taken from the response.
+- Leave out legal links that lead nowhere in a local workspace. `init-env.sh --local`
+  points the legal-document location at `http://localhost/legal`, which nothing
+  serves, so the sign-in footer, the public page footers, the settings legal section and
+  several privacy links ended in a 404. When that location is a loopback address the
+  client now omits this navigation, and the settings say that the local workspace
+  publishes no legal documents. Registration and a required terms or processing
+  agreement acceptance keep their links, so a confirmation the API demands can still be
+  completed.
+- Back off the run chat's history polling after failed requests. While a turn was
+  active the page requested `/runs/{id}/chat` every 700 ms, and each request cancelled
+  the previous one's retry, so a failing or unreachable API received a request every
+  700 ms until the turn ended. Requests still start every 700 ms while they succeed, but
+  never before the previous one has settled; after each consecutive failure the wait
+  doubles up to 10 seconds and returns to 700 ms on the first success.
+- Keep the web client working when it is opened over plain HTTP on a LAN address.
+  Browsers offer `crypto.randomUUID` only in secure contexts, so adding a survey
+  question or pinboard note, queueing or sending an assistant message, starting a paper
+  enrichment and opening a shared manuscript for review threw there. One helper now
+  falls back to the same version 4 UUID from `crypto.getRandomValues`, and replaces the
+  three local fallbacks that used `Math.random`.
 - Pull the released images from `ghcr.io/somnaiseresearch`, where they moved when the
   GitHub organization was renamed. The old `ghcr.io/sixsentences` path now answers
   "denied", so the upgrade rehearsal failed for every pull request. The digests are

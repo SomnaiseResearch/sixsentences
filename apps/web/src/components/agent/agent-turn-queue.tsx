@@ -3,6 +3,8 @@
 import { X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { randomUUID } from "@/lib/random-id";
+
 export type QueuedAgentTurn<T> = {
   id: string;
   text: string;
@@ -51,7 +53,7 @@ export function useAgentTurnQueue<T>({
       setQueue((current) => [
         ...current,
         {
-          id: crypto.randomUUID(),
+          id: randomUUID(),
           text: normalized,
           payload,
         },

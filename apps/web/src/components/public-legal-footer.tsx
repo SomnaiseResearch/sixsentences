@@ -1,12 +1,12 @@
 import { cn } from "@/lib/utils";
-import { publicLegalUrl } from "@/lib/public-links";
+import { legalNavigationUrl } from "@/lib/public-links";
 
 const LEGAL_LINKS = [
-  { href: publicLegalUrl("imprint"), label: "Imprint" },
-  { href: publicLegalUrl("privacy"), label: "Privacy" },
-  { href: publicLegalUrl("terms"), label: "Terms" },
+  { href: legalNavigationUrl("imprint"), label: "Imprint" },
+  { href: legalNavigationUrl("privacy"), label: "Privacy" },
+  { href: legalNavigationUrl("terms"), label: "Terms" },
   {
-    href: publicLegalUrl("report-illegal-content"),
+    href: legalNavigationUrl("report-illegal-content"),
     label: "Report illegal content",
   },
 ].filter((link): link is { href: string; label: string } => link.href !== null);
