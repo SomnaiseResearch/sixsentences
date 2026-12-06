@@ -6,7 +6,7 @@ import json
 import logging
 import tempfile
 import zipfile
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -18,6 +18,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.orm import Session
 
+from sixsentences_server import extension_hooks
 from sixsentences_server.api.context import AppContext
 from sixsentences_server.api.shared.agent_turns import _CREATOR_PRIVATE_AGENT_TURN_KINDS
 from sixsentences_server.api.shared.auth import require_session
@@ -226,6 +227,18 @@ _TENANT_PURGE_MODELS = (
 )
 
 
+_COMMUNITY_EXPORT_TABLES = frozenset(
+    {
+        "account",
+        "workspace",
+        Org.__tablename__,
+        LibraryAccessGrantRow.__tablename__,
+        WorkRow.__tablename__,
+        *(model.__tablename__ for model in _TENANT_PURGE_MODELS),
+    }
+)
+
+
 _PERSONAL_EXPORT_MODELS = (
     PersonalPinboardRow,
     UserLegalEventRow,
@@ -309,8 +322,10 @@ def _detach_user_for_deletion(session: Session, user_id: int) -> set[str]:
     collaboration grants and ephemeral presence are removed. Durable research
     contributions and workspace share links remain usable but lose their user
     reference. Commercial acceptance records remain as content-minimal
-    statutory receipts with no account link.
+    statutory receipts with no account link. Enabled extensions erase their
+    rows of the member first, in the same transaction.
     """
+    extension_hooks.before_erasure(session, "member", user_id)
     repository_connection_statement = (
         select(RepositoryConnectionRow)
         .where(RepositoryConnectionRow.creator_user_id == user_id)
@@ -667,6 +682,17 @@ def _privacy_export_row(row: Any, *, current_user_id: int) -> dict[str, Any]:
     return exported
 
 
+def _privacy_export_mapping(row: Mapping[str, Any]) -> dict[str, Any]:
+    """Serialize one extension row by the rules community rows follow."""
+    return {
+        str(name): _privacy_export_safe_value(value)
+        for name, value in row.items()
+        if not any(
+            fragment in str(name).lower() for fragment in _PRIVACY_EXPORT_SENSITIVE_COLUMN_FRAGMENTS
+        )
+    }
+
+
 def _privacy_export_tables(
     session: Session, *, user: User
 ) -> tuple[dict[str, list[dict[str, Any]]], dict[str, Any]]:
@@ -895,6 +921,11 @@ def _privacy_export_tables(
         tables[WorkRow.__tablename__] = [
             _privacy_export_row(row, current_user_id=user.id) for row in works
         ]
+    tables.update(
+        extension_hooks.export_tables(
+            session, user, reserved=_COMMUNITY_EXPORT_TABLES, serialize=_privacy_export_mapping
+        )
+    )
     inventory = {
         "scope": "workspace" if user.role == "owner" else "personal",
         "tables": {name: len(rows) for name, rows in sorted(tables.items())},
@@ -1044,7 +1075,9 @@ def _purge_org(session: Session, org_id: int) -> None:
     works stay — they are global records, not tenant data. Unlike a single
     run deletion, this drops the org's LLM-call and credit rows too: the
     workspace is gone, so there is no local usage history to keep. Used by owner
-    self-deletion and operator-initiated account removal."""
+    self-deletion and operator-initiated account removal. Enabled extensions
+    erase their rows of the workspace first, in the same transaction."""
+    extension_hooks.before_erasure(session, "workspace", org_id)
     org_user_ids = select(User.id).where(User.org_id == org_id)
     session.execute(
         delete(LibraryAccessGrantRow).where(LibraryAccessGrantRow.grantee_user_id.in_(org_user_ids))
@@ -1254,10 +1287,13 @@ def build_router(ctx: AppContext) -> APIRouter:
             user = session.get(User, ctx.user_id)
             if user is None or not verify_password(body.password, user.password_hash):
                 raise HTTPException(403, "That password is not correct.")
+            if ctx.role == "owner" and org is None:
+                raise HTTPException(404, "workspace not found")
+            blocker = extension_hooks.erasure_blocker(session, user, org)
+            if blocker is not None:
+                raise HTTPException(blocker.status, {"code": blocker.code})
             try:
                 if ctx.role == "owner":
-                    if org is None:
-                        raise HTTPException(404, "workspace not found")
                     artifacts = _record_and_purge_workspace(
                         session, ctx.org_id, reason="account_request"
                     )

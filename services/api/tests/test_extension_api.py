@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import dataclasses
 import inspect
+from enum import StrEnum
 
 from sixsentences_server import extension_api
 
@@ -18,8 +19,17 @@ K = inspect.Parameter.KEYWORD_ONLY
 
 CALLABLES = {
     "alembic_config": (("path", P),),
+    "append_erasure_event": (
+        ("settings", P),
+        ("subject", K),
+        ("reason", K),
+        ("email", K),
+        ("org_id", K),
+        ("user_id", K),
+    ),
     "build_rate_limiter": (("scope", P), ("max_hits", K), ("window_seconds", K)),
     "db_session": (),
+    "erasure_email_digest": (("email", P), ("settings", P)),
     "get_settings": (),
     "require_auth": (("request", P), ("credentials", P)),
     "require_owner": (("ctx", P),),
@@ -53,6 +63,19 @@ RECORDS = {
         "onboarded",
         "two_factor_enabled",
     ),
+    "ErasureBlocker": ("status", "code"),
+    "ErasureEvent": (
+        "event_id",
+        "recorded_at",
+        "subject",
+        "reason",
+        "org_id",
+        "user_id",
+        "email_digest",
+        "previous_signature",
+        "signature",
+    ),
+    "ErasureSubject": ("name", "replay"),
     "Extension": (
         "name",
         "deployables",
@@ -61,26 +84,71 @@ RECORDS = {
         "cli",
         "models_module",
         "migrations",
+        "signup_open",
+        "signup_gate",
+        "account_fields",
+        "legal_gate_exempt",
+        "legal_documents",
+        "erasure_blockers",
+        "before_erasure",
+        "export_tables",
+        "erasure_subjects",
+        "erasure_reasons",
     ),
     "GatewayRule": ("name", "pattern", "deployable", "methods"),
+    "LegalVersions": (
+        "terms",
+        "privacy",
+        "agreement",
+        "agreement_document_id",
+        "age",
+        "marketing",
+    ),
     "RenderedEmail": ("subject", "text", "html", "unsubscribe_url", "one_click_url", "attachments"),
     "RouterSpec": ("deployable", "build"),
+    "SignupAttempt": ("method", "email", "headers", "payload"),
 }
+PROTOCOLS = {
+    "CommunityLegalDocuments": (
+        "acceptance",
+        "age_declaration",
+        "marketing_declaration",
+        "privacy_notice",
+        "versions",
+    ),
+    "LegalDocuments": (
+        "acceptance",
+        "age_declaration",
+        "marketing_declaration",
+        "privacy_notice",
+        "versions",
+    ),
+}
+METHODS = {
+    "acceptance": (("self", P), ("user", P), ("kind", P)),
+    "age_declaration": (("self", P), ("user", P)),
+    "marketing_declaration": (("self", P), ("user", P)),
+    "privacy_notice": (("self", P), ("user", P)),
+    "versions": (("self", P),),
+}
+SIGNUP_DECISIONS = {"ALLOW": "allow", "DENY": "deny", "DEFER": "defer"}
 TABLES = {
     "Org": {"id", "name"},
     "User": {"id", "org_id", "email", "role"},
 }
 CLASSES = {
     "Base": (),
+    "ErasureLedgerError": (RuntimeError,),
     "ExtensionError": (RuntimeError,),
     "MailDeliveryError": (RuntimeError,),
     "RateLimiterLike": (),
     "Settings": (),
+    "SignupDecision": (StrEnum,),
 }
 
 
 def test_the_extension_api_exports_exactly_the_pinned_names() -> None:
-    pinned = {*CALLABLES, *RECORDS, *TABLES, *CLASSES, "ENTRY_POINT_GROUP"}
+    pinned = {*CALLABLES, *RECORDS, *TABLES, *CLASSES, *PROTOCOLS, "ENTRY_POINT_GROUP"}
 
     assert set(extension_api.__all__) == pinned
     assert len(extension_api.__all__) == len(pinned)
@@ -118,3 +186,27 @@ def test_exported_classes_keep_their_kind() -> None:
         value = getattr(extension_api, name)
         assert isinstance(value, type), name
         assert all(issubclass(value, base) for base in bases), name
+
+
+def test_the_legal_documents_keep_their_methods() -> None:
+    for name, methods in PROTOCOLS.items():
+        provider = getattr(extension_api, name)
+        found = sorted(
+            member
+            for member, value in vars(provider).items()
+            if inspect.isfunction(value) and not member.startswith("_")
+        )
+        assert found == list(methods), name
+        for method in methods:
+            signature = inspect.signature(getattr(provider, method))
+            found_parameters = tuple(
+                (item.name, item.kind) for item in signature.parameters.values()
+            )
+            assert found_parameters == METHODS[method], (name, method)
+    assert isinstance(extension_api.CommunityLegalDocuments(), extension_api.LegalDocuments)
+
+
+def test_signup_decisions_keep_their_values() -> None:
+    assert {member.name: member.value for member in extension_api.SignupDecision} == (
+        SIGNUP_DECISIONS
+    )

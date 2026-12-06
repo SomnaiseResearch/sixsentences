@@ -77,10 +77,13 @@ Tests that replace a dependency of the API layer use `patch_api` from
 
 A separately packaged extension can add routes, deployables, gateway rules,
 `six-community` command groups and tables with an Alembic branch of their own
-without changing these files. It loads only when `SIX_EXTENSIONS` names it, and
-`six-community db upgrade` migrates the community schema together with every
-enabled extension. [docs/EXTENSIONS.md](../../docs/EXTENSIONS.md) explains how to
-write, register, enable and test one.
+without changing these files. Through hooks it can also take part in signup,
+`/auth/me`, the legal gate and documents, account export, account erasure and the
+erasure journal; `extension_hooks.py` runs them with their failure rules. It loads
+only when `SIX_EXTENSIONS` names it, and `six-community db upgrade` migrates the
+community schema together with every enabled extension.
+[docs/EXTENSIONS.md](../../docs/EXTENSIONS.md) explains how to write, register,
+enable and test one.
 
 ## Development
 

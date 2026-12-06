@@ -1,13 +1,15 @@
 """Identity service: sessions routes (12 operations under /auth)."""
 
 import logging
-from typing import Any
+from types import MappingProxyType
+from typing import Any, Literal
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
+from sixsentences_server import extension_hooks
 from sixsentences_server.api.context import AppContext
 from sixsentences_server.api.shared.auth import require_session
 from sixsentences_server.api.shared.http import _throttle
@@ -43,6 +45,7 @@ from sixsentences_server.core.legal import (
     record_signup_acceptance,
     validate_signup_acceptance,
 )
+from sixsentences_server.extensions import SignupAttempt
 from sixsentences_server.mail import (
     MailDeliveryError,
     RenderedEmail,
@@ -50,6 +53,18 @@ from sixsentences_server.mail import (
     send_email,
     signup_verification_email,
 )
+
+
+def _signup_attempt(
+    method: Literal["password", "google"], email: str, request: Request, payload: dict[str, Any]
+) -> SignupAttempt:
+    """Describe one signup for the gates of enabled extensions, without its secrets."""
+    return SignupAttempt(
+        method=method,
+        email=email,
+        headers=MappingProxyType({name.lower(): value for name, value in request.headers.items()}),
+        payload=MappingProxyType(payload),
+    )
 
 
 def _send_email_best_effort(recipient: str, rendered: RenderedEmail, settings: Settings) -> None:
@@ -131,7 +146,7 @@ def build_router(ctx: AppContext) -> APIRouter:
     def signup_status(response: Response) -> dict[str, bool]:
         """Tell the sign-in page whether public registration is open."""
         response.headers["Cache-Control"] = "no-store"
-        return {"enabled": get_settings().self_signup}
+        return {"enabled": extension_hooks.signup_open()}
 
     @router.get("/auth/setup")
     def first_run_setup_status(response: Response) -> dict[str, bool]:
@@ -180,7 +195,13 @@ def build_router(ctx: AppContext) -> APIRouter:
         body: RegisterRequest, request: Request, background: BackgroundTasks
     ) -> dict[str, Any]:
         settings = get_settings()
-        if not settings.self_signup:
+        attempt = _signup_attempt(
+            "password",
+            body.email.strip().lower(),
+            request,
+            body.model_dump(mode="json", exclude={"password"}),
+        )
+        if not extension_hooks.signup_allowed(attempt):
             raise HTTPException(403, "Registration is disabled by this deployment.")
         _throttle(_signup_limiter, request)
         if settings.enforce_legal_acceptance:
@@ -299,7 +320,9 @@ def build_router(ctx: AppContext) -> APIRouter:
         settings = get_settings()
         if not settings.google_oauth_client_id:
             raise HTTPException(503, "Google sign-in is not configured.")
-        if body.intent == "signup" and (not settings.self_signup):
+        signup = body.intent == "signup"
+        gated = signup and extension_hooks.signup_gated()
+        if signup and not gated and not extension_hooks.signup_open():
             raise HTTPException(403, "Registration is currently paused. Please check back soon.")
         if body.intent == "signup" and settings.enforce_legal_acceptance:
             try:
@@ -322,6 +345,15 @@ def build_router(ctx: AppContext) -> APIRouter:
             raise HTTPException(
                 401, "Google could not verify this sign-in. Please try again."
             ) from exc
+        if gated and not extension_hooks.signup_allowed(
+            _signup_attempt(
+                "google",
+                identity.email,
+                request,
+                body.model_dump(mode="json", exclude={"credential"}),
+            )
+        ):
+            raise HTTPException(403, "Registration is currently paused. Please check back soon.")
         verification: tuple[str, str, str, int] | None = None
         with db_session() as session:
             try:
@@ -329,7 +361,7 @@ def build_router(ctx: AppContext) -> APIRouter:
                     session,
                     identity,
                     intent=body.intent,
-                    allow_signup=settings.self_signup,
+                    allow_signup=signup,
                     org_name=body.org_name,
                 )
             except MFARequired as exc:

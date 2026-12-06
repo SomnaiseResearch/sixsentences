@@ -106,6 +106,25 @@ equivalents for Python package metadata.
   loaded: routes, gateway table and migrations are unchanged, and the CLI only gains
   `db upgrade`. `docs/EXTENSIONS.md` explains how to write, register, enable and
   test an extension.
+- Identity and privacy hooks for extensions. `signup_open` can close public signup
+  and `signup_gate` refuses or admits single password and Google signups;
+  `account_fields` adds fields to `/auth/me`; `legal_gate_exempt` keeps extension
+  operations usable while account notices wait for acceptance; `legal_documents`
+  provides the notice versions, the agreement's document id, the declarations and
+  the full document content stored with each acceptance, and an optional marketing
+  consent; `erasure_blockers` can refuse an account deletion with 409 or 503 before
+  anything is journaled; `before_erasure` erases an extension's rows in the same
+  transaction as the account or workspace; `export_tables` adds tables to the
+  account export; `erasure_subjects` and `erasure_reasons` extend the erasure
+  journal, whose extension records are signed and chained like community records
+  and replayed after a restore. Gates fail closed, and hooks that add or remove
+  data stop the request with an error that names the extension instead of losing
+  data. A journal record of an extension that is not enabled stops verification,
+  appends and replay with a message that names it. `extension_api` exports the new
+  types and the journal functions, and its contract test pins them. Without
+  `SIX_EXTENSIONS` every response, status code and stored row stays the same, and a
+  test pins that for signup, sign-in, `/auth/me`, the legal gate, export, erasure
+  and replay.
 
 ### Changed
 
@@ -158,6 +177,12 @@ equivalents for Python package metadata.
 
 ### Fixed
 
+- The API checks account notices against `SIX_TERMS_VERSION`, `SIX_PRIVACY_VERSION`
+  and `SIX_DPA_VERSION`, the versions the web build shows, instead of the fixed
+  `community-operator-v1`; a deployment that published other versions could not
+  register anyone while acceptance was enforced. Compose passes the three values to
+  every API service, unset values keep `community-operator-v1`, and a value longer
+  than the 32 characters the account columns store stops the process.
 - The web test suite passes on machines with a German or other non-English locale; the
   writer selection test expected the English thousands separator.
 - Point the self-hosting commands at the services topology. The guides still ran

@@ -50,6 +50,42 @@ VARIANTS = {
         "unrouted",
     )
 }
+HOOK_VARIANTS = {
+    name: f"sample_extension.hook_variants:{name}"
+    for name in (
+        "admitting_gate",
+        "broken_rows_export",
+        "colliding_account_fields",
+        "colliding_export",
+        "community_exemption",
+        "community_subject",
+        "echo_account_fields",
+        "echo_export",
+        "echo_subject",
+        "failing_account_fields",
+        "failing_blocker",
+        "failing_export",
+        "failing_legal_documents",
+        "failing_participant",
+        "failing_replay",
+        "failing_signup_check",
+        "failing_signup_gate",
+        "malformed_exemption",
+        "malformed_vocabulary",
+        "neutral",
+        "not_legal_documents",
+        "opaque_export",
+        "recording_gate",
+        "second_legal_documents",
+        "secretive_export",
+        "uncallable_hook",
+        "unsafe_export_name",
+        "vague_blocker",
+        "vague_replay",
+        "vague_signup_check",
+        "vague_signup_gate",
+    )
+}
 
 
 class ExtensionSite:

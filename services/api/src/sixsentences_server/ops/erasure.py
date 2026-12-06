@@ -13,9 +13,11 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from sixsentences_server import extension_hooks, extensions
 from sixsentences_server.config import Settings, get_settings
 from sixsentences_server.core.db import Org, User, db_session
 from sixsentences_server.ops.erasure_ledger import (
+    COMMUNITY_SUBJECTS,
     ErasureEvent,
     email_digest,
     read_events,
@@ -51,7 +53,12 @@ def replay_erasure_events(
     *,
     settings: Settings,
 ) -> dict[str, Any]:
-    """Idempotently apply the authenticated journal to one isolated restore."""
+    """Idempotently apply the authenticated journal to one isolated restore.
+
+    Events of an extension subject go to the extension that declares it. The
+    journal cannot be read at all while it holds a subject no enabled extension
+    declares, so such an event stops the replay instead of being skipped.
+    """
 
     # Imported lazily to avoid loading the FastAPI surface when only verifying
     # a journal and to keep the ledger primitive independent of application DB
@@ -63,14 +70,22 @@ def replay_erasure_events(
     )
 
     events = read_events(settings)
-    applied = {"workspace": 0, "orphan_workspace": 0, "member": 0}
-    already_absent = {"workspace": 0, "orphan_workspace": 0, "member": 0}
+    declared = extensions.erasure_subjects()
+    subjects = (*COMMUNITY_SUBJECTS, *declared)
+    applied = dict.fromkeys(subjects, 0)
+    already_absent = dict.fromkeys(subjects, 0)
     cleanup_checksums: set[str] = set()
     cleanup_artifacts: list[Any] = []
     last_signature = events[-1].signature if events else None
 
     for event in events:
-        if event.subject not in applied:
+        if event.subject in declared:
+            if extension_hooks.replay_erasure(session, event, settings):
+                applied[event.subject] += 1
+            else:
+                already_absent[event.subject] += 1
+            continue
+        if event.subject not in COMMUNITY_SUBJECTS:
             raise RuntimeError(f"unsupported community erasure subject: {event.subject}")
 
         if event.org_id is None:

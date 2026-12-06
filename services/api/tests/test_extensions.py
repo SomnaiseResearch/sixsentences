@@ -5,14 +5,14 @@ from __future__ import annotations
 import sys
 
 import pytest
-from extension_site import SAMPLE, VARIANTS, ExtensionSite
+from extension_site import HOOK_VARIANTS, SAMPLE, VARIANTS, ExtensionSite
 
 from sixsentences_server import extensions
 from sixsentences_server.api.app import create_app
 from sixsentences_server.api.services import create_deployable_app
 from sixsentences_server.config import ExtensionSettings, Settings
 from sixsentences_server.core.db import Base
-from sixsentences_server.extensions import ExtensionError
+from sixsentences_server.extensions import Extension, ExtensionError
 
 
 def test_no_extension_is_enabled_by_default() -> None:
@@ -126,3 +126,71 @@ def test_an_extension_that_cannot_be_imported_stops_startup(
         extensions.loaded()
 
     assert isinstance(failure.value.__cause__, ModuleNotFoundError)
+
+
+@pytest.mark.parametrize(
+    ("variant", "message"),
+    [
+        ("uncallable_hook", "'uncallable_hook' sets account_fields to 'not a function', not a"),
+        (
+            "malformed_exemption",
+            r"'malformed_exemption' exempts \('get', 'sample/notes'\) from the legal gate",
+        ),
+        ("not_legal_documents", "'not_legal_documents' provides object as its legal documents"),
+        (
+            "community_subject",
+            "'community_subject' declares the erasure subject 'workspace', which the community "
+            "already uses",
+        ),
+        ("malformed_vocabulary", "'malformed_vocabulary' names an erasure reason 'Not A Word'"),
+    ],
+)
+def test_a_hook_of_the_wrong_shape_stops_startup(
+    extension_site: ExtensionSite, variant: str, message: str
+) -> None:
+    extension_site.install("hook-variants", HOOK_VARIANTS)
+    extension_site.enable(variant)
+
+    with pytest.raises(ExtensionError, match=message):
+        extensions.loaded()
+
+
+@pytest.mark.parametrize(
+    ("variant", "message"),
+    [
+        ("second_legal_documents", "'sample', 'second_legal_documents' all provide the legal"),
+        (
+            "echo_subject",
+            "'echo_subject' declares the erasure subject 'sample_contact', which extension "
+            "'sample' already declares",
+        ),
+    ],
+)
+def test_a_hook_two_extensions_cannot_share_stops_startup(
+    extension_site: ExtensionSite, variant: str, message: str
+) -> None:
+    extension_site.install("sample-extension", SAMPLE)
+    extension_site.install("hook-variants", HOOK_VARIANTS)
+    extension_site.enable("sample", variant)
+
+    with pytest.raises(ExtensionError, match=message):
+        extensions.loaded()
+
+
+def test_without_extensions_every_hook_keeps_the_community_default() -> None:
+    quiet = Extension(name="quiet")
+
+    assert [
+        quiet.signup_open,
+        quiet.signup_gate,
+        quiet.account_fields,
+        quiet.legal_documents,
+        quiet.erasure_blockers,
+        quiet.before_erasure,
+        quiet.export_tables,
+    ] == [None] * 7
+    assert (quiet.legal_gate_exempt, quiet.erasure_subjects, quiet.erasure_reasons) == (
+        frozenset(),
+        (),
+        frozenset(),
+    )

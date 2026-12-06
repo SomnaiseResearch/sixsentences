@@ -182,9 +182,10 @@ def _extension_routers(deployable: str | None) -> tuple[ExtensionRouter, ...]:
 
     Every extension router and gateway rule is checked, not only the selected
     ones, so a contribution that no deployable or gateway could use stops each
-    process instead of going missing.
+    process instead of going missing. So are the legal gate exemptions.
     """
     all_rules()
+    _check_legal_gate_exemptions()
     known = all_deployables()
     selected: list[ExtensionRouter] = []
     for extension in extensions.loaded():
@@ -199,6 +200,27 @@ def _extension_routers(deployable: str | None) -> tuple[ExtensionRouter, ...]:
             if deployable is None or spec.deployable == deployable:
                 selected.append((extension.name, spec))
     return tuple(selected)
+
+
+def _check_legal_gate_exemptions() -> None:
+    """Fail if an extension exempts a community operation from the legal gate."""
+    exempting = [extension for extension in extensions.loaded() if extension.legal_gate_exempt]
+    if not exempting:
+        return
+    community = {
+        (method, route.path)
+        for route in _community_routes()
+        if isinstance(route, Route)
+        for method in route.methods or ()
+    }
+    for extension in exempting:
+        for method, path in sorted(extension.legal_gate_exempt):
+            if (method, path) in community:
+                raise ExtensionError(
+                    f"extension {extension.name!r} exempts {method} {path} from the legal "
+                    "gate, but that is a community operation; an extension exempts only "
+                    "its own routes"
+                )
 
 
 def _extension_routes(ctx: AppContext, routers: Sequence[ExtensionRouter]) -> list[BaseRoute]:
