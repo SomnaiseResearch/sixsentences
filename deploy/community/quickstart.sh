@@ -202,8 +202,10 @@ fi
 
 if [[ "$IMAGE_SOURCE" == "pull" ]]; then
   step "Pulling published images"
-  echo "The web image carries the public origin it was built for; a pulled image"
-  echo "only serves the deployment mode it was published for."
+  echo "Web images released after v0.2.0-alpha.4 carry no origin: they call the API"
+  echo "at /api on the address that serves them and link legal documents below"
+  echo "/legal there; earlier ones serve http://localhost only. Build the web image"
+  echo "instead if SIX_LEGAL_BASE_URL points anywhere else."
   compose pull --quiet
 else
   step "Building images from this checkout"

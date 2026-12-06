@@ -349,8 +349,8 @@ def test_image_publication_is_bound_to_a_verified_release_tag() -> None:
         assert mutation not in workflow
 
 
-def test_published_web_image_matches_the_generated_local_configuration() -> None:
-    """A pulled web image must serve the origin `init-env.sh --local` writes."""
+def test_published_web_image_serves_any_origin_of_the_generated_configuration() -> None:
+    """A pulled web image finds the API and legal documents where `init-env.sh` puts them."""
 
     workflow = (REPOSITORY_ROOT / ".github" / "workflows" / "publish-images.yml").read_text(
         encoding="utf-8"
@@ -358,14 +358,28 @@ def test_published_web_image_matches_the_generated_local_configuration() -> None
     init_env = (REPOSITORY_ROOT / "deploy" / "community" / "init-env.sh").read_text(
         encoding="utf-8"
     )
+    caddyfile = (REPOSITORY_ROOT / "deploy" / "community" / "Caddyfile").read_text(encoding="utf-8")
+    web_defaults = (
+        REPOSITORY_ROOT / "apps" / "web" / "src" / "lib" / "deployment-urls.ts"
+    ).read_text(encoding="utf-8")
+    web_build = workflow.split('--tag "$web" --file apps/web/Dockerfile', 1)[1].split(
+        "\n          for kind in", 1
+    )[0]
 
-    assert "--build-arg NEXT_PUBLIC_APP_URL=http://localhost " in workflow
-    assert 'PUBLIC_ORIGIN="http://localhost"' in init_env
-    assert "--build-arg NEXT_PUBLIC_TERMS_VERSION=community-operator-v1" in workflow
+    for origin_specific in ("NEXT_PUBLIC_SIX_API_URL", "NEXT_PUBLIC_APP_URL", "http://"):
+        assert origin_specific not in web_build
+    assert "localhost" not in web_build
+    assert "SIX_ALLOW_INSECURE_LOCAL_HTTP" not in web_build
+    assert 'SAME_ORIGIN_API_PATH = "/api"' in web_defaults
+    assert "printf 'SIX_PUBLIC_API_URL=%s/api\\n' \"$PUBLIC_ORIGIN\"" in init_env
+    assert "@api path /api /api/*" in caddyfile
+    assert "uri strip_prefix /api" in caddyfile
+    assert "--build-arg NEXT_PUBLIC_LEGAL_BASE_URL=/legal " in web_build
+    assert "printf 'SIX_LEGAL_BASE_URL=%s/legal\\n' \"$PUBLIC_ORIGIN\"" in init_env
+    assert "--build-arg NEXT_PUBLIC_TERMS_VERSION=community-operator-v1" in web_build
     assert "SIX_TERMS_VERSION=community-operator-v1" in init_env
     assert "SIX_PRIVACY_VERSION=community-operator-v1" in init_env
     assert "SIX_DPA_VERSION=community-operator-v1" in init_env
-    assert "--build-arg SIX_ALLOW_INSECURE_LOCAL_HTTP=true" in workflow
 
 
 def test_release_publication_requires_the_protected_environment() -> None:

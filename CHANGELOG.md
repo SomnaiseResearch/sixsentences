@@ -65,6 +65,15 @@ equivalents for Python package metadata.
 
 ### Changed
 
+- Build the released web image without an API or app origin, so the same image serves
+  `http://localhost` and a TLS deployment instead of `http://localhost` only. The
+  browser calls the API at `/api` on the address that served the page and links legal
+  documents below `/legal` there, where `init-env.sh` puts them. A deployment that
+  publishes its legal documents outside `/legal` keeps building its own web image.
+- CI runs `deploy/community/smoke-services.sh` after the release rehearsal, which starts
+  the services topology and sends one request per deployable through the gateway, and a
+  `LaTeX compile service (Go)` job checks formatting, runs `go vet` and `go test -race`,
+  builds the image and scans it with Trivy.
 - The preflight requires `COMPOSE_PROFILES`. Environment files from earlier releases
   need one line; `COMPOSE_PROFILES=all-in-one` keeps the single API process.
 - Split the 35,000-line `services/api/src/sixsentences_server/api/app.py` into one

@@ -53,8 +53,8 @@ service makes compiles fail with a clear message and leaves everything else
 working.
 
 After the unified release workflow checks and attaches `IMAGE_DIGESTS` and its
-runtime evidence before publication, a release supplies an API image and a
-`localhost` web image.
+runtime evidence before publication, a release supplies an API image and a web
+image.
 Pointing the deployment at them replaces the longest step of a first start:
 
 ```console
@@ -67,9 +67,12 @@ bash deploy/community/quickstart.sh --pull
 Releases do not publish a LaTeX service image yet, so the first start also builds
 `services/latex` from this checkout.
 
-The web client bakes `SIX_PUBLIC_ORIGIN` and `SIX_PUBLIC_API_URL` at build time,
-so a published web image serves only the origin it was built for. A TLS
-deployment keeps building its own web image and may still pull the API image.
+Web images released after v0.2.0-alpha.4 carry no origin, so the same image
+serves a local and a TLS deployment. The browser calls the API at `/api` on the
+address that served the page, where Caddy proxies it, and links legal documents
+below `/legal` there, the location `init-env.sh` writes into
+`SIX_LEGAL_BASE_URL`. A deployment that publishes its legal documents anywhere
+else builds its own web image. Earlier releases serve `http://localhost` only.
 
 ## Checking a running deployment
 
@@ -136,10 +139,11 @@ docker compose --env-file .env.selfhost build
 docker compose --env-file .env.selfhost up --detach --wait
 ```
 
-Caddy obtains and renews public certificates automatically. The web client is
-built with `SIX_PUBLIC_ORIGIN` and `SIX_PUBLIC_API_URL`; changing either value
-requires rebuilding the web image. The public API lives below `/api`, while all
-other paths go to the web client.
+Caddy obtains and renews public certificates automatically. A web image built
+from source bakes `SIX_PUBLIC_ORIGIN`, `SIX_PUBLIC_API_URL` and
+`SIX_LEGAL_BASE_URL` into the client; changing one of them requires rebuilding
+it, while a released web image needs no rebuild. The public API lives below
+`/api`, while all other paths go to the web client.
 
 ### Configuration precedence
 

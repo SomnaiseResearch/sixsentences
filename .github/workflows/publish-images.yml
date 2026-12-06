@@ -121,10 +121,7 @@ jobs:
             --label "org.opencontainers.image.source=https://github.com/$REPOSITORY")
           docker buildx build "${common[@]}" --tag "$api" --file services/api/Dockerfile --metadata-file image-evidence/api.build.json .
           docker buildx build "${common[@]}" --tag "$web" --file apps/web/Dockerfile --metadata-file image-evidence/web.build.json \
-            --build-arg NEXT_PUBLIC_SIX_API_URL=http://localhost/api \
-            --build-arg NEXT_PUBLIC_APP_URL=http://localhost \
-            --build-arg NEXT_PUBLIC_LEGAL_BASE_URL=http://localhost/legal \
-            --build-arg SIX_ALLOW_INSECURE_LOCAL_HTTP=true \
+            --build-arg NEXT_PUBLIC_LEGAL_BASE_URL=/legal \
             --build-arg NEXT_PUBLIC_TERMS_VERSION=community-operator-v1 \
             --build-arg NEXT_PUBLIC_PRIVACY_VERSION=community-operator-v1 \
             --build-arg NEXT_PUBLIC_DPA_VERSION=community-operator-v1 apps/web
