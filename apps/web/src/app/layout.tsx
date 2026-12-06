@@ -3,6 +3,8 @@ import localFont from "next/font/local";
 import { GeistMono } from "geist/font/mono";
 import { GeistSans } from "geist/font/sans";
 
+import { configuredBaseUrl } from "@/lib/deployment-urls";
+
 import "./globals.css";
 import { Providers } from "./providers";
 
@@ -18,10 +20,15 @@ const instrumentSerif = localFont({
   adjustFontFallback: "Times New Roman",
 });
 
+/**
+ * Absolute social-image URLs need an origin when the page is rendered. Without
+ * a configured one, Next.js composes them with its own default; every link the
+ * browser follows still uses the origin that served the page.
+ */
+const APP_URL = configuredBaseUrl(process.env.NEXT_PUBLIC_APP_URL);
+
 export const metadata: Metadata = {
-  metadataBase: new URL(
-    process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000",
-  ),
+  metadataBase: APP_URL ? new URL(APP_URL) : null,
   title: "SixSentences_",
   description:
     "A research workspace for literature search, source review, interviews, data analysis and manuscript writing.",

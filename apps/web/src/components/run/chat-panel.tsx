@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { CancelledError, useMutation, useQueryClient } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "motion/react";
 import {
   ArrowUpRight,
@@ -74,6 +74,8 @@ import {
 } from "@/lib/api";
 import { buildRunFollowUps } from "@/lib/follow-ups";
 import { useAuth } from "@/lib/auth";
+import { BROWSER_CHAT_POLL_TIMERS, pollChatHistory } from "@/lib/chat-polling";
+import { randomUUID } from "@/lib/random-id";
 import {
   observedSourceTextParts,
   safeAgentDisplayText,
@@ -299,13 +301,6 @@ export interface QueuedChatTurn {
   webSearchPublicDataConfirmed: boolean;
   webSearchQuery?: string;
   steering: boolean;
-}
-
-function createClientTurnId(): string {
-  if (typeof globalThis.crypto?.randomUUID === "function") {
-    return globalThis.crypto.randomUUID();
-  }
-  return `turn-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
 function chatTurnIsActive(turn: ChatTurnState | null): boolean {
@@ -780,15 +775,20 @@ export function useRunChat(
     const activeTurn =
       Boolean(pendingQuestion) || Boolean(recoveredVisibleTurnId) || runInProgress;
     if (!activeTurn && !awaitingAskPersistence && !awaitingHandoff) return;
-    const refresh = () =>
-      void queryClient.invalidateQueries({ queryKey: ["chat", String(runId)] });
-    refresh();
-    const timer = window.setInterval(refresh, 700);
-    const settleTimer = activeTurn
-      ? null
-      : window.setTimeout(() => window.clearInterval(timer), 15_000);
+    const stop = pollChatHistory(async () => {
+      try {
+        await queryClient.invalidateQueries(
+          { queryKey: ["chat", String(runId)] },
+          { throwOnError: true, cancelRefetch: false },
+        );
+        return "updated";
+      } catch (error) {
+        return error instanceof CancelledError ? "superseded" : "failed";
+      }
+    }, BROWSER_CHAT_POLL_TIMERS);
+    const settleTimer = activeTurn ? null : window.setTimeout(stop, 15_000);
     return () => {
-      window.clearInterval(timer);
+      stop();
       if (settleTimer !== null) window.clearTimeout(settleTimer);
     };
   }, [
@@ -964,7 +964,7 @@ export function useRunChat(
   function launchTurn(turn: Omit<QueuedChatTurn, "id" | "steering">): boolean {
     if (sendLockRef.current || ask.isPending || runInProgress) return false;
     if (checkingActiveTurn || recoveredVisibleTurnId) return false;
-    const turnId = createClientTurnId();
+    const turnId = randomUUID();
     sendLockRef.current = true;
     activeTurnIdRef.current = turnId;
     const afterMessageId = Math.max(

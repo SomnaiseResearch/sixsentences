@@ -6,7 +6,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { PUBLIC_WEB_SEARCH_NOTICE_VERSION } from "@/lib/public-web-search-query";
-import { publicLegalUrl } from "@/lib/public-links";
+import { legalNavigationUrl } from "@/lib/public-links";
 import { cn } from "@/lib/utils";
 
 interface PublicWebSearchApprovalProps {
@@ -33,7 +33,7 @@ export default function PublicWebSearchApproval({
   const isGerman = language === "de";
   const editable = Boolean(onQueryChange);
   const exact = exactQuery ?? editable;
-  const privacyUrl = publicLegalUrl("privacy");
+  const privacyUrl = legalNavigationUrl("privacy");
 
   return (
     <div

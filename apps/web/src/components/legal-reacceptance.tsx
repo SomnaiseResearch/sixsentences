@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { api } from "@/lib/api";
-import { publicLegalUrl } from "@/lib/public-links";
+import { legalNavigationUrl, publicLegalUrl } from "@/lib/public-links";
 import type { Me } from "@/lib/types";
 import { AccountRightsControls } from "@/components/settings/settings-dialog";
 
@@ -10,8 +10,8 @@ const legalLinkClass = "font-medium underline underline-offset-4 hover:text-fore
 
 function LegalInformationLinks({ german }: { german: boolean }) {
   const links = [
-    { href: publicLegalUrl("privacy"), label: german ? "Datenschutzrechte" : "Privacy rights" },
-    { href: publicLegalUrl("imprint"), label: german ? "Betreiber und Kontakt" : "Operator and contact" },
+    { href: legalNavigationUrl("privacy"), label: german ? "Datenschutzrechte" : "Privacy rights" },
+    { href: legalNavigationUrl("imprint"), label: german ? "Betreiber und Kontakt" : "Operator and contact" },
   ].filter((link): link is { href: string; label: string } => link.href !== null);
   if (links.length === 0) return null;
 
@@ -43,7 +43,7 @@ export function LegalReacceptance({
   const hasOwnDecision = Boolean(required?.age || required?.terms || needDpa);
   const termsUrl = publicLegalUrl("terms");
   const dpaUrl = publicLegalUrl("dpa");
-  const privacyUrl = publicLegalUrl("privacy");
+  const privacyUrl = legalNavigationUrl("privacy");
   const requiredDocumentMissing = Boolean(
     (required?.terms && !termsUrl) || (needDpa && !dpaUrl),
   );
@@ -160,7 +160,7 @@ export function PrivacyUpdateNotice({ me, onPresented }: { me: Me; onPresented: 
   const [pending, setPending] = useState(false);
   const [error, setError] = useState(false);
   const german = me.language === "de";
-  const privacyUrl = publicLegalUrl("privacy");
+  const privacyUrl = legalNavigationUrl("privacy");
   if (!me.privacy_notice_update_available) return null;
   async function close() {
     setPending(true);

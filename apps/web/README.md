@@ -65,9 +65,9 @@ The application recognizes these build-time variables:
 
 | Variable | Purpose | Development default |
 | --- | --- | --- |
-| `NEXT_PUBLIC_SIX_API_URL` | Trusted self-hosted API origin | `http://127.0.0.1:8000` |
-| `NEXT_PUBLIC_APP_URL` | Canonical client origin used for metadata and links | `http://localhost:3000` |
-| `NEXT_PUBLIC_LEGAL_BASE_URL` | Origin serving the deployment's `/terms`, `/privacy`, `/dpa`, and `/imprint` documents | empty |
+| `NEXT_PUBLIC_SIX_API_URL` | Trusted self-hosted API origin, or a path on the app's origin; empty means `/api` on the origin that served the page (the local API under `npm run dev`) | `http://127.0.0.1:8000` |
+| `NEXT_PUBLIC_APP_URL` | Canonical client origin for server-rendered metadata; links in the browser use the origin that served the page | `http://localhost:3000` |
+| `NEXT_PUBLIC_LEGAL_BASE_URL` | Origin, or path on the app's origin such as `/legal`, serving the deployment's `/terms`, `/privacy`, `/dpa`, and `/imprint` documents | empty |
 | `NEXT_PUBLIC_TERMS_VERSION` | Operator-published Terms version accepted during registration | empty |
 | `NEXT_PUBLIC_PRIVACY_VERSION` | Operator-published privacy-notice version acknowledged during registration | empty |
 | `NEXT_PUBLIC_DPA_VERSION` | Operator-published processing-agreement version sent to the API contract | empty |
@@ -108,8 +108,11 @@ npm run build
 ```
 
 The included Dockerfile builds the production web service. Production builds
-require explicit HTTPS app, API, and legal-document origins plus operator-owned
-legal-document versions; this prevents an image from silently targeting local
+require a legal-document location and operator-owned legal-document versions.
+Without an app and API origin, the browser calls the API at `/api` on the origin
+that served the page, so one image serves any deployment behind the
+repository's proxy. Explicit origins must be HTTPS (or loopback HTTP with the
+local-build opt-in); this prevents an image from silently targeting local
 development or hosted infrastructure.
 
 ## Application map

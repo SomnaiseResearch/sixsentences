@@ -27,6 +27,7 @@ export function createLiveSessionHarness({
   worklet,
   maxSessionMinutes = 30,
   apiUrl = "https://api.example.test",
+  pageOrigin = "https://app.example.test",
   config = {},
 } = {}) {
   let clock = 1_000;
@@ -168,6 +169,7 @@ export function createLiveSessionHarness({
       return imports[name];
     },
     window: {
+      location: { origin: pageOrigin },
       setTimeout: (callback, delay) => schedule(callback, delay),
       clearTimeout: (id) => timers.delete(id),
       setInterval: (callback, delay) => schedule(callback, delay, true),

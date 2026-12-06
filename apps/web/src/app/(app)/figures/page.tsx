@@ -71,7 +71,7 @@ import { FIGURE_PROMPT_MAX_CHARACTERS } from "@/lib/figure-limits";
 import { REPOSITORY_VISUAL_SOURCE_ENABLED } from "@/lib/launch-features";
 import { useAuth } from "@/lib/auth";
 import { useActiveProject } from "@/lib/project-context";
-import { publicLegalUrl } from "@/lib/public-links";
+import { legalNavigationUrl } from "@/lib/public-links";
 import type {
   Figure,
   FigureRepositoryProvenance,
@@ -1223,7 +1223,7 @@ export default function FiguresPage() {
                   </DropdownMenuLabel>
                   <p className="px-2 pb-1.5 text-[0.625rem] leading-relaxed text-muted-foreground">
                     Rendered through the model provider configured by this deployment.
-                    {publicLegalUrl("privacy") ? <>{" "}<a href={publicLegalUrl("privacy")!} target="_blank" rel="noreferrer" className="underline underline-offset-2">Data processing and retention</a></> : null}
+                    {legalNavigationUrl("privacy") ? <>{" "}<a href={legalNavigationUrl("privacy")!} target="_blank" rel="noreferrer" className="underline underline-offset-2">Data processing and retention</a></> : null}
                   </p>
                   {FIGURE_MODELS.map((entry) => (
                     <DropdownMenuItem

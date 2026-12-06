@@ -37,6 +37,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { ApiError, api } from "@/lib/api";
+import { randomUUID } from "@/lib/random-id";
 import type {
   RepositoryAnalysis,
   RepositoryEvidence,
@@ -133,16 +134,6 @@ const COPY_KINDS: Array<{
   },
 ];
 
-function createRequestId(): string {
-  if (typeof crypto !== "undefined" && "randomUUID" in crypto) {
-    return crypto.randomUUID();
-  }
-  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (token) => {
-    const value = Math.floor(Math.random() * 16);
-    return (token === "x" ? value : (value & 0x3) | 0x8).toString(16);
-  });
-}
-
 function sourceKey(analysis: RepositoryAnalysis): string {
   return `${analysis.public_id}:${analysis.commit_sha ?? "unresolved"}:${analysis.updated_at}`;
 }
@@ -157,7 +148,7 @@ function storageKey(userId: number, analysisId: string): string {
 
 function freshIntent(language: "en" | "de"): PreviewIntent {
   return {
-    requestId: createRequestId(),
+    requestId: randomUUID(),
     kind: "description",
     language,
     submitted: false,
@@ -600,7 +591,7 @@ export function RepositoryManuscriptPanel({
   );
   const [proposalIntent, setProposalIntent] = useState<StoredProposalIntent>(
     storedProposalAtMount ?? {
-      requestId: createRequestId(),
+      requestId: randomUUID(),
       bindingKey: "",
       targetWriterId: "",
       submitted: false,
@@ -673,7 +664,7 @@ export function RepositoryManuscriptPanel({
       setRecoveryError(null);
       setCancelRequested(false);
       setProposalIntent({
-        requestId: createRequestId(),
+        requestId: randomUUID(),
         bindingKey: "",
         targetWriterId: "",
         submitted: false,
@@ -788,7 +779,7 @@ export function RepositoryManuscriptPanel({
     setPreviewReceipt(null);
     setSelectedWriterId("");
     setProposalIntent({
-      requestId: createRequestId(),
+      requestId: randomUUID(),
       bindingKey: "",
       targetWriterId: "",
       submitted: false,
@@ -811,7 +802,7 @@ export function RepositoryManuscriptPanel({
     if (editableWriters.some((writer) => writer.public_id === selectedWriterId)) return;
     setSelectedWriterId("");
     setProposalIntent({
-      requestId: createRequestId(),
+      requestId: randomUUID(),
       bindingKey: "",
       targetWriterId: "",
       submitted: false,
@@ -827,7 +818,7 @@ export function RepositoryManuscriptPanel({
     if (!previewReceipt || writers.isLoading) return;
     if (proposalIntent.bindingKey === proposalBindingKey) return;
     setProposalIntent({
-      requestId: createRequestId(),
+      requestId: randomUUID(),
       bindingKey: proposalBindingKey,
       targetWriterId: selectedWriter?.public_id ?? "",
       submitted: false,
@@ -878,7 +869,7 @@ export function RepositoryManuscriptPanel({
             : "The saved preview request ended. Start a new preview.",
         ),
       );
-      setIntent((current) => ({ ...current, requestId: createRequestId(), submitted: false }));
+      setIntent((current) => ({ ...current, requestId: randomUUID(), submitted: false }));
       setAiConfirmed(false);
       setCancelRequested(false);
       preview.reset();
@@ -947,7 +938,7 @@ export function RepositoryManuscriptPanel({
         ),
       );
       setProposalIntent({
-        requestId: createRequestId(),
+        requestId: randomUUID(),
         bindingKey: proposalBindingKey,
         targetWriterId: selectedWriter.public_id,
         submitted: false,
@@ -983,13 +974,13 @@ export function RepositoryManuscriptPanel({
     setIntent((current) => ({
       ...current,
       ...patch,
-      requestId: createRequestId(),
+      requestId: randomUUID(),
       submitted: false,
     }));
     setAiConfirmed(false);
     setPreviewReceipt(null);
     setProposalIntent({
-      requestId: createRequestId(),
+      requestId: randomUUID(),
       bindingKey: "",
       targetWriterId: "",
       submitted: false,

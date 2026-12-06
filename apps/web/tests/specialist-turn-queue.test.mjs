@@ -61,7 +61,7 @@ test("specialist agents preserve FIFO order and dispatch the next turn after com
   assert.match(queueSource, /const \[next, \.\.\.rest\] = current/);
   assert.match(queueSource, /queueMicrotask\(\(\) => \{[\s\S]*?runRef\.current\(next\.payload\)/);
   assert.match(queueSource, /generationRef\.current === generation/);
-  assert.match(queueSource, /\.\.\.current,[\s\S]*?crypto\.randomUUID\(\)/);
+  assert.match(queueSource, /\.\.\.current,[\s\S]*?id: randomUUID\(\)/);
 });
 
 test("specialist agents expose queued prompts and let the user remove them", () => {

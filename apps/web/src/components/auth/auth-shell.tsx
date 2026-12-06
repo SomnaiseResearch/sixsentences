@@ -2,7 +2,7 @@
 
 import MossField from "@/components/brand/moss-field";
 import SixMark from "@/components/brand/six-mark";
-import { publicLegalUrl } from "@/lib/public-links";
+import { legalNavigationUrl } from "@/lib/public-links";
 
 /**
  * Split auth screen: the landing page's moss shader sits flush on the left,
@@ -11,9 +11,9 @@ import { publicLegalUrl } from "@/lib/public-links";
  */
 export default function AuthShell({ children }: { children: React.ReactNode }) {
   const legalLinks = [
-    { href: publicLegalUrl("imprint"), label: "IMPRINT" },
-    { href: publicLegalUrl("privacy"), label: "PRIVACY" },
-    { href: publicLegalUrl("terms"), label: "TERMS" },
+    { href: legalNavigationUrl("imprint"), label: "IMPRINT" },
+    { href: legalNavigationUrl("privacy"), label: "PRIVACY" },
+    { href: legalNavigationUrl("terms"), label: "TERMS" },
   ].filter((link): link is { href: string; label: string } => link.href !== null);
 
   return (

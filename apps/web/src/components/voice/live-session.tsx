@@ -154,6 +154,12 @@ async function blobToBase64(blob: Blob): Promise<string> {
   return toBase64(new Uint8Array(buffer));
 }
 
+/**
+ * The socket for a validated relay session. The response may name only this
+ * session's relay route, either as the API-relative path the server issues or
+ * as the complete URL; exact string equality rejects every other host, path,
+ * alias, query and fragment, so the ticket never goes where a response points.
+ */
 function relaySocketURL(config: LiveVoiceSessionConfig): string | null {
   if (
     config.mode !== "live" || config.transport !== "relay" ||
@@ -163,26 +169,30 @@ function relaySocketURL(config: LiveVoiceSessionConfig): string | null {
     typeof config.ws_url !== "string"
   ) return null;
 
+  const relayPath = `/voice/sessions/${encodeURIComponent(config.id)}/relay`;
+  const endpoint = relayEndpoint(relayPath);
+  return endpoint && (config.ws_url === relayPath || config.ws_url === endpoint)
+    ? endpoint
+    : null;
+}
+
+/**
+ * The relay route below the configured API base, resolved against this page's
+ * origin when the base is a path such as `/api`, keeping that proxy prefix.
+ * Unencrypted transport is accepted only for a loopback API.
+ */
+function relayEndpoint(relayPath: string): string | null {
   try {
-    const expected = new URL(API_URL);
-    const localDevelopment = expected.protocol === "http:" &&
-      ["localhost", "127.0.0.1", "[::1]"].includes(expected.hostname);
+    const endpoint = new URL(API_URL, window.location.origin);
+    const localDevelopment = endpoint.protocol === "http:" &&
+      ["localhost", "127.0.0.1", "[::1]"].includes(endpoint.hostname);
     if (
-      (expected.protocol !== "https:" && !localDevelopment) ||
-      expected.username || expected.password || expected.search || expected.hash ||
-      expected.pathname !== "/"
+      (endpoint.protocol !== "https:" && !localDevelopment) ||
+      endpoint.username || endpoint.password || endpoint.search || endpoint.hash
     ) return null;
-    expected.protocol = expected.protocol === "https:" ? "wss:" : "ws:";
-    expected.pathname = `/voice/sessions/${encodeURIComponent(config.id)}/relay`;
-    const supplied = new URL(config.ws_url, expected);
-    // Canonical equality also rejects empty query/fragment suffixes, encoded
-    // path aliases and credentials. Never send a ticket to a response-chosen host.
-    if (
-      supplied.origin !== expected.origin || supplied.pathname !== expected.pathname ||
-      supplied.username || supplied.password || supplied.search || supplied.hash ||
-      (config.ws_url !== expected.href && config.ws_url !== expected.pathname)
-    ) return null;
-    return expected.href;
+    endpoint.protocol = endpoint.protocol === "https:" ? "wss:" : "ws:";
+    endpoint.pathname = `${endpoint.pathname.replace(/\/+$/, "")}${relayPath}`;
+    return endpoint.href;
   } catch {
     return null;
   }

@@ -22,7 +22,7 @@ import {
 
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
-import { API_URL } from "@/lib/api";
+import { useApiUrl } from "@/hooks/use-api-url";
 import { cn } from "@/lib/utils";
 
 type Method = "GET" | "POST" | "PATCH";
@@ -715,12 +715,12 @@ function endpointContract(endpoint: Endpoint): EndpointContract {
   return contract;
 }
 
-function defaultCurl(endpoint: Endpoint, contract: EndpointContract): string {
+function defaultCurl(endpoint: Endpoint, contract: EndpointContract, apiUrl: string): string {
   const path = endpoint.path
     .replace("{project_id}", "12")
     .replace("{run_id}", "r_7sk2m9")
     .replace("{document_id}", "81");
-  const firstLine = `curl${path.endsWith("/events/stream") ? " -N" : ""}${endpoint.method === "GET" ? "" : ` -X ${endpoint.method}`} ${API_URL}${path}`;
+  const firstLine = `curl${path.endsWith("/events/stream") ? " -N" : ""}${endpoint.method === "GET" ? "" : ` -X ${endpoint.method}`} ${apiUrl}${path}`;
   const command = [firstLine, '-H "Authorization: Bearer $SIX_API_KEY"'];
   if (contract.request) {
     command.push('-H "Content-Type: application/json"');
@@ -734,7 +734,8 @@ function defaultCurl(endpoint: Endpoint, contract: EndpointContract): string {
 function EndpointCard({ endpoint }: { endpoint: Endpoint }) {
   const [open, setOpen] = useState(false);
   const contract = endpointContract(endpoint);
-  const curl = endpoint.curl?.replaceAll("{BASE}", API_URL) ?? defaultCurl(endpoint, contract);
+  const apiUrl = useApiUrl();
+  const curl = endpoint.curl?.replaceAll("{BASE}", apiUrl) ?? defaultCurl(endpoint, contract, apiUrl);
   return (
     <div className="overflow-hidden rounded-2xl border border-border bg-card transition-colors hover:border-moss/35">
       <button
@@ -834,6 +835,7 @@ function EndpointCard({ endpoint }: { endpoint: Endpoint }) {
 export default function ApiDocsPage() {
   const [query, setQuery] = useState("");
   const [scope, setScope] = useState<ApiScope | "all">("all");
+  const apiUrl = useApiUrl();
 
   const filtered = useMemo(() => {
     const needle = query.trim().toLowerCase();
@@ -927,11 +929,11 @@ export default function ApiDocsPage() {
             </ol>
             <div className="mt-5 rounded-xl border border-white/10 bg-black/20 p-4 font-mono text-[0.6875rem] leading-5">
               <span className="text-white/40">$ </span>export SIX_API_KEY=&quot;six_sk_…&quot;<br />
-              <span className="text-white/40">$ </span>curl {API_URL}/projects \<br />
+              <span className="text-white/40">$ </span>curl {apiUrl}/projects \<br />
               <span className="pl-4 text-white/65">-H &quot;Authorization: Bearer $SIX_API_KEY&quot;</span>
             </div>
             <a
-              href={`${API_URL}/public-api/openapi.json`}
+              href={`${apiUrl}/public-api/openapi.json`}
               target="_blank"
               rel="noreferrer"
               className="mt-4 flex items-center justify-between rounded-xl border border-white/10 px-4 py-3 text-xs transition-colors hover:bg-white/5"

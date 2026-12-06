@@ -31,7 +31,7 @@ test("web citations bind exact result URLs and never guess a homepage", () => {
 });
 
 test("the client gives every streamed turn one stable id and stops it idempotently", () => {
-  assert.match(chatSource, /const turnId = createClientTurnId\(\)/);
+  assert.match(chatSource, /const turnId = randomUUID\(\)/);
   assert.match(chatSource, /activeTurnIdRef\.current = turnId/);
   assert.match(apiSource, /turn_id: turnId/);
   assert.match(apiSource, /chat\/turns\/\$\{encodeURIComponent\(turnId\)\}\/stop/);

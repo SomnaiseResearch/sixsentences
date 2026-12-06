@@ -34,7 +34,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { useAuth } from "@/lib/auth";
-import { publicLegalUrl } from "@/lib/public-links";
+import { legalDocumentsLocalOnly, legalNavigationUrl } from "@/lib/public-links";
 import { cn } from "@/lib/utils";
 
 export type SettingsTab =
@@ -72,7 +72,7 @@ export function AccountRightsControls() {
 function LegalSettings() {
   const { me } = useAuth();
   const isGerman = me?.language === "de";
-  const privacyUrl = publicLegalUrl("privacy");
+  const privacyUrl = legalNavigationUrl("privacy");
   const documents = [
     {
       href: privacyUrl,
@@ -82,14 +82,14 @@ function LegalSettings() {
         : "Data processing, recipients and retention.",
     },
     {
-      href: publicLegalUrl("terms"),
+      href: legalNavigationUrl("terms"),
       title: isGerman ? "Nutzungsbedingungen" : "Terms of service",
       description: isGerman
         ? "Bedingungen des betriebenen Dienstes."
         : "Terms for the operated service.",
     },
     {
-      href: publicLegalUrl("imprint"),
+      href: legalNavigationUrl("imprint"),
       title: isGerman ? "Impressum" : "Legal notice",
       description: isGerman ? "Betreiber und Kontakt." : "Operator and contact details.",
     },
@@ -101,7 +101,9 @@ function LegalSettings() {
         title={isGerman ? "Rechtliche Dokumente" : "Legal documents"}
         description={documents.length > 0
           ? (isGerman ? "Diese Links stammen vom konfigurierten Betreiber der Instanz." : "These links are provided by the configured instance operator.")
-          : (isGerman ? "Für diese Instanz wurden noch keine rechtlichen Dokumente konfiguriert." : "No legal documents have been configured for this deployment.")}
+          : legalDocumentsLocalOnly
+            ? (isGerman ? "Dieser lokale Workspace veröffentlicht keine rechtlichen Dokumente." : "This local workspace publishes no legal documents.")
+            : (isGerman ? "Für diese Instanz wurden noch keine rechtlichen Dokumente konfiguriert." : "No legal documents have been configured for this deployment.")}
         icon={<Scale className="size-3.5" />}
       >
         <div className="divide-y divide-border">
