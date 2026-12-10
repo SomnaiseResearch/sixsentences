@@ -12,10 +12,11 @@ Alembic branch of their own. The modules that consume a contribution check it
 there: ``api/gateway.py`` the deployables and rules, ``api/services.py`` the
 routers, ``cli.py`` the command groups and ``migrations.py`` the branches.
 
-It can also take part in signup, sign-in, account creation, ``/auth/me``, the
-legal gate, the legal documents, account export, account erasure and the erasure
-journal through hooks, open its operations to API keys, decide model access, lay
-out community mails and provide the usage policy. This module checks their shape
+It can also take part in signup, sign-in, account creation and confirmation,
+``/auth/me``, the legal gate, the legal documents, workspace lists, account
+export, account erasure and the erasure journal through hooks, open its
+operations to API keys, decide model access, lay out community mails and provide
+the usage policy. This module checks their shape
 when the extension loads; ``extension_hooks`` runs the ones that need a database
 session and applies their failure rules, and ``core/usage_policy.py`` checks the
 answers of a usage policy. Extensions import community internals only through
@@ -66,6 +67,8 @@ _CALLABLE_HOOKS = (
     "model_access",
     "login_allowed",
     "account_created",
+    "account_confirmed",
+    "before_list",
     "mail_layout",
 )
 _LEGAL_DOCUMENT_METHODS = (
@@ -80,6 +83,7 @@ _USAGE_POLICY_METHODS = ("profile", "weights", "window", "allowance", "record", 
 
 
 AccountOrigin = Literal["signup", "google", "setup", "command", "member"]
+ListedCollection = Literal["figures"]
 
 
 class ExtensionError(RuntimeError):
@@ -209,10 +213,13 @@ class Extension:
     how a limit is answered. ``api_key_scopes`` opens operations of the
     extension to API keys that hold a community scope. ``model_access`` decides
     which chat models an account may use. ``login_allowed`` can refuse a sign-in
-    once the credentials are verified, and ``account_created`` adds the
-    extension's rows in the transaction that creates an account. ``mail_layout``
-    gives community mails the deployment's look without changing their texts.
-    docs/EXTENSIONS.md describes when each one runs and what happens when it fails.
+    once the credentials are verified, ``account_created`` adds the extension's
+    rows in the transaction that creates an account, and ``account_confirmed``
+    in the one that spends an email confirmation link. ``before_list`` can add
+    rows to a workspace list, such as its figures, right before the list is read.
+    ``mail_layout`` gives community mails the deployment's look without changing
+    their texts. docs/EXTENSIONS.md describes when each one runs and what happens
+    when it fails.
     """
 
     name: str
@@ -240,6 +247,8 @@ class Extension:
     login_allowed: Callable[[Session, User], bool] | None = None
     account_created: Callable[[Session, User, AccountOrigin], None] | None = None
     mail_layout: Callable[[MailLayout], str] | None = None
+    account_confirmed: Callable[[Session, User], None] | None = None
+    before_list: Callable[[Session, AuthContext, ListedCollection], None] | None = None
 
 
 @lru_cache(maxsize=1)

@@ -3,10 +3,10 @@
 An extension is a separately packaged Python distribution that adds routes,
 deployables, gateway rules, `six-community` command groups and database tables to
 the API. Through [hooks](#hooks) it takes part in signup, sign-in, account
-creation, account and participant notices, export and erasure, decides what
-workspaces may use and which chat models an account may choose, opens its
-operations to API keys and lays out the community's mails, without changing
-community files. It is inert until the operator names it in `SIX_EXTENSIONS`:
+creation and confirmation, account and participant notices, workspace lists,
+export and erasure, decides what workspaces may use and which chat models an
+account may choose, opens its operations to API keys and lays out the
+community's mails, without changing community files. It is inert until the operator names it in `SIX_EXTENSIONS`:
 without that setting nothing is discovered or imported, and the route table, the
 gateway, the CLI, the migrations and every hooked decision are exactly the
 community ones.
@@ -181,6 +181,8 @@ erasure replay, a legal documents method or a usage policy method stops with an
 | Signup gate | `signup_gate(session, attempt) -> SignupDecision` | the open signup decision | the attempt is refused |
 | Login gate | `login_allowed(session, user) -> bool` | every sign-in with valid credentials | the sign-in is refused |
 | Account creation | `account_created(session, user, origin) -> None` | nothing to add | the creation rolls back |
+| Account confirmation | `account_confirmed(session, user) -> None` | nothing to add | the confirmation rolls back |
+| Workspace lists | `before_list(session, ctx, collection) -> None` | the rows as stored | the request fails |
 | Account fields | `account_fields(session, user) -> Mapping[str, Any]` | `/auth/me` unchanged | the request fails |
 | Legal gate exemptions | `legal_gate_exempt: frozenset[tuple[str, str]]` | none | startup stops |
 | Legal documents | `legal_documents: LegalDocuments` | `CommunityLegalDocuments` | nothing is stored; no participant notice is shown |
@@ -200,7 +202,7 @@ lose it quietly: when they raise, collide or answer the wrong shape, the request
 or command stops with an `ExtensionError` that names the extension and its
 transaction rolls back.
 `services/api/tests/fixtures/extensions/sample_extension` implements every hook
-(`identity.py`, `mail.py`, `privacy.py`, `routes.py` and `usage.py`).
+(`identity.py`, `lists.py`, `mail.py`, `privacy.py`, `routes.py` and `usage.py`).
 
 ### Signup: `signup_open` and `signup_gate`
 
@@ -301,6 +303,54 @@ workspace exists.
 ```python
 def account_created(session: Session, user: User, origin: str) -> None:
     session.execute(insert(profiles).values(user_id=user.id, origin=origin))
+```
+
+### Account confirmation: `account_confirmed`
+
+Use it to finish what `account_created` began for an account whose address had
+to be confirmed first, such as content that only a confirmed account receives.
+
+`account_confirmed(session, user) -> None` runs in the transaction that spends
+an email confirmation link (`POST /auth/verify`): the address is confirmed
+(`user.email_verified_at` is set), the login gate admitted the account, and the
+session the link issues is not written yet. It runs for every link spent, which
+is once per account unless an address was confirmed another way while a link
+was still open, so add rows only when they are missing. An account created with
+a confirmed address (a signup while `SIX_REQUIRE_EMAIL_VERIFICATION` is off, a
+Google signup with a verified address, the first-run setup, a command or a
+member) gets no link and is not confirmed again: `account_created` sees
+`user.email_verified_at` set. A link that is unknown, spent or expired, or whose
+account the login gate refuses, does not reach the hook. The default adds
+nothing. A hook that raises or returns anything else stops the confirmation with
+an `ExtensionError` that names the extension, and its transaction rolls back:
+the request answers 500, the address stays unconfirmed and the link unspent.
+
+```python
+def account_confirmed(session: Session, user: User) -> None:
+    if not has_welcome(session, user.org_id):
+        session.execute(insert(welcomes).values(org_id=user.org_id))
+```
+
+### Workspace lists: `before_list`
+
+Use it to add rows to a workspace list right before the list is read, such as
+an example item the first time a workspace opens it.
+
+`before_list(session, ctx, collection) -> None` runs in the transaction of the
+request that lists `collection` for the workspace of `ctx`, before the rows are
+read, so what it adds is in the same answer. The community asks it for
+`GET /figures` (`collection` `"figures"`). It runs on every such request, so add rows only when they are missing; claiming a
+row of your own with a single conditional update keeps two concurrent requests
+from adding the same item twice. Rows it adds are workspace rows like any other:
+the workspace exports and erases them. The default adds nothing and the list
+answers what the workspace stores. A hook that raises or returns anything else
+stops the request with an `ExtensionError` that names the extension (HTTP 500),
+and its transaction rolls back, so nothing it added is kept.
+
+```python
+def before_list(session: Session, ctx: AuthContext, collection: str) -> None:
+    if collection == "figures" and claim_example(session, ctx.org_id):
+        add_example_figure(session, ctx.org_id)
 ```
 
 ### Account fields: `account_fields`
@@ -802,10 +852,11 @@ gateway reachability of every operation, the CLI, the migrations and every hook,
 including how each one fails (`test_extension_identity_hooks.py`,
 `test_extension_privacy_hooks.py`, `test_extension_usage_policy.py`,
 `test_extension_api_key_scopes.py`, `test_extension_model_access.py`,
-`test_extension_login_gate.py`, `test_extension_account_created.py` and
+`test_extension_login_gate.py`, `test_extension_account_created.py`,
+`test_extension_account_confirmed.py`, `test_extension_before_list.py` and
 `test_extension_mail_layout.py`). `test_extension_hooks_inert.py`,
 `test_usage_policy_inert.py` and `test_extension_points_inert.py` show that
-signup, sign-in, `/auth/me`, the legal gate, export, erasure, journal replay,
-metering and its limit answers, API key scopes, the model catalog and the mails
-answer and store exactly what the community does when no hook is set, and when
-every hook keeps the community decision.
+signup, sign-in, email confirmation, `/auth/me`, the legal gate, the figure list,
+export, erasure, journal replay, metering and its limit answers, API key scopes,
+the model catalog and the mails answer and store exactly what the community does
+when no hook is set, and when every hook keeps the community decision.

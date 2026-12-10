@@ -4,7 +4,7 @@ from pathlib import Path
 
 from sixsentences_server.extension_api import Extension, GatewayRule, RouterSpec
 
-from . import identity, mail, privacy, usage
+from . import identity, lists, mail, privacy, usage
 from .commands import command_groups
 from .routes import build_greeting_router, build_notes_router
 
@@ -28,6 +28,8 @@ def create_extension() -> Extension:
         signup_gate=identity.signup_gate,
         login_allowed=identity.login_allowed,
         account_created=identity.account_created,
+        account_confirmed=identity.account_confirmed,
+        before_list=lists.before_list,
         account_fields=identity.account_fields,
         legal_gate_exempt=frozenset({("GET", "/sample/notes")}),
         api_key_scopes={("GET", "/sample/notes"): "research:read"},

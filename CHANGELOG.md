@@ -10,6 +10,16 @@ equivalents for Python package metadata.
 
 ### Added
 
+- Extension hooks for confirmed accounts and workspace lists: `account_confirmed`
+  runs in the transaction that spends an email confirmation link, after the login
+  gate and before the link's session is issued, so an extension can add rows for an
+  account whose address had to be confirmed first; `before_list` runs before
+  `GET /figures` reads a workspace's figures, so an extension can add an item to the
+  list the first time a workspace opens it. Both add rows and return None; one that
+  raises or answers a value stops the request with an `ExtensionError` and rolls its
+  transaction back. Without an extension, confirmation and the figure list answer and
+  store exactly what they did; the sample extension implements both
+  (docs/EXTENSIONS.md).
 - Web extension points for deployments that grant or distribute more than the
   community app: `features` locks named features in the interface (18 neutral
   feature names cover the review setup, extraction, living reviews, reference
