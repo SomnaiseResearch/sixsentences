@@ -190,6 +190,25 @@ class SelfHostDeploymentTests(unittest.TestCase):
             {"identity", "library", "research", "writing", "datahub", "studies", "platform"},
         )
 
+    def test_api_services_check_the_legal_versions_the_web_build_shows(self) -> None:
+        for profile in PROFILES:
+            with self.subTest(profile=profile):
+                services = compose_model(self, profile)["services"]
+                shown = services["web"]["build"]["args"]
+                api_services = [
+                    name for name, service in services.items()
+                    if "SIX_SERVICE" in service.get("environment", {})
+                ]
+                self.assertTrue(api_services)
+                for name in api_services:
+                    environment = services[name]["environment"]
+                    for document in ("TERMS", "PRIVACY", "DPA"):
+                        self.assertEqual(
+                            environment[f"SIX_{document}_VERSION"],
+                            shown[f"NEXT_PUBLIC_{document}_VERSION"],
+                            (name, document),
+                        )
+
     def test_autoscaler_runs_only_in_the_autoscale_profile(self) -> None:
         for profile in PROFILES:
             with self.subTest(profile=profile):
@@ -609,6 +628,8 @@ class SelfHostDeploymentTests(unittest.TestCase):
             ("root legal path", {"NEXT_PUBLIC_LEGAL_BASE_URL": "/"}, 1),
             ("app origin as a path", {"NEXT_PUBLIC_APP_URL": "/app"}, 1),
             ("missing terms version", {"NEXT_PUBLIC_TERMS_VERSION": ""}, 1),
+            ("longest storable version", {"NEXT_PUBLIC_DPA_VERSION": "v" * 32}, 0),
+            ("version the API cannot store", {"NEXT_PUBLIC_PRIVACY_VERSION": "v" * 33}, 1),
         ]
         for label, overrides, expected in cases:
             with self.subTest(label):

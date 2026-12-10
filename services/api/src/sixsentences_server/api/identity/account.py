@@ -8,6 +8,7 @@ from fastapi.responses import Response
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
+from sixsentences_server import extension_hooks
 from sixsentences_server.api.context import AppContext
 from sixsentences_server.api.shared.auth import require_auth, require_session
 from sixsentences_server.api.shared.http import _throttle
@@ -16,12 +17,10 @@ from sixsentences_server.core.assistant_preferences import normalize_assistant_p
 from sixsentences_server.core.auth import AuthContext, AuthError, change_password
 from sixsentences_server.core.db import User, db_session
 from sixsentences_server.core.legal import (
-    CURRENT_DPA_VERSION,
-    CURRENT_PRIVACY_VERSION,
-    CURRENT_TERMS_VERSION,
     latest_confirmed_controller_name,
     legal_reaccept_required,
     legal_requirements,
+    legal_versions,
     record_age_confirmation,
     record_contract_acceptance,
     record_privacy_notice,
@@ -100,6 +99,7 @@ def build_router(ctx: AppContext) -> APIRouter:
     ) -> dict[str, Any]:
         """Record an existing account's affirmative acceptance of a new legal version."""
         accepted_at = datetime.now(UTC)
+        versions = legal_versions()
         with db_session() as session:
             user = session.scalar(select(User).where(User.id == ctx.user_id).with_for_update())
             if user is None or not user.is_active:
@@ -108,7 +108,7 @@ def build_router(ctx: AppContext) -> APIRouter:
             if required["age"] and (not body.age_requirement_confirmed):
                 raise HTTPException(400, "Confirm that you are at least 18 years old.")
             if required["terms"] and (
-                not body.terms_accepted or body.terms_version != CURRENT_TERMS_VERSION
+                not body.terms_accepted or body.terms_version != versions.terms
             ):
                 raise HTTPException(400, "Accept the current Terms.")
             if body.dpa_accepted and user.role != "owner":
@@ -118,7 +118,7 @@ def build_router(ctx: AppContext) -> APIRouter:
                 and user.role == "owner"
                 and (
                     not body.dpa_accepted
-                    or body.dpa_version != CURRENT_DPA_VERSION
+                    or body.dpa_version != versions.agreement
                     or (not body.controller_authority_confirmed)
                     or (len(body.controller_name.strip()) < 2)
                 )
@@ -127,13 +127,13 @@ def build_router(ctx: AppContext) -> APIRouter:
                     400,
                     "Name the controller, confirm your authority and accept the current DPA.",
                 )
-            if body.privacy_version and body.privacy_version != CURRENT_PRIVACY_VERSION:
+            if body.privacy_version and body.privacy_version != versions.privacy:
                 raise HTTPException(400, "Open the current Privacy Notice.")
             if required["age"]:
-                record_age_confirmation(user, timestamp=accepted_at)
+                record_age_confirmation(user, timestamp=accepted_at, versions=versions)
             if required["terms"]:
-                record_contract_acceptance(user, "terms", timestamp=accepted_at)
-                user.terms_version = CURRENT_TERMS_VERSION
+                record_contract_acceptance(user, "terms", timestamp=accepted_at, versions=versions)
+                user.terms_version = versions.terms
                 user.terms_accepted_at = accepted_at
             if required["dpa"] and user.role == "owner":
                 record_contract_acceptance(
@@ -141,11 +141,12 @@ def build_router(ctx: AppContext) -> APIRouter:
                     "dpa",
                     controller_name=body.controller_name.strip(),
                     timestamp=accepted_at,
+                    versions=versions,
                 )
-                user.dpa_version = CURRENT_DPA_VERSION
+                user.dpa_version = versions.agreement
                 user.dpa_accepted_at = accepted_at
-            if body.privacy_version == CURRENT_PRIVACY_VERSION:
-                record_privacy_notice(user, timestamp=accepted_at)
+            if body.privacy_version == versions.privacy:
+                record_privacy_notice(user, timestamp=accepted_at, versions=versions)
             return {
                 "terms_version": user.terms_version,
                 "privacy_version": user.privacy_version,
@@ -158,50 +159,48 @@ def build_router(ctx: AppContext) -> APIRouter:
         body: PrivacyNoticeRequest, ctx: AuthContext = Depends(require_session)
     ) -> dict[str, str]:
         """Acknowledge presentation only, with no new contract or processing consent."""
-        if body.privacy_version != CURRENT_PRIVACY_VERSION:
+        versions = legal_versions()
+        if body.privacy_version != versions.privacy:
             raise HTTPException(400, "Open the current Privacy Notice.")
         with db_session() as session:
             user = session.scalar(select(User).where(User.id == ctx.user_id).with_for_update())
             if user is None:
                 raise HTTPException(404, "user not found")
-            record_privacy_notice(user)
-        return {"privacy_version": CURRENT_PRIVACY_VERSION}
+            record_privacy_notice(user, versions=versions)
+        return {"privacy_version": versions.privacy}
 
     @router.get("/auth/me")
     def whoami(ctx: AuthContext = Depends(require_auth)) -> dict[str, Any]:
+        versions = legal_versions()
         with db_session() as session:
             user = session.get(User, ctx.user_id)
             if user is None:
                 raise HTTPException(404, "user not found")
-            terms_version = user.terms_version
-            privacy_version = user.privacy_version
-            dpa_version = user.dpa_version
-            legal_controller_name = latest_confirmed_controller_name(user)
             required = legal_requirements(user)
-            reaccept_required = bool(
-                get_settings().enforce_legal_acceptance and legal_reaccept_required(user)
-            )
-        return {
-            "user_id": ctx.user_id,
-            "email": ctx.email,
-            "org_id": ctx.org_id,
-            "role": ctx.role,
-            "first_name": ctx.first_name,
-            "language": ctx.language,
-            "assistant_preferences": ctx.assistant_preferences,
-            "onboarded": ctx.onboarded,
-            "two_factor_enabled": ctx.two_factor_enabled,
-            "terms_version": terms_version,
-            "privacy_version": privacy_version,
-            "dpa_version": dpa_version,
-            "current_terms_version": CURRENT_TERMS_VERSION,
-            "current_privacy_version": CURRENT_PRIVACY_VERSION,
-            "current_dpa_version": CURRENT_DPA_VERSION,
-            "legal_reaccept_required": reaccept_required,
-            "legal_requirements": required,
-            "legal_controller_name": legal_controller_name,
-            "privacy_notice_update_available": required["privacy"],
-        }
+            payload = {
+                "user_id": ctx.user_id,
+                "email": ctx.email,
+                "org_id": ctx.org_id,
+                "role": ctx.role,
+                "first_name": ctx.first_name,
+                "language": ctx.language,
+                "assistant_preferences": ctx.assistant_preferences,
+                "onboarded": ctx.onboarded,
+                "two_factor_enabled": ctx.two_factor_enabled,
+                "terms_version": user.terms_version,
+                "privacy_version": user.privacy_version,
+                "dpa_version": user.dpa_version,
+                "current_terms_version": versions.terms,
+                "current_privacy_version": versions.privacy,
+                "current_dpa_version": versions.agreement,
+                "legal_reaccept_required": bool(
+                    get_settings().enforce_legal_acceptance and legal_reaccept_required(user)
+                ),
+                "legal_requirements": required,
+                "legal_controller_name": latest_confirmed_controller_name(user),
+                "privacy_notice_update_available": required["privacy"],
+            }
+            return extension_hooks.account_fields(session, user, payload)
 
     @router.patch("/auth/preferences")
     def update_account_preferences(

@@ -374,6 +374,27 @@ class PreflightConfigurationContractTests(unittest.TestCase):
                 self._write(self._canonical() + f"SIX_SMTP_PASSWORD={value}\n")
                 self._assert_configured(self._run(), self.target)
 
+    def test_legal_document_versions_fit_the_account_columns(self) -> None:
+        """A version the API could not store stops the preflight instead of the services."""
+        versions = {
+            "SIX_TERMS_VERSION": "t" * 32,
+            "SIX_PRIVACY_VERSION": "operator privacy 2027",
+            "SIX_DPA_VERSION": "1.2",
+        }
+        listed = "".join(f"{key}={value}\n" for key, value in versions.items())
+        self._write(self._canonical() + listed)
+        self._assert_configured(self._run(), self.target)
+        for key, value in (
+            ("SIX_TERMS_VERSION", "t" * 33),
+            ("SIX_PRIVACY_VERSION", ""),
+            ("SIX_DPA_VERSION", "x" * 64),
+        ):
+            with self.subTest(key=key):
+                self._write(self._canonical() + listed.replace(f"{key}={versions[key]}", f"{key}={value}"))
+                result = self._run()
+                self._assert_rejected(result, key=key)
+                self.assertIn("1 to 32 characters", result.stderr)
+
     def test_topology_accepts_the_autoscaler_only_with_the_services_profile(self) -> None:
         """The autoscale profile scales the services topology, so it needs it."""
         guarded = "".join(f"{key}={value}\n" for key, value in self.values.items())

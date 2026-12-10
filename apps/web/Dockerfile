@@ -43,6 +43,11 @@ RUN validate_public_url() { \
       echo "$name must be HTTPS (or loopback HTTP with the explicit local-build opt-in)" >&2; \
       return 1; \
     }; \
+    validate_version() { \
+      test -n "$1" && test "${#1}" -le 32 && return 0; \
+      echo "$2 must have 1 to 32 characters, the length the API stores" >&2; \
+      return 1; \
+    }; \
     validate_base_url() { \
       case "$1" in \
         //*|*[!A-Za-z0-9._~/_-]*) ;; \
@@ -55,9 +60,9 @@ RUN validate_public_url() { \
     { test -z "$NEXT_PUBLIC_SIX_API_URL" || validate_base_url "$NEXT_PUBLIC_SIX_API_URL" NEXT_PUBLIC_SIX_API_URL; } \
  && { test -z "$NEXT_PUBLIC_APP_URL" || validate_public_url "$NEXT_PUBLIC_APP_URL" NEXT_PUBLIC_APP_URL; } \
  && validate_base_url "$NEXT_PUBLIC_LEGAL_BASE_URL" NEXT_PUBLIC_LEGAL_BASE_URL \
- && test -n "$NEXT_PUBLIC_TERMS_VERSION" \
- && test -n "$NEXT_PUBLIC_PRIVACY_VERSION" \
- && test -n "$NEXT_PUBLIC_DPA_VERSION"
+ && validate_version "$NEXT_PUBLIC_TERMS_VERSION" NEXT_PUBLIC_TERMS_VERSION \
+ && validate_version "$NEXT_PUBLIC_PRIVACY_VERSION" NEXT_PUBLIC_PRIVACY_VERSION \
+ && validate_version "$NEXT_PUBLIC_DPA_VERSION" NEXT_PUBLIC_DPA_VERSION
 ENV NEXT_PUBLIC_SIX_API_URL=$NEXT_PUBLIC_SIX_API_URL \
     NEXT_PUBLIC_APP_URL=$NEXT_PUBLIC_APP_URL \
     NEXT_PUBLIC_LEGAL_BASE_URL=$NEXT_PUBLIC_LEGAL_BASE_URL \

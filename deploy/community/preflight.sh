@@ -293,6 +293,15 @@ fi
 [[ "$PUBMED_API_KEY" != *[[:space:]]* ]] \
   || fail "SIX_PUBMED_API_KEY must not contain whitespace"
 
+for version_key in SIX_TERMS_VERSION SIX_PRIVACY_VERSION SIX_DPA_VERSION; do
+  if grep -q "^${version_key}=" "$ENV_FILE"; then
+    version_value="$(optional_value "$version_key")"
+    [[ ${#version_value} -ge 1 && ${#version_value} -le 32 && "$version_value" != *$'\t'* ]] \
+      || fail "$version_key must have 1 to 32 characters without tabs; the API stores at most 32"
+  fi
+done
+unset version_key version_value
+
 FORBIDDEN_PREFIX='SIX_STR''IPE_'
 if grep -Eq "^${FORBIDDEN_PREFIX}" "$ENV_FILE"; then
   fail "the community environment contains a commercial-account variable"

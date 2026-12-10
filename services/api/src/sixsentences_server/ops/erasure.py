@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import hmac
 import json
+import logging
 import os
 from datetime import UTC, datetime
 from pathlib import Path
@@ -13,13 +14,19 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from sixsentences_server import extension_hooks, extensions
 from sixsentences_server.config import Settings, get_settings
 from sixsentences_server.core.db import Org, User, db_session
 from sixsentences_server.ops.erasure_ledger import (
+    COMMUNITY_SUBJECTS,
     ErasureEvent,
+    ErasureLedgerError,
     email_digest,
     read_events,
+    undeclared_vocabulary,
 )
+
+logger = logging.getLogger(__name__)
 
 
 def _matching_user(session: Session, event: ErasureEvent, settings: Settings) -> User | None:
@@ -51,7 +58,13 @@ def replay_erasure_events(
     *,
     settings: Settings,
 ) -> dict[str, Any]:
-    """Idempotently apply the authenticated journal to one isolated restore."""
+    """Idempotently apply the authenticated journal to one isolated restore.
+
+    Events of an extension subject go to the extension that declares it. A
+    subject no enabled extension declares stops the replay before it changes
+    anything, instead of being skipped. Extension participants erase their rows
+    of every workspace and member first, in the same transaction.
+    """
 
     # Imported lazily to avoid loading the FastAPI surface when only verifying
     # a journal and to keep the ledger primitive independent of application DB
@@ -63,16 +76,29 @@ def replay_erasure_events(
     )
 
     events = read_events(settings)
-    applied = {"workspace": 0, "orphan_workspace": 0, "member": 0}
-    already_absent = {"workspace": 0, "orphan_workspace": 0, "member": 0}
+    declared = extensions.erasure_subjects()
+    unknown = sorted({event.subject for event in events} - {*COMMUNITY_SUBJECTS, *declared})
+    if unknown:
+        named = ", ".join(repr(subject) for subject in unknown)
+        raise ErasureLedgerError(
+            f"the erasure journal records the subject {named}, which no enabled extension "
+            "declares; nothing was replayed. Enable the extension that wrote it in "
+            "SIX_EXTENSIONS and replay again"
+        )
+    subjects = (*COMMUNITY_SUBJECTS, *declared)
+    applied = dict.fromkeys(subjects, 0)
+    already_absent = dict.fromkeys(subjects, 0)
     cleanup_checksums: set[str] = set()
     cleanup_artifacts: list[Any] = []
     last_signature = events[-1].signature if events else None
 
     for event in events:
-        if event.subject not in applied:
-            raise RuntimeError(f"unsupported community erasure subject: {event.subject}")
-
+        if event.subject in declared:
+            if extension_hooks.replay_erasure(session, event, settings):
+                applied[event.subject] += 1
+            else:
+                already_absent[event.subject] += 1
+            continue
         if event.org_id is None:
             raise RuntimeError(f"erasure event {event.event_id} has no org id")
         org = session.get(Org, event.org_id)
@@ -93,6 +119,7 @@ def replay_erasure_events(
                 raise RuntimeError(
                     f"erasure event {event.event_id} targets a workspace with an account"
                 )
+            extension_hooks.before_erasure(session, "workspace", event.org_id)
             artifacts = _purge_workspace_database(session, event.org_id)
             cleanup_artifacts.append(artifacts)
             applied["orphan_workspace"] += 1
@@ -103,6 +130,7 @@ def replay_erasure_events(
                 f"erasure event {event.event_id} identity guard did not match restored data"
             )
         if event.subject == "member":
+            extension_hooks.before_erasure(session, "member", user.id)
             removable_checksums = _detach_user_for_deletion(session, user.id)
             session.delete(user)
             session.flush()
@@ -110,6 +138,7 @@ def replay_erasure_events(
             applied["member"] += 1
             continue
 
+        extension_hooks.before_erasure(session, "workspace", event.org_id)
         artifacts = _purge_workspace_database(session, event.org_id)
         cleanup_artifacts.append(artifacts)
         applied["workspace"] += 1
@@ -145,7 +174,17 @@ def cleanup_replayed_erasure_artifacts(report: dict[str, Any], settings: Setting
 
 
 def verify_erasure_events(settings: Settings) -> dict[str, Any]:
+    """Authenticate the whole journal; warn about records a replay could not apply yet."""
     events = read_events(settings)
+    subjects, reasons = undeclared_vocabulary(events)
+    if subjects or reasons:
+        logger.warning(
+            "the erasure journal records subjects %s and reasons %s that no enabled extension "
+            "declares; replay refuses until the extension that wrote them is enabled in "
+            "SIX_EXTENSIONS",
+            subjects,
+            reasons,
+        )
     return {
         "format": 1,
         "kind": "erasure_ledger_verification",

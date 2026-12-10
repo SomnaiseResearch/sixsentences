@@ -11,11 +11,6 @@ from urllib.request import Request, urlopen
 
 from sixsentences_server.core.auth import provision_owner
 from sixsentences_server.core.db import User, db_session
-from sixsentences_server.core.legal import (
-    CURRENT_DPA_VERSION,
-    CURRENT_PRIVACY_VERSION,
-    CURRENT_TERMS_VERSION,
-)
 from sqlalchemy import select, text
 
 EMAIL = "release-rehearsal@example.invalid"
@@ -142,9 +137,15 @@ def erasure_files(state: dict[str, int]) -> tuple[Path, Path]:
 
 
 def accept_synthetic_operator_notices(email: str) -> None:
-    """Exercise real account declarations for the two disposable fixture owners."""
+    """Exercise real account declarations for the two disposable fixture owners.
+
+    The running API names the versions it accepts, so this works with every
+    release the rehearsal starts and with any configured version.
+    """
     assert email in {EMAIL, ERASURE_EMAIL}
     login = request("/auth/login", method="POST", body={"email": email, "password": PASSWORD})
+    me = request("/auth/me", token=login["token"])
+    versions = {name: me[f"current_{name}_version"] for name in ("terms", "privacy", "dpa")}
     accepted = request(
         "/auth/legal-acceptance",
         method="POST",
@@ -152,17 +153,17 @@ def accept_synthetic_operator_notices(email: str) -> None:
         body={
             "age_requirement_confirmed": True,
             "terms_accepted": True,
-            "terms_version": CURRENT_TERMS_VERSION,
-            "privacy_version": CURRENT_PRIVACY_VERSION,
+            "terms_version": versions["terms"],
+            "privacy_version": versions["privacy"],
             "dpa_accepted": True,
-            "dpa_version": CURRENT_DPA_VERSION,
+            "dpa_version": versions["dpa"],
             "controller_name": "Synthetic rehearsal controller, not a real legal entity",
             "controller_authority_confirmed": True,
         },
     )
-    assert accepted["terms_version"] == CURRENT_TERMS_VERSION
-    assert accepted["privacy_version"] == CURRENT_PRIVACY_VERSION
-    assert accepted["dpa_version"] == CURRENT_DPA_VERSION
+    assert accepted["terms_version"] == versions["terms"]
+    assert accepted["privacy_version"] == versions["privacy"]
+    assert accepted["dpa_version"] == versions["dpa"]
 
 
 def prepare_erasure(*, pinboard_supported: bool = True) -> None:

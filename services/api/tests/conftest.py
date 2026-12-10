@@ -191,6 +191,8 @@ def settings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Settin
     # Existing product tests create accounts with the pre-launch request
     # shape. Dedicated legal-acceptance tests enable the launch gate.
     monkeypatch.setenv("SIX_ENFORCE_LEGAL_ACCEPTANCE", "0")
+    for version in ("SIX_TERMS_VERSION", "SIX_PRIVACY_VERSION", "SIX_DPA_VERSION"):
+        monkeypatch.setenv(version, "")
     # Tests that explicitly configure the inert fixture web-search key model a
     # deployed account whose processor/transfer terms were already verified.
     monkeypatch.setenv("SIX_WEBSEARCH_DATA_PROCESSING_CONFIRMED", "1")

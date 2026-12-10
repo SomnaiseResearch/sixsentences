@@ -2,6 +2,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { API_URL } from "@/lib/api";
+import { type SignupLegalVersions, signupLegalVersions } from "@/lib/legal";
 
 export type SignupControlState = {
   enabled: boolean;
@@ -13,7 +14,13 @@ export type SignupControlState = {
   history: { enabled: boolean; at: string; by: string | null }[];
 };
 
-export async function fetchSignupStatus(): Promise<{ enabled: boolean }> {
+export type SignupStatus = {
+  enabled: boolean;
+  /** The versions the API checks at signup, or null when it does not name them. */
+  versions: SignupLegalVersions | null;
+};
+
+export async function fetchSignupStatus(): Promise<SignupStatus> {
   const response = await fetch(`${API_URL}/auth/signup-status`, {
     cache: "no-store",
     credentials: "omit",
@@ -25,7 +32,7 @@ export async function fetchSignupStatus(): Promise<{ enabled: boolean }> {
       || typeof payload.enabled !== "boolean") {
     throw new Error("Registration status is unavailable.");
   }
-  return { enabled: payload.enabled };
+  return { enabled: payload.enabled, versions: signupLegalVersions(payload) };
 }
 
 /** A failed or malformed status response never leaves a stale signup form open. */
@@ -40,5 +47,9 @@ export function useSignupStatus() {
     refetchOnWindowFocus: "always",
     refetchOnReconnect: "always",
   });
-  return { ...query, enabled: query.isSuccess && query.data.enabled === true };
+  return {
+    ...query,
+    enabled: query.isSuccess && query.data.enabled === true,
+    versions: query.isSuccess ? query.data.versions : null,
+  };
 }

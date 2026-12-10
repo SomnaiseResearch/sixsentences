@@ -14,6 +14,7 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from sixsentences_server import extension_hooks
 from sixsentences_server.config import Settings, get_settings
 from sixsentences_server.core.db import Org, User, db_session
 from sixsentences_server.ops.erasure_ledger import append_event
@@ -151,7 +152,8 @@ def purge_orphan_workspaces(
 
     The workspace row is locked and its account count is checked again before
     the durable journal write. This prevents an operator cleanup from racing a
-    legitimate account assignment.
+    legitimate account assignment. Extension participants erase their rows
+    before the journal write, in the same transaction.
     """
 
     from sixsentences_server.api.platform.privacy import _purge_workspace_database  # noqa: PLC0415
@@ -172,6 +174,7 @@ def purge_orphan_workspaces(
             continue
         if session.scalar(select(User.id).where(User.org_id == org_id).limit(1)) is not None:
             raise RuntimeError(f"workspace {org_id} still has an account")
+        extension_hooks.before_erasure(session, "workspace", org_id)
         append_event(
             settings,
             subject="orphan_workspace",
