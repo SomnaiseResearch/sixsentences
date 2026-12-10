@@ -415,6 +415,65 @@ def test_interview_delete_rolls_back_when_artifact_cleanup_fails(
     assert client.get(f"/interviews/{interview_id}").status_code == 200
 
 
+@pytest.mark.parametrize(
+    ("question", "expected"),
+    [
+        ("Wie lange dauerte das Mentoring?", "de"),
+        ("Wat zei P1 over de mentoren?", "en"),
+        ("Qu'est-ce que P1 dit du mentor et des pairs?", "en"),
+    ],
+)
+def test_interview_chat_answers_in_the_question_language(
+    corpus: DuckDBCorpus, monkeypatch: pytest.MonkeyPatch, question: str, expected: str
+) -> None:
+    """A German question wins over the English account language; Dutch and French do not."""
+    client = _authed(create_app())
+    _configure_provider(monkeypatch)
+    _fake_audio_layer(monkeypatch)
+    _fake_transcription(monkeypatch, {})
+    _fake_analysis(monkeypatch, {})
+    created = client.post(
+        "/interviews", json={"filename": "p1.mp3", "content_base64": _AUDIO}
+    ).json()
+
+    class FakePool:
+        clients = {"fake": object()}
+
+        def pinned(self, ref):
+            return self
+
+    patch_api(monkeypatch, "_build_pool", lambda settings: FakePool())
+    languages: list[str] = []
+
+    def fake_agent(pool, *, language, **_kwargs):
+        languages.append(language)
+        return InterviewAgentTurn(
+            answer="P1 credits the mentors.",
+            quotes=[
+                {
+                    "segment": 2,
+                    "text": "The mentors made the difference",
+                    "verified": True,
+                    "timestamp": "00:04",
+                    "speaker": "S2",
+                }
+            ],
+            outcome="completed",
+        )
+
+    patch_api(monkeypatch, "run_interview_agent", fake_agent)
+    patch_api(
+        monkeypatch,
+        "review_execution_results",
+        lambda pool, **kwargs: SimpleNamespace(
+            answer=kwargs["initial_answer"], complete=True, summary="Verified transcript result."
+        ),
+    )
+    reply = client.post(f"/interviews/{created['id']}/chat", json={"question": question})
+    assert reply.status_code == 200, reply.text
+    assert languages == [expected]
+
+
 def test_interview_chat_and_reanalysis(
     corpus: DuckDBCorpus, monkeypatch: pytest.MonkeyPatch
 ) -> None:

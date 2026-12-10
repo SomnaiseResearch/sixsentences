@@ -13,6 +13,7 @@ import hashlib
 import json
 import logging
 import re
+import time
 import unicodedata
 from collections.abc import Callable, Collection, Sequence
 from contextlib import contextmanager
@@ -63,6 +64,7 @@ from sixsentences_server.agent.search_query import (
     formulate_search_query,
     query_requires_formulation,
 )
+from sixsentences_server.chat.information_request import information_request
 from sixsentences_server.chat.knowledge import CAPABILITY_ASK, PRODUCT_KNOWLEDGE
 from sixsentences_server.chat.ui import (
     CHART_KINDS,
@@ -72,7 +74,7 @@ from sixsentences_server.chat.ui import (
     data_table,
     followups_form,
 )
-from sixsentences_server.config import get_settings
+from sixsentences_server.config import Settings, get_settings
 from sixsentences_server.connectors.openalex import (
     OpenAlexClient,
     OpenAlexError,
@@ -2442,6 +2444,10 @@ WEB_SEARCH_MAX = 6
 # Hydrate only the leading discovery hits when Sonar supplies no source text.
 # These reads share the existing overall tool budget; they do not add searches.
 WEB_METADATA_READ_MAX = 3
+SEARCHES_WITHOUT_EVIDENCE_LIMIT = 2
+FORCED_EVIDENCE_WINDOW_SECONDS = 60.0
+FORCED_SEARCH_TIMEOUT_SECONDS = 10.0
+FORCED_SEARCH_ATTEMPTS = 2
 RESEARCH_TOOL_HARD_LIMIT = 48
 _EXTENSION_REASONS = {"insufficient_evidence", "new_direction"}
 TOOL_RESULTS = 8
@@ -4817,6 +4823,29 @@ def _pool_web_search_runtime(
         yield
 
 
+_BOUNDED_SCHOLARLY_SEARCH: ContextVar[bool] = ContextVar(
+    "sixsentences_bounded_scholarly_search", default=False
+)
+
+
+def _scholarly_client(settings: Settings) -> OpenAlexClient:
+    """Return the OpenAlex client for one tool call.
+
+    A search the runtime forces to ground an answer uses a short timeout and
+    two attempts, so an unresponsive index delays the answer by seconds, not
+    minutes. Searches the planner chooses keep the patient defaults.
+    """
+
+    if _BOUNDED_SCHOLARLY_SEARCH.get():
+        return OpenAlexClient(
+            mailto=settings.openalex_mailto,
+            api_key=settings.openalex_api_key,
+            timeout=FORCED_SEARCH_TIMEOUT_SECONDS,
+            max_attempts=FORCED_SEARCH_ATTEMPTS,
+        )
+    return OpenAlexClient(mailto=settings.openalex_mailto, api_key=settings.openalex_api_key)
+
+
 def _execute_tool(tool: str, query: str, reason: str) -> tuple[ToolStep, list[WorkRecord]]:
     """Run one tool call; returns the step record and any works found live."""
     settings = get_settings()
@@ -4920,7 +4949,7 @@ def _execute_tool(tool: str, query: str, reason: str) -> tuple[ToolStep, list[Wo
             except (OpenAlexError, httpx.HTTPError):
                 extra = []
     elif tool == "find_papers":
-        oa = OpenAlexClient(mailto=settings.openalex_mailto, api_key=settings.openalex_api_key)
+        oa = _scholarly_client(settings)
         try:
             extra = oa.search(sanitize_search_text(query), limit=ACADEMIC_TOOL_RESULTS)
         except (OpenAlexError, httpx.HTTPError):
@@ -5370,6 +5399,7 @@ _AGENT_RESEARCH_TOOLS = (
     "citation_graph",
     "author_lookup",
 )
+_EVIDENCE_SEARCH_TOOLS = frozenset({"find_papers", "web_search"})
 
 
 def _agent_research_schema(tool: str) -> dict[str, Any]:
@@ -5480,13 +5510,39 @@ def _pending_public_web_read(
     return None
 
 
+def _evidence_bearing_search(step: ToolStep) -> bool:
+    """Whether one search receipt carries traceable evidence."""
+
+    if step.status != "completed" or not step.results:
+        return False
+    if step.tool == "find_papers":
+        return any(
+            not result.get("error")
+            and _WORK_ID_TOKEN.fullmatch(str(result.get("id") or "")) is not None
+            for result in step.results
+        )
+    if step.tool == "web_search":
+        return any(
+            not result.get("error")
+            and isinstance(result.get("url"), str)
+            and is_public_http_url(str(result["url"]), resolve=False)
+            for result in step.results
+        )
+    return False
+
+
 class _QuickAnswerResearchDecisionPool:
     """Adapt the established router contract to :class:`AgentRunner`.
 
     The underlying model still receives the complete current tool catalog and
     every persisted ``ToolStep`` observation through ``_decide_tool``.  This
-    adapter only normalizes its existing flat JSON into the provider-neutral
-    Decide -> Act -> Observe contract used by the shared runner.
+    adapter normalizes its existing flat JSON into the provider-neutral
+    Decide -> Act -> Observe contract used by the shared runner. It also keeps
+    the evidence rules: a search the router asks for on a surface this turn
+    withholds runs once on the offered surface, a request that needs evidence
+    does not finish before any evidence exists while a bounded number of
+    searches can still find some, and no coverage floor demands more searches
+    once two of this turn's searches added nothing.
     """
 
     def __init__(
@@ -5509,6 +5565,7 @@ class _QuickAnswerResearchDecisionPool:
         decision_controller: Callable[[], dict[str, Any] | None] | None = None,
         approved_web_query: str | None = None,
         research_plan: ResearchPlan | None = None,
+        require_evidence: bool = False,
     ) -> None:
         self.pool = pool
         self.request = request
@@ -5527,13 +5584,18 @@ class _QuickAnswerResearchDecisionPool:
         self.decision_controller = decision_controller
         self.approved_web_query = approved_web_query
         self.research_plan = research_plan
+        self.require_evidence = require_evidence
         self.validation_feedback = ""
         self.deferred_decision: dict[str, Any] | None = None
+        self.started_at = time.monotonic()
+        self.withheld_search_redirected = False
+        self.forced_search_pending = False
 
     def complete(self, _task: object, **_kwargs: object) -> SimpleNamespace:
         """Return one runner-shaped decision after observing current steps."""
 
         _raise_if_chat_cancelled(self.pool)
+        self.forced_search_pending = False
         available = dict(self.tools)
         if _search_call_count(self.steps) >= RESEARCH_SEARCH_MAX:
             available.pop("web_search", None)
@@ -5577,11 +5639,19 @@ class _QuickAnswerResearchDecisionPool:
                     extension_gate=len(self.steps) >= self.base_tool_calls,
                 )
 
+        offered = self._offered_search_decision(decision, runner_available)
+        redirected = bool(offered is not decision and offered and offered.get("action") == "tool")
+        decision = offered
         required_searches = self.required_searches()
-        if self.coverage_search_count() < required_searches and (
-            bool(feedback) or bool(decision and decision.get("action") == "tool")
+        if (
+            not redirected
+            and self.coverage_search_count() < required_searches
+            and (bool(feedback) or bool(decision and decision.get("action") == "tool"))
         ):
             decision = self._ensure_search_decision(decision, runner_available)
+        if self._needs_first_evidence(decision, runner_available):
+            decision = self._ensure_search_decision(decision, runner_available)
+            self.forced_search_pending = decision.get("tool") == "find_papers"
 
         if (
             decision
@@ -5596,7 +5666,14 @@ class _QuickAnswerResearchDecisionPool:
         return SimpleNamespace(text=json.dumps(normalized, ensure_ascii=False))
 
     def required_searches(self) -> int:
-        """Return the coverage floor for the observations collected so far."""
+        """Return the coverage floor for the observations collected so far.
+
+        Once two of this turn's searches added no evidence, further searches
+        are unlikely to help, so the floor accepts the coverage already reached.
+        An approved one-shot web query satisfies the floor as soon as it ran;
+        its scope is that one query, so an empty result is not widened into
+        scholarly searches.
+        """
 
         required = self.minimum_searches
         if self.research_plan is not None:
@@ -5606,37 +5683,108 @@ class _QuickAnswerResearchDecisionPool:
             )
         if self.expand_search_floor_after_first and self.coverage_search_count():
             required = max(required, RESEARCH_SEARCH_MIN)
+        if self.searches_without_evidence() >= SEARCHES_WITHOUT_EVIDENCE_LIMIT or (
+            self.approved_web_query is not None
+            and any(step.tool == "web_search" for step in self.steps)
+        ):
+            required = min(required, self.coverage_search_count())
         return required
 
     def coverage_search_count(self) -> int:
         """Count only successful search receipts with traceable evidence."""
 
-        def evidence_bearing(step: ToolStep) -> bool:
-            if step.status != "completed" or not step.results:
-                return False
-            if step.tool == "find_papers":
-                return any(
-                    not result.get("error")
-                    and _WORK_ID_TOKEN.fullmatch(str(result.get("id") or "")) is not None
-                    for result in step.results
-                )
-            if step.tool == "web_search":
-                return any(
-                    not result.get("error")
-                    and isinstance(result.get("url"), str)
-                    and is_public_http_url(str(result["url"]), resolve=False)
-                    for result in step.results
-                )
-            return False
-
         if self.approved_web_query is not None:
             # Historical evidence cannot stand in for the one exact search
             # the user has just approved in this turn.
-            return sum(step.tool == "web_search" and evidence_bearing(step) for step in self.steps)
+            return sum(
+                step.tool == "web_search" and _evidence_bearing_search(step) for step in self.steps
+            )
         return sum(
-            step.tool in {"find_papers", "web_search"} and evidence_bearing(step)
+            step.tool in _EVIDENCE_SEARCH_TOOLS and _evidence_bearing_search(step)
             for step in [*self.prior_steps, *self.steps]
         )
+
+    def searches_without_evidence(self) -> int:
+        """Count this turn's searches that added no evidence, failed ones included."""
+
+        return sum(
+            step.tool in _EVIDENCE_SEARCH_TOOLS and not _evidence_bearing_search(step)
+            for step in self.steps
+        )
+
+    def _has_evidence(self) -> bool:
+        """Whether any source, search receipt or page read can ground the answer."""
+
+        if self.works() or self.coverage_search_count():
+            return True
+        return any(
+            step.tool == "read_webpage"
+            and step.status == "completed"
+            and any(
+                isinstance(result.get("url"), str) and not result.get("error")
+                for result in step.results
+            )
+            for step in self.steps
+        )
+
+    def _needs_first_evidence(
+        self,
+        decision: dict[str, Any] | None,
+        available: dict[str, str],
+    ) -> bool:
+        """Whether a finish must become a search because nothing grounds it yet.
+
+        This applies to requests that need evidence, only while a search
+        surface is offered and only within a short window of the turn. It
+        stops after a failed search (a timeout, a refused or unconfigured
+        index), after two searches that found nothing, and after an approved
+        one-shot web query, whose scope a scholarly search must not widen.
+        """
+
+        return bool(
+            self.require_evidence
+            and self.approved_web_query is None
+            and (not decision or decision.get("action") != "tool")
+            and _EVIDENCE_SEARCH_TOOLS.intersection(available)
+            and self.searches_without_evidence() < SEARCHES_WITHOUT_EVIDENCE_LIMIT
+            and not any(
+                step.tool in _EVIDENCE_SEARCH_TOOLS and step.status == "failed"
+                for step in self.steps
+            )
+            and time.monotonic() - self.started_at < FORCED_EVIDENCE_WINDOW_SECONDS
+            and not self._has_evidence()
+        )
+
+    def _offered_search_decision(
+        self,
+        decision: dict[str, Any] | None,
+        available: dict[str, str],
+    ) -> dict[str, Any] | None:
+        """Keep a search the router asks for on the surface this turn offers.
+
+        The router may name a search surface that this turn withholds, for
+        example web search without the user's explicit request and
+        confirmation. That is a request for evidence, not a specialist
+        handoff, so it runs on the offered surface with a query formulated for
+        that surface. Nothing is sent to the withheld provider. This happens
+        once per turn; a repeated choice of the withheld surface counts as an
+        answer. A surface that is offered but has used its budget keeps the
+        existing budget handling.
+        """
+
+        tool = str((decision or {}).get("tool") or "")
+        if (
+            not decision
+            or decision.get("action") != "tool"
+            or tool not in _EVIDENCE_SEARCH_TOOLS
+            or tool in self.runner_tool_names
+            or not _EVIDENCE_SEARCH_TOOLS.intersection(available)
+        ):
+            return decision
+        if self.withheld_search_redirected:
+            return {"action": "answer"}
+        self.withheld_search_redirected = True
+        return self._ensure_search_decision({"action": "tool", "tool": tool}, available)
 
     def _ensure_search_decision(
         self,
@@ -5928,6 +6076,7 @@ def _run_quick_answer_research_agent(
     web_search_budget: WebSearchCallBudget | None = None,
     trusted_read_urls: Sequence[str] = (),
     approved_web_query: str | None = None,
+    require_evidence: bool = False,
 ) -> tuple[set[str], dict[str, Any] | None]:
     """Run the shared AgentRunner over the read-only research-tool slice.
 
@@ -5935,7 +6084,8 @@ def _run_quick_answer_research_agent(
     loop. The return value contains the consumed research names plus any
     specialist decision deferred to that loop, so it can continue existing
     reader, artifact and confirmation-required branches without rerouting or
-    executing a research call twice.
+    executing a research call twice. ``require_evidence`` marks a request
+    that must not be answered before any evidence exists.
     """
 
     runner_tools = {name: tools[name] for name in _AGENT_RESEARCH_TOOLS if name in tools}
@@ -5967,6 +6117,7 @@ def _run_quick_answer_research_agent(
         decision_controller=decision_controller,
         approved_web_query=approved_web_query,
         research_plan=research_plan,
+        require_evidence=require_evidence,
     )
 
     def handler(tool_name: str) -> Callable[[dict[str, Any]], AgentToolResult]:
@@ -6007,20 +6158,26 @@ def _run_quick_answer_research_agent(
                         f"Router draft: {query[:500]}\nRecent conversation: {history[-2_000:]}"
                     ),
                 )
-            with _pool_web_search_runtime(pool, web_search_budget):
-                step, found = _execute_tool_live(
-                    session,
-                    run,
-                    tool_name,
-                    query,
-                    str(arguments.get("reason") or "checking the strongest evidence lead"),
-                    len(steps) + 1,
-                    event_sink,
-                    allowed_read_urls=_allowed_read_webpage_urls(
-                        [*prior_steps, *steps],
-                        trusted_urls=trusted_read_urls,
-                    ),
-                )
+            bounded = _BOUNDED_SCHOLARLY_SEARCH.set(
+                tool_name == "find_papers" and decision_pool.forced_search_pending
+            )
+            try:
+                with _pool_web_search_runtime(pool, web_search_budget):
+                    step, found = _execute_tool_live(
+                        session,
+                        run,
+                        tool_name,
+                        query,
+                        str(arguments.get("reason") or "checking the strongest evidence lead"),
+                        len(steps) + 1,
+                        event_sink,
+                        allowed_read_urls=_allowed_read_webpage_urls(
+                            [*prior_steps, *steps],
+                            trusted_urls=trusted_read_urls,
+                        ),
+                    )
+            finally:
+                _BOUNDED_SCHOLARLY_SEARCH.reset(bounded)
             steps.append(step)
             if tool_name == "web_search" and approved_web_query is not None:
                 # One approval names one exact query, not a family of paid
@@ -7084,6 +7241,37 @@ def _valid_questions(raw: Any) -> list[dict[str, Any]]:
     return questions
 
 
+def _missing_evidence_note(steps: Sequence[ToolStep]) -> str:
+    """Tell the answer how an information request ended without any evidence.
+
+    A search that could not run is a different outcome from a search that
+    found nothing, and the answer must name the right one. Without this note
+    the general product voice reports "no matching papers" even when the
+    index was unreachable. Neither outcome may be filled with general
+    knowledge presented as sourced.
+    """
+
+    searches = [step for step in steps if step.tool in _EVIDENCE_SEARCH_TOOLS]
+    if not searches:
+        return ""
+    unsourced = (
+        "Do not present general knowledge as if it came from sources: cite nothing and "
+        "never imply that a source says something."
+    )
+    if all(step.status == "failed" for step in searches):
+        return (
+            "Search outcome for this question: the search could not be completed in this "
+            "turn, so no sources are available. Say plainly that the sources could not be "
+            "searched right now and suggest trying again shortly. Do not say that no "
+            "matching papers exist and do not name technical causes. " + unsourced
+        )
+    return (
+        "Search outcome for this question: the search ran but returned no relevant "
+        "sources. Say plainly that no matching sources turned up and suggest a sharper or "
+        "broader phrasing. " + unsourced
+    )
+
+
 def _render_web_findings(steps: list[ToolStep]) -> str:
     lines: list[str] = []
     for step in steps:
@@ -7972,6 +8160,9 @@ def answer_question(
         or _PAPER_OVERVIEW_ASK.search(question)
         or _chart_kind_for(question) is not None
     )
+    evidence_request = bool(
+        information_request(question) or explicit_web_research or explicit_paper_discovery
+    )
     consumed_research_tools: set[str] = set()
     deferred_tool_decision: dict[str, Any] | None = None
     if tools and not special_tool_request and not _CAPABILITY_ASK.search(question):
@@ -8044,6 +8235,7 @@ def answer_question(
             web_search_budget=web_search_budget,
             trusted_read_urls=direct_urls,
             approved_web_query=web_search_query,
+            require_evidence=evidence_request,
         )
         if not (agentic_paper_discovery and deferred_tool_decision is not None):
             for consumed_tool in consumed_research_tools:
@@ -9469,6 +9661,13 @@ def answer_question(
             "A citation to one page cannot substantiate a different page on that host):\n"
             + "\n\n".join(blocks)
         )
+    missing_evidence = (
+        _missing_evidence_note(steps)
+        if evidence_request and not (all_works or web_findings or page_reads)
+        else ""
+    )
+    if missing_evidence:
+        prompt_parts.append(missing_evidence)
     claim_verifications = [
         step.results[0] for step in steps if step.tool == "verify_claim" and step.results
     ]
