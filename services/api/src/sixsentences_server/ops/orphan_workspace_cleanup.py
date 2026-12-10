@@ -82,9 +82,30 @@ def _write_cleanup_checkpoint(
         os.close(directory)
 
 
-def _read_cleanup_checkpoint(path: Path) -> OrphanWorkspacePurge:
+def _artifacts_from_payload(item: Any, *, source: str = "orphan cleanup checkpoint") -> Any:
+    """Rebuild one artifact inventory from its content-free checkpoint payload."""
+
     from sixsentences_server.api.platform.privacy import _WorkspaceErasureArtifacts  # noqa: PLC0415
 
+    if not isinstance(item, dict):
+        raise RuntimeError(f"invalid artifacts in {source}")
+    try:
+        return _WorkspaceErasureArtifacts(
+            writer_ids=tuple(int(value) for value in item["writer_ids"]),
+            template_ids=tuple(int(value) for value in item["template_ids"]),
+            figure_ids=tuple(int(value) for value in item["figure_ids"]),
+            datasets=tuple(
+                (int(dataset_id), str(filename)) for dataset_id, filename in item["datasets"]
+            ),
+            interview_ids=tuple(int(value) for value in item["interview_ids"]),
+            document_checksums=frozenset(str(value) for value in item["document_checksums"]),
+            removable_checksums=tuple(str(value) for value in item["removable_checksums"]),
+        )
+    except (KeyError, TypeError, ValueError) as exc:
+        raise RuntimeError(f"invalid artifacts in {source}") from exc
+
+
+def _read_cleanup_checkpoint(path: Path) -> OrphanWorkspacePurge:
     payload = json.loads(path.read_text(encoding="utf-8"))
     if (
         not isinstance(payload, dict)
@@ -98,29 +119,7 @@ def _read_cleanup_checkpoint(path: Path) -> OrphanWorkspacePurge:
     org_ids = payload["org_ids"]
     if not all(type(org_id) is int and org_id > 0 for org_id in org_ids):
         raise RuntimeError("invalid workspace ids in orphan cleanup checkpoint")
-    artifacts: list[Any] = []
-    for item in payload["artifacts"]:
-        if not isinstance(item, dict):
-            raise RuntimeError("invalid artifacts in orphan cleanup checkpoint")
-        try:
-            artifacts.append(
-                _WorkspaceErasureArtifacts(
-                    writer_ids=tuple(int(value) for value in item["writer_ids"]),
-                    template_ids=tuple(int(value) for value in item["template_ids"]),
-                    figure_ids=tuple(int(value) for value in item["figure_ids"]),
-                    datasets=tuple(
-                        (int(dataset_id), str(filename))
-                        for dataset_id, filename in item["datasets"]
-                    ),
-                    interview_ids=tuple(int(value) for value in item["interview_ids"]),
-                    document_checksums=frozenset(
-                        str(value) for value in item["document_checksums"]
-                    ),
-                    removable_checksums=tuple(str(value) for value in item["removable_checksums"]),
-                )
-            )
-        except (KeyError, TypeError, ValueError) as exc:
-            raise RuntimeError("invalid artifacts in orphan cleanup checkpoint") from exc
+    artifacts = [_artifacts_from_payload(item) for item in payload["artifacts"]]
     return OrphanWorkspacePurge(
         report={
             "format": 1,

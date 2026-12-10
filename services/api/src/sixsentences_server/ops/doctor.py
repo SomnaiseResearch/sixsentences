@@ -28,6 +28,8 @@ from sqlalchemy.exc import SQLAlchemyError
 from sixsentences_server.config import Settings, get_settings
 from sixsentences_server.core.db import Base, db_session
 from sixsentences_server.corpus.duckdb_store import DuckDBCorpus
+from sixsentences_server.ops.erasure import pending_cleanup_count
+from sixsentences_server.ops.storage_audit import orphaned_files
 from sixsentences_server.writer import latex_service
 
 CheckState = Literal["ok", "off", "failed"]
@@ -93,6 +95,36 @@ def _storage_check(data_dir: Path) -> Check:
     except OSError as error:
         return Check("storage", "failed", f"not writable: {error.strerror or 'unknown error'}")
     return Check("storage", "ok", "writable")
+
+
+def _stored_files_check(settings: Settings) -> Check:
+    """Deleted records whose files are still on disk, and erasures that could not remove theirs."""
+
+    try:
+        pending = pending_cleanup_count(settings)
+        orphans = orphaned_files(settings)
+    except Exception as error:  # noqa: BLE001 - the reason is the answer here
+        return Check("stored files", "failed", f"could not be counted: {type(error).__name__}")
+    if not pending and not orphans.total:
+        return Check("stored files", "ok", "every stored file belongs to a record")
+    problems = []
+    if pending:
+        problems.append(
+            f"{pending} erasure(s) could not remove their files;"
+            " run 'six-community-erasure retry-cleanup'"
+        )
+    if orphans.document_files:
+        megabytes = orphans.document_bytes / 1_000_000
+        problems.append(
+            f"{orphans.document_files} document file(s) ({megabytes:.1f} MB) belong to no document"
+        )
+    if orphans.writer_entries:
+        problems.append(
+            f"{orphans.writer_entries} manuscript file(s) or folder(s) belong to no manuscript"
+        )
+    if orphans.other_entries:
+        problems.append(f"{orphans.other_entries} other stored file(s) belong to no record")
+    return Check("stored files", "failed", "; ".join(problems))
 
 
 def _mail_check(settings: Settings) -> Check:
@@ -242,6 +274,7 @@ def run_doctor(settings: Settings | None = None) -> list[Check]:
     return [
         _database_check(),
         _storage_check(active.data_dir),
+        _stored_files_check(active),
         _mail_check(active),
         _latex_check(active),
         *_provider_checks(active),

@@ -7,7 +7,12 @@ import hmac
 import json
 import logging
 import os
+import secrets
+import time
+from collections.abc import Callable, Iterable
+from dataclasses import replace
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -16,7 +21,7 @@ from sqlalchemy.orm import Session
 
 from sixsentences_server import extension_hooks, extensions
 from sixsentences_server.config import Settings, get_settings
-from sixsentences_server.core.db import Org, User, db_session
+from sixsentences_server.core.db import DocumentRow, Org, User, db_session
 from sixsentences_server.ops.erasure_ledger import (
     COMMUNITY_SUBJECTS,
     ErasureEvent,
@@ -27,6 +32,10 @@ from sixsentences_server.ops.erasure_ledger import (
 )
 
 logger = logging.getLogger(__name__)
+
+PENDING_CLEANUP_DIRECTORY = "erasure-cleanup-pending"
+CLEANUP_ATTEMPTS = 3
+CLEANUP_RETRY_SECONDS = 0.2
 
 
 def _matching_user(session: Session, event: ErasureEvent, settings: Settings) -> User | None:
@@ -173,6 +182,164 @@ def cleanup_replayed_erasure_artifacts(report: dict[str, Any], settings: Setting
         _cleanup_workspace_erasure_artifacts(artifacts, settings)
 
 
+def remove_with_retry(remove: Callable[[], None]) -> OSError | None:
+    """Run an idempotent file removal, retrying storage errors; return the last one."""
+
+    error: OSError | None = None
+    for attempt in range(CLEANUP_ATTEMPTS):
+        try:
+            remove()
+        except OSError as exc:
+            error = exc
+            if attempt + 1 < CLEANUP_ATTEMPTS:
+                time.sleep(CLEANUP_RETRY_SECONDS * (attempt + 1))
+        else:
+            return None
+    return error
+
+
+def pending_cleanup_directory(settings: Settings) -> Path:
+    """Where erasures keep the file removals they could not finish."""
+
+    return settings.resolved_erasure_ledger_path.parent / PENDING_CLEANUP_DIRECTORY
+
+
+def record_pending_cleanup(
+    settings: Settings,
+    *,
+    org_id: int,
+    artifacts: Any = None,
+    checksums: Iterable[str] = (),
+) -> Path:
+    """Durably keep the identifiers a committed erasure still has to remove.
+
+    The record holds ids and checksums only, next to the erasure journal and
+    outside /data, so `six-community doctor` reports it and `retry-cleanup`
+    finishes it after the storage problem is fixed.
+    """
+
+    from sixsentences_server.ops.orphan_workspace_cleanup import (  # noqa: PLC0415
+        _artifact_payload,
+    )
+
+    now = datetime.now(UTC)
+    record = {
+        "format": 1,
+        "kind": "erasure_cleanup_pending",
+        "recorded_at": now.isoformat(),
+        "org_id": org_id,
+        "artifacts": None if artifacts is None else _artifact_payload(artifacts),
+        "checksums": sorted(set(checksums)),
+        "contains_user_content": False,
+    }
+    name = f"{now:%Y%m%dT%H%M%S%fZ}-{org_id}-{secrets.token_hex(4)}.json"
+    path = pending_cleanup_directory(settings) / name
+    _write_report(path, record)
+    return path
+
+
+def pending_cleanup_count(settings: Settings) -> int:
+    """Count erasures whose file removal is still outstanding."""
+
+    directory = pending_cleanup_directory(settings)
+    return sum(1 for _ in directory.glob("*.json")) if directory.is_dir() else 0
+
+
+def _read_pending_cleanup(path: Path) -> tuple[int, Any, list[str]]:
+    from sixsentences_server.ops.orphan_workspace_cleanup import (  # noqa: PLC0415
+        _artifacts_from_payload,
+    )
+
+    record = json.loads(path.read_text(encoding="utf-8"))
+    if (
+        not isinstance(record, dict)
+        or record.get("format") != 1
+        or record.get("kind") != "erasure_cleanup_pending"
+        or record.get("contains_user_content") is not False
+        or type(record.get("org_id")) is not int
+        or not isinstance(record.get("checksums"), list)
+    ):
+        raise RuntimeError(f"invalid pending erasure cleanup {path.name}")
+    source = f"pending erasure cleanup {path.name}"
+    artifacts = (
+        None
+        if record.get("artifacts") is None
+        else _artifacts_from_payload(record["artifacts"], source=source)
+    )
+    return record["org_id"], artifacts, [str(value) for value in record["checksums"]]
+
+
+def _remaining_cleanup_paths(settings: Settings, artifacts: Any, checksums: list[str]) -> int:
+    from sixsentences_server.ops.orphan_workspace_cleanup import (  # noqa: PLC0415
+        OrphanWorkspacePurge,
+        remaining_purged_artifact_count,
+    )
+
+    remaining = 0
+    candidates = set(checksums)
+    if artifacts is not None:
+        files_only = replace(artifacts, removable_checksums=())
+        remaining += remaining_purged_artifact_count(
+            OrphanWorkspacePurge(report={}, artifacts=(files_only,)), settings
+        )
+        candidates.update(artifacts.removable_checksums)
+    if candidates:
+        with db_session() as session:
+            # A checksum a newer document adopted again is no longer the erasure's to remove.
+            adopted = set(
+                session.scalars(
+                    select(DocumentRow.checksum).where(DocumentRow.checksum.in_(candidates))
+                )
+            )
+        for checksum in candidates - adopted:
+            remaining += (settings.documents_dir / "blobs" / checksum[:2] / checksum).exists()
+            remaining += (settings.documents_dir / "text" / f"{checksum}.txt").exists()
+    return remaining
+
+
+def _remove_recorded(settings: Settings, artifacts: Any, checksums: list[str]) -> None:
+    from sixsentences_server.api.platform.privacy import (  # noqa: PLC0415
+        _cleanup_workspace_erasure_artifacts,
+    )
+    from sixsentences_server.api.shared.documents import (  # noqa: PLC0415
+        _cleanup_document_checksums,
+    )
+
+    if artifacts is not None:
+        _cleanup_workspace_erasure_artifacts(artifacts, settings)
+    _cleanup_document_checksums(checksums, settings)
+
+
+def retry_pending_cleanups(settings: Settings) -> dict[str, Any]:
+    """Finish every recorded file removal; a record goes once nothing it names is left."""
+
+    directory = pending_cleanup_directory(settings)
+    records = sorted(directory.glob("*.json")) if directory.is_dir() else []
+    finished = 0
+    for path in records:
+        org_id, artifacts, checksums = _read_pending_cleanup(path)
+        if artifacts is not None:
+            with db_session() as session:
+                if session.get(Org, org_id) is not None:
+                    raise RuntimeError(f"{path.name} names a workspace that exists")
+        if remove_with_retry(partial(_remove_recorded, settings, artifacts, checksums)) is not None:
+            continue
+        if _remaining_cleanup_paths(settings, artifacts, checksums) == 0:
+            path.unlink()
+            finished += 1
+    still_pending = len(records) - finished
+    return {
+        "format": 1,
+        "kind": "erasure_cleanup_retry",
+        "completed_at": datetime.now(UTC).isoformat(),
+        "records": len(records),
+        "finished": finished,
+        "still_pending": still_pending,
+        "contains_user_content": False,
+        "passed": still_pending == 0,
+    }
+
+
 def verify_erasure_events(settings: Settings) -> dict[str, Any]:
     """Authenticate the whole journal; warn about records a replay could not apply yet."""
     events = read_events(settings)
@@ -230,6 +397,10 @@ def _parser() -> argparse.ArgumentParser:
     verify.add_argument("--report", type=Path)
     replay = subcommands.add_parser("replay")
     replay.add_argument("--report", type=Path)
+    retry = subcommands.add_parser(
+        "retry-cleanup", help="finish the file removal of erasures whose storage failed"
+    )
+    retry.add_argument("--report", type=Path)
     return parser
 
 
@@ -238,6 +409,8 @@ def main() -> None:
     settings = get_settings()
     if args.command == "verify":
         report = verify_erasure_events(settings)
+    elif args.command == "retry-cleanup":
+        report = retry_pending_cleanups(settings)
     else:
         with db_session() as session:
             report = replay_erasure_events(session, settings=settings)
@@ -245,6 +418,8 @@ def main() -> None:
     if args.report is not None:
         _write_report(args.report, report)
     print(json.dumps(report, sort_keys=True))
+    if not report.get("passed", True):
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":

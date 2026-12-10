@@ -2,7 +2,7 @@
 
 import base64
 import binascii
-import shutil
+import logging
 from pathlib import Path
 from typing import Any
 
@@ -16,6 +16,7 @@ from sixsentences_server.acquisition.pdf import PdfTextExtractor
 from sixsentences_server.acquisition.upload import UploadError, validate_pdf_structure
 from sixsentences_server.api.context import AppContext
 from sixsentences_server.api.shared.auth import require_auth, require_session
+from sixsentences_server.api.shared.documents import _remove_tree_missing_ok
 from sixsentences_server.api.shared.entitlements import _require_capability, _require_storage
 from sixsentences_server.api.shared.projects import _owned_project, _project_event
 from sixsentences_server.api.shared.runs import _owned_run
@@ -32,7 +33,6 @@ from sixsentences_server.api.writing.helpers import (
     _writer_conflict,
     _writer_json,
     _writer_pdf_path,
-    _writer_sources_dir,
     _writer_synctex_path,
 )
 from sixsentences_server.core.auth import AuthContext
@@ -190,6 +190,17 @@ _ASSET_IMAGE_TYPES = {
     ".webp": "image/webp",
     ".gif": "image/gif",
 }
+
+
+def _remove_writer_files(doc_id: int) -> None:
+    """Remove a deleted manuscript's PDF, SyncTeX map and folder with its assets and sources."""
+    try:
+        _writer_pdf_path(doc_id).unlink(missing_ok=True)
+        _writer_synctex_path(doc_id).unlink(missing_ok=True)
+        _remove_tree_missing_ok(_writer_pdf_path(doc_id).parent / str(doc_id))
+    except OSError:
+        # The row is gone already; `six-community doctor` counts what stays behind.
+        logging.getLogger(__name__).exception("files of deleted manuscript %s remain", doc_id)
 
 
 def build_router(ctx: AppContext) -> APIRouter:
@@ -476,9 +487,7 @@ def build_router(ctx: AppContext) -> APIRouter:
                 .values(derived_from_document_id=None)
             )
             session.delete(doc)
-        _writer_pdf_path(resolved_id).unlink(missing_ok=True)
-        shutil.rmtree(_writer_assets_dir(resolved_id), ignore_errors=True)
-        shutil.rmtree(_writer_sources_dir(resolved_id), ignore_errors=True)
+        _remove_writer_files(resolved_id)
         return {"ok": True}
 
     @router.get("/writer/{doc_id}/files")

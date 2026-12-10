@@ -10,6 +10,13 @@ equivalents for Python package metadata.
 
 ### Added
 
+- `six-community doctor` reports `stored files`: document files, manuscript files and the
+  folders of interviews, figures, datasets and templates that no record owns any more,
+  and erasures that could not remove their files. It counts them without opening or
+  naming them and skips files changed in the last hour, so an upload in progress does
+  not count.
+- `six-community-erasure retry-cleanup` finishes the file removal of erasures whose
+  storage failed and exits non-zero while any of them is still pending.
 - Web extension slots for account, usage and operator features. Settings tabs of an
   extension can follow a named community tab (`after`), and sidebar and user-menu
   entries can open a settings tab instead of a page (`settingsTab`). The new slots
@@ -309,6 +316,13 @@ equivalents for Python package metadata.
 
 ### Fixed
 
+- Deleting a manuscript removes its SyncTeX file and its folder too; before, both stayed
+  on disk after the PDF, assets and sources were gone.
+- An account deletion whose files cannot be removed retries the removal and then keeps a
+  content-free record of what is left next to the erasure journal, instead of only
+  logging the failure. The answer is still a 500 that asks for operator attention;
+  `six-community doctor` reports the record until `six-community-erasure retry-cleanup`
+  has removed the files. A member's deletion handles its documents the same way.
 - Stop chat turns that waited for themselves on PostgreSQL. The streamed interview chat,
   which the web app uses, and the streamed Writer chat on linked interview evidence locked
   their own agent turn row in the egress fence for the whole provider call, so the agent's
