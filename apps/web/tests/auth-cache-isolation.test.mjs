@@ -262,7 +262,7 @@ const requestEnd = api.indexOf("\n/**", requestStart);
 assert.ok(requestStart >= 0 && requestEnd > requestStart);
 const buildRequest = new Function(
   "API_URL", "getToken", "fetch", "toApiError", "clearToken", "announce",
-  "readJsonResponse", "ApiError",
+  "readJsonResponse", "ApiError", "isLimitStatus", "announceAvailabilityError",
   compile(api.slice(requestStart, requestEnd)) + "return request;",
 );
 
@@ -282,6 +282,8 @@ for (const tokenChanged of [false, true]) {
       (event) => state.events.push(event),
       async () => { throw new Error("unexpected successful response"); },
       ApiError,
+      (status) => [402, 403, 429].includes(status),
+      () => { throw new Error("unexpected limit announcement"); },
     );
     const pending = request("/fixture").catch((error) => error);
     assert.equal(state.header, "Bearer token-a");

@@ -77,6 +77,7 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { claimedByExtension } from "@/extensions/registry";
 import { useLibrary, useLibraryWebSources, useProjects } from "@/hooks/queries";
 import { api, fileToBase64 } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
@@ -166,8 +167,10 @@ function AskButton({ doc }: { doc: LibraryDocument }) {
       void queryClient.invalidateQueries({ queryKey: ["runs"] });
       router.push(`/r/${created.public_id}`);
     },
-    onError: (error) =>
-      toast.error(error instanceof Error ? error.message : "That didn't work."),
+    onError: (error) => {
+      if (claimedByExtension(error)) return;
+      toast.error(error instanceof Error ? error.message : "That didn't work.");
+    },
   });
 
   return (

@@ -61,7 +61,7 @@ export default function UserMenu({
         <DropdownMenuItem onSelect={() => onOpenSettings("account")}>
           <Settings className="size-4" /> {isGerman ? "Einstellungen" : "Settings"}
         </DropdownMenuItem>
-        <UserMenuExtensionLinks />
+        <UserMenuExtensionLinks onOpenSettings={onOpenSettings} />
         <DropdownMenuItem onSelect={() => onOpenSettings("api-keys")}>
           <KeyRound className="size-4" /> {isGerman ? "API-Schlüssel" : "API keys"}
         </DropdownMenuItem>

@@ -1,7 +1,9 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 
+import { closeSettings, openSettings } from "@/extensions/actions";
 import type { ExtensionReplacementProps } from "@/extensions/types";
 import { apiRequest } from "@/lib/api";
 
@@ -12,11 +14,16 @@ function Marker({ name, children }: { name: string; children: string }) {
   return <span data-sample={name}>{children}</span>;
 }
 
+/** A sidebar footer entry that opens the sample usage tab, like a meter would. */
 export function SampleFooter() {
   return (
-    <p className="px-2 pb-1 text-[0.6875rem] text-muted-foreground">
+    <button
+      type="button"
+      onClick={() => openSettings("ext:sample-usage")}
+      className="block w-full px-2 pb-1 text-left text-[0.6875rem] text-muted-foreground"
+    >
       <Marker name="sidebar-footer">Sample footer note</Marker>
-    </p>
+    </button>
   );
 }
 
@@ -38,6 +45,26 @@ export function SampleAccountSection() {
     <section className="rounded-2xl border border-border p-4 text-sm">
       <Marker name="account-settings">Sample account section</Marker>
     </section>
+  );
+}
+
+/** One row of the workspace facts in the Account tab, as a term and its description. */
+export function SampleWorkspaceRow() {
+  return (
+    <div>
+      <dt className="text-muted-foreground">Sample tier</dt>
+      <dd>
+        <Marker name="account-workspace">Sample tier row</Marker>
+      </dd>
+    </div>
+  );
+}
+
+export function SampleDeletionNotice() {
+  return (
+    <p className="text-[0.75rem] leading-relaxed text-muted-foreground">
+      <Marker name="account-deletion">Sample deletion notice</Marker>
+    </p>
   );
 }
 
@@ -106,16 +133,47 @@ export function SampleSettings() {
   );
 }
 
+/** A settings tab listed after AI behavior; it closes the dialog before it opens the sample page. */
+export function SampleUsage() {
+  const router = useRouter();
+
+  return (
+    <div className="mx-auto max-w-3xl space-y-3 text-sm">
+      <Marker name="settings-usage-tab">Sample usage panel</Marker>
+      <button
+        type="button"
+        className="block underline underline-offset-4"
+        onClick={() => {
+          closeSettings();
+          router.push("/sample");
+        }}
+      >
+        Open the sample page
+      </button>
+    </div>
+  );
+}
+
+/** Lists what the sample extension observed and offers its usage tab, like a limit dialog would. */
 export function SampleOverlay() {
-  const { handledErrors, pageViews } = useSampleLog();
+  const { claimedLimits, pageViews } = useSampleLog();
   return (
     <aside
       data-sample="overlay"
       className="fixed bottom-4 left-1/2 z-50 -translate-x-1/2 rounded-xl border border-border bg-card px-4 py-2 text-xs shadow-sm"
     >
       <p>Sample overlay</p>
-      <p data-sample="handled-errors">{handledErrors.join(" ") || "none"}</p>
+      <p data-sample="claimed-limits">{claimedLimits.join(" | ") || "none"}</p>
       <p data-sample="page-views">{pageViews.join(" ")}</p>
+      {claimedLimits.length > 0 ? (
+        <button
+          type="button"
+          className="underline underline-offset-4"
+          onClick={() => openSettings("ext:sample-usage")}
+        >
+          Review the sample usage
+        </button>
+      ) : null}
     </aside>
   );
 }

@@ -62,6 +62,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { claimedByExtension } from "@/extensions/registry";
 import { useChatHistory, useModels, useWorks } from "@/hooks/queries";
 import { resolvePrivateModelId } from "@/lib/private-model-selection";
 import { track } from "@/lib/analytics";
@@ -933,7 +934,7 @@ export function useRunChat(
           message,
           webSearchQuery: variables.webSearchQuery,
         });
-        toast.error(message);
+        if (!claimedByExtension(error)) toast.error(message);
       }
     },
     onSettled: (_data, _error, variables) => {
@@ -1637,10 +1638,12 @@ function SearchProposalCard({
       void queryClient.invalidateQueries({ queryKey: ["runs"] });
       router.push(`/r/${created.public_id}`);
     },
-    onError: (error) =>
+    onError: (error) => {
+      if (claimedByExtension(error)) return;
       toast.error(
         error instanceof Error ? error.message : "The search could not start.",
-      ),
+      );
+    },
   });
   return (
     <div className="flex gap-3">

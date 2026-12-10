@@ -10,6 +10,23 @@ equivalents for Python package metadata.
 
 ### Added
 
+- Web extension slots for account, usage and operator features. Settings tabs of an
+  extension can follow a named community tab (`after`), and sidebar and user-menu
+  entries can open a settings tab instead of a page (`settingsTab`). The new slots
+  `account-workspace` (rows after the Workspace facts of the Account tab) and
+  `account-deletion` (a notice in the account deletion confirmation) join the existing
+  ones. `openSettings` and `closeSettings` from `@/extensions/actions` open and close the
+  settings dialog. `useExtensionAccount` from `@/extensions/account` and `accountField`
+  from `@/extensions/account-fields` read the `/auth/me` payload, including the fields
+  API extensions add, as frozen and typed values; overlay pages below `src/app/(app)/`
+  render inside the workspace shell. The limit handler `onLimit` replaces `onApiError`:
+  it receives every 402, 403 and 429 answer to a signed-in request as a frozen
+  `ExtensionLimit` with status, code, message and all detail fields, and a limit it
+  claims skips the community notice for 402 and the error toasts of the actions that
+  usually meet limits, which ask `claimedByExtension(error)`. Unknown contribution
+  names, missing labels or components and unknown tab targets now fail the build.
+  Without an extension every page, tab, menu, slot and notice stays as before; the
+  sample overlay uses every contribution, and the opt-in build test builds it.
 - Extension routers can be marked internal (`RouterSpec(..., internal=True)`): they serve calls between
   deployables on the backend network only. Startup refuses an internal route that any gateway rule would
   match, so the gateway answers it with 404; the extension authenticates its callers itself.
@@ -24,7 +41,7 @@ equivalents for Python package metadata.
   `restore.sh` stop the autoscaler while they stop the application. CI tests, builds and
   scans it in the `Autoscaler service (Go)` job.
 - Web extension registry. A deployment can add navigation entries, settings tabs,
-  components in named slots, overlays, a handler for HTTP 402 answers, page-view
+  components in named slots, overlays, a handler for limit answers, page-view
   reporting and new pages to the web app without changing community files.
   `SIX_WEB_EXTENSIONS` selects the extension module at build time through a
   Turbopack alias; the community build selects the empty

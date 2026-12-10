@@ -115,8 +115,13 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       setMobileOpen(false);
       openSettings(tab);
     };
+    const onCloseSettings = () => setSettings((current) => ({ ...current, open: false }));
     window.addEventListener("six:open-settings", onOpenSettings);
-    return () => window.removeEventListener("six:open-settings", onOpenSettings);
+    window.addEventListener("six:close-settings", onCloseSettings);
+    return () => {
+      window.removeEventListener("six:open-settings", onOpenSettings);
+      window.removeEventListener("six:close-settings", onCloseSettings);
+    };
   }, [openSettings]);
 
   return (

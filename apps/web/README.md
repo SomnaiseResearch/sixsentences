@@ -117,9 +117,9 @@ development or hosted infrastructure.
 
 ## Deployment extensions
 
-A deployment can add navigation entries, settings tabs, components in named
-slots, replacements for named community visuals, overlays, a handler for HTTP
-402 answers, page-view reporting and new pages without changing community
+A deployment can add pages, navigation entries, settings tabs, components in
+named slots, replacements for named community visuals, overlays, a handler for
+the limit answers of the API and page-view reporting without changing community
 files. An extension is chosen at build time; the community build selects
 `src/extensions/none.ts`, which exports an empty list, so nothing changes
 without one.
@@ -159,29 +159,84 @@ The module exports `webExtensions: readonly WebExtension[]`; the contract is in
 
 | Contribution | Where it appears |
 | --- | --- |
-| `nav` | `sidebar`: after the workspace destinations; `user-menu`: after Settings. In-app paths only; `visible(account)` receives a frozen copy of the `/auth/me` payload, fields of API extensions included |
-| `settingsTabs` | after the community tabs; ids look like `ext:example` and open through the `six:open-settings` event |
-| `slots` | `sidebar-footer` (above the user menu), `user-menu-subtitle` (inline text after the role, inside the menu button), `header-end` (compact header), `account-settings` (before the danger zone), `account-rights` (account controls of the re-acceptance gate), `legal-documents` (end of the Legal tab), `reacceptance-links` (footer of the re-acceptance gate) |
+| `nav` | `sidebar`: after the workspace destinations; `user-menu`: after Settings. An entry opens either an in-app path (`href`) or the settings dialog at a community or extension tab (`settingsTab`); an entry for an extension tab the account may not see stays hidden. `visible(account)` receives a copy of the `/auth/me` payload, frozen with its nested values, fields of API extensions included |
+| `settingsTabs` | after the community tab named by `after` (`account`, `assistant`, `api-keys`, `integrations`, `team`, `webhooks` or `legal`), or after the last one; tabs placed after the same tab follow their `order`. Ids look like `ext:example`; a tab also opens through `openSettings` and the `six:open-settings` event, and its panel gives way to a short notice when it fails |
+| `slots` | the named places in the table below, in `order` |
 | `replacements` | render instead of a community visual: `auth-artwork` (the artwork panel of the sign-in, registration and password pages; default: the CSS moss field) and `agent-activity` (the indicator while an agent works; default: the CSS activity orb). One replacement per slot; it receives the `className` the default gets, and the default takes its place again when it fails. Without a replacement the default renders as if there were no slot |
-| `overlays` | mounted once in the signed-in workspace |
-| `onApiError` | sees every HTTP 402 answer that would show the default notice; returning true skips the notice. `apiRequest` from `@/lib/api` calls the API with the same session handling |
+| `overlays` | mounted once in the signed-in workspace, for example a dialog that a limit handler opens |
+| `onLimit` | sees the limit answers of the API before the community reacts; see [Limit answers](#limit-answers) |
 | `analytics.pageView` | receives the path of each workspace page, ids of opened items included, without query or fragment; the Legal tab then says that an extension receives page paths |
+
+| Slot | Place; without a contribution nothing renders there |
+| --- | --- |
+| `sidebar-footer` | above the user menu at the bottom of the sidebar |
+| `user-menu-subtitle` | inline text after the role, inside the user-menu button |
+| `header-end` | end of the compact header shown while the sidebar is closed |
+| `account-settings` | Account tab, after the account data controls and before the danger zone |
+| `account-workspace` | Account tab, after the facts of the Workspace section; a contribution renders one `<div>` holding a `<dt>` and a `<dd>` |
+| `account-deletion` | the confirmation of an account deletion, after its description, in the Account tab and in the account controls of the re-acceptance gate |
+| `account-rights` | account controls of the re-acceptance gate, after the data controls |
+| `legal-documents` | end of the Legal tab |
+| `reacceptance-links` | footer of the re-acceptance gate |
+
+An overlay page below `src/app/(app)/` renders inside the signed-in workspace
+shell like the community pages, with the sidebar, the settings dialog and the
+overlays; it decides itself whom it serves, for example with `accountField`.
+Extension code reaches the workspace through these helpers:
+
+| Helper | Module | Purpose |
+| --- | --- | --- |
+| `apiRequest(path, init)` | `@/lib/api` | JSON request below the API base with the session token of the client, sign-out on 401 and limit handling |
+| `openSettings(tab)`, `closeSettings()` | `@/extensions/actions` | open the settings dialog at a community or extension tab, or close it, for example before a tab opens a page |
+| `useExtensionAccount()` | `@/extensions/account` | the signed-in `/auth/me` payload, frozen with its nested values and including the fields of API extensions, or null |
+| `accountField(account, name, accepts)` | `@/extensions/account-fields` | one field of that payload, typed by the type guard `accepts`; undefined when the field is missing or `accepts` rejects it. The module has no client directive, so `visible` and server code can use it too |
+| `claimedByExtension(error)` | `@/extensions/registry` | true when a limit handler claimed this error |
 
 Sidebar entries and the `sidebar-footer` slot also render in the mobile
 navigation sheet while it is open. Each contribution renders inside an error
 boundary, so a failing component disappears on its own and is logged.
-Duplicate ids, paths outside the app, malformed tab ids, unknown slots, a
-second replacement for one slot and non-numeric orders fail the build.
-Replacements are often heavier than the defaults they replace; load such a
-component with `next/dynamic` from a `"use client"` module, so its code is
-fetched only where it renders. Extension modules are evaluated on the
-server too, and the API client imports the registry and with it the extension
-module, so extension code may use `@/lib/api` only inside functions, must not
-touch browser globals at module scope, and nothing but the registry should
-import the extension module itself. The selection is a Turbopack alias and
-applies to Turbopack builds, the default.
+Duplicate ids, unknown contribution names, missing labels or components,
+icons that are no components, paths outside the app, entries with both or
+neither of `href` and `settingsTab`, malformed tab ids, unknown community tabs,
+unknown slots, a second replacement for one slot and non-numeric orders fail
+the build. Replacements are often heavier than the
+defaults they replace; load such a component with `next/dynamic` from a
+`"use client"` module, so its code is fetched only where it renders. Extension
+modules are evaluated on the server too, and the API client imports the
+registry and with it the extension module, so extension code may use
+`@/lib/api` and `@/extensions/account` only inside functions and components,
+must not touch browser globals at module scope, and nothing but the registry
+should import the extension module itself. The selection is a Turbopack alias
+and applies to Turbopack builds, the default.
 
-`tests/fixtures/web-extension` holds a sample overlay with a manifest;
+### Limit answers
+
+The API answers a request that meets a limit with HTTP 402, 403 or 429: the
+community API sends 403 when the workspace lacks a capability and 429 for
+capacity, concurrency and rate limits, and an API extension may answer its own
+limits with 402. Each such answer to a signed-in request of the current
+session goes to the `onLimit` handlers in the order of the extensions, before
+the community reacts. A handler receives a frozen `ExtensionLimit` with the
+`status`, the stable `code` of the answer or null, the `message` the community
+would show, `fields`, a copy of every field of the answer's detail, frozen with
+its nested values (fields an API extension adds included; their text is not
+checked), and the `error` the caller receives. Answers about missing
+permissions arrive with 403 as well, so a handler claims only the codes it
+knows. Every answer is offered, including those of background refreshes, so a
+handler presents a limit once rather than once per answer.
+
+A handler that returns true claims the limit and presents it itself, for
+example by opening an overlay dialog. The community then skips its notice for
+402, and the actions that usually meet limits skip their own error toast:
+starting a search or a question about a document, an answer in a run chat, a
+report, a figure render, a living review and its monitor, adding a member and
+creating an API key. Components check this with `claimedByExtension(error)`.
+Other statuses, declined limits and handlers that throw (they are logged)
+leave everything as it is: the notice for 402 and the toast of the caller.
+Without an extension nothing is claimed.
+
+`tests/fixtures/web-extension` holds a sample overlay with a manifest that uses
+every contribution, slot and helper, including a page for operators;
 `SIX_WEB_EXTENSION_BUILD=1 node --test tests/extensions-overlay-build.test.mjs`
 builds the app with it, which installs the declared package from the npm
 registry.

@@ -821,7 +821,7 @@ export default function Sidebar({ onToggle, onOpenSettings, onNavigate }: Sideba
           {isGerman ? "Bibliothek" : "Library"}
         </button>
       </div>
-      <SidebarExtensionLinks onNavigate={onNavigate} />
+      <SidebarExtensionLinks onNavigate={onNavigate} onOpenSettings={onOpenSettings} />
       </div>
 
       {/* Projects (expandable folders, drop targets for runs) */}

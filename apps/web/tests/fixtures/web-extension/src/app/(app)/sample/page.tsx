@@ -27,6 +27,9 @@ export default function SamplePage() {
         <Button type="button" variant="outline" onClick={() => call("/sample/default-limit")}>
           Trigger a default limit
         </Button>
+        <Button type="button" variant="outline" onClick={() => call("/sample/quota-limit")}>
+          Trigger a claimed quota
+        </Button>
       </div>
       <p data-sample="outcome">{outcome}</p>
     </section>

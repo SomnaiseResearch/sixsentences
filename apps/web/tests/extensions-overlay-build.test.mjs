@@ -27,6 +27,11 @@ const SAMPLE_MARKERS = [
   "Sample extension page",
   "Sample artwork",
   "Sample activity",
+  "Sample usage panel",
+  "Sample tier row",
+  "Sample deletion notice",
+  "Sample operator console",
+  "sample_quota",
 ];
 const PROJECT_FILES = ["package.json", "package-lock.json"];
 
@@ -74,10 +79,10 @@ test(
         env: { ...process.env, ...BUILD_ENVIRONMENT },
       });
 
-      const routes = Object.values(
-        JSON.parse(readFileSync(join(app, ".next", "app-path-routes-manifest.json"), "utf8")),
-      );
-      assert.ok(routes.includes("/sample"), "the overlay page is routed");
+      const routes = JSON.parse(readFileSync(join(app, ".next", "app-path-routes-manifest.json"), "utf8"));
+      for (const page of ["sample", "sample-operator"]) {
+        assert.equal(routes[`/(app)/${page}/page`], `/${page}`, `the overlay page /${page} renders inside the app shell`);
+      }
       const client = clientChunks(app);
       for (const marker of SAMPLE_MARKERS) assert.ok(client.includes(marker), marker);
     } finally {

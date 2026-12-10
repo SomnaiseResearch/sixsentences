@@ -29,6 +29,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
+import { claimedByExtension } from "@/extensions/registry";
 import { useModels } from "@/hooks/queries";
 import { api } from "@/lib/api";
 import { formatDate, formatNumber } from "@/lib/format";
@@ -124,8 +125,10 @@ export default function LivingResearchPanel({ runId }: { runId: number }) {
       void invalidate();
       void queryClient.invalidateQueries({ queryKey: ["run", String(runId)] });
     },
-    onError: (error) =>
-      toast.error(error instanceof Error ? error.message : "Settings could not be saved."),
+    onError: (error) => {
+      if (claimedByExtension(error)) return;
+      toast.error(error instanceof Error ? error.message : "Settings could not be saved.");
+    },
   });
   const refresh = useMutation({
     mutationFn: (scope: "delta" | "full") => api.refreshLiving(runId, scope),
@@ -134,8 +137,10 @@ export default function LivingResearchPanel({ runId }: { runId: number }) {
       void invalidate();
       router.push(`/r/${result.public_id}`);
     },
-    onError: (error) =>
-      toast.error(error instanceof Error ? error.message : "Refresh could not start."),
+    onError: (error) => {
+      if (claimedByExtension(error)) return;
+      toast.error(error instanceof Error ? error.message : "Refresh could not start.");
+    },
   });
 
   const update = (patch: Partial<LivingResearchWorkspace>) => {
