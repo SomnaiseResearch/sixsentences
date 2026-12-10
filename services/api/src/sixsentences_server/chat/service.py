@@ -121,6 +121,7 @@ from sixsentences_server.core.entitlements import (
     EntitlementError,
     check_capability,
     check_storage_available,
+    record_with_policy,
 )
 from sixsentences_server.core.evidence_type import (
     filter_primary_research,
@@ -8017,6 +8018,7 @@ def answer_question(
 
     # attribute chat LLM spend to this run (shows up in /runs/{id}/usage)
     def _sink(usage: LLMUsage) -> None:
+        failure = record_with_policy(session, run.org_id, spend_usd=usage.cost_usd)
         session.add(
             LLMCallRow(
                 org_id=run.org_id,
@@ -8031,6 +8033,8 @@ def answer_question(
                 duration_ms=usage.duration_ms,
             )
         )
+        if failure is not None:
+            raise failure
 
     # API actions already install the central idempotent cost sink. Preserve
     # that attribution instead of replacing its action id with a legacy

@@ -8,8 +8,10 @@ exception text. Hooks that add or remove data never lose it quietly: account
 fields, export tables, erasure participants and journal replays that raise,
 collide or answer the wrong shape stop the request or the command with an
 ``ExtensionError`` that names the extension, and the transaction they ran in is
-rolled back. Without enabled extensions every function here returns the
-community decision without opening a session.
+rolled back. Model access fails closed too: a decision that fails keeps the
+locked models locked. A mail layout that fails falls back to the community
+layout, so the mail still goes out. Without enabled extensions every function
+here returns the community decision without opening a session.
 """
 
 from __future__ import annotations
@@ -19,7 +21,7 @@ import json
 import logging
 import re
 from collections.abc import Callable, Mapping
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from sqlalchemy.orm import Session
 
@@ -27,16 +29,25 @@ from sixsentences_server import extensions
 from sixsentences_server.config import Settings, get_settings
 from sixsentences_server.core.db import Org, User, db_session
 from sixsentences_server.extensions import (
+    AccountOrigin,
     ErasureBlocker,
     ExtensionError,
+    ModelAccess,
     SignupAttempt,
     SignupDecision,
 )
 from sixsentences_server.ops.erasure_ledger import ErasureEvent
 
+if TYPE_CHECKING:
+    from sixsentences_server.core.auth import AuthContext
+    from sixsentences_server.mail.templates import MailLayout
+
 logger = logging.getLogger(__name__)
 
 CHECK_UNAVAILABLE = ErasureBlocker(503, "erasure_check_unavailable")
+_MAIL_PARTS = ("title", "intro", "action_label", "action_url")
+COMMUNITY_MODEL_ACCESS = ModelAccess(unlocked=True, scope="community")
+RESTRICTED_MODEL_ACCESS = ModelAccess(unlocked=False, scope="restricted")
 _TABLE_NAME = re.compile(r"^[a-z][a-z0-9_]{0,62}$")
 
 
@@ -126,6 +137,144 @@ def _decide(
         )
         return SignupDecision.DENY
     return decision
+
+
+def login_allowed(session: Session, user: User) -> bool:
+    """Whether every enabled extension lets ``user`` sign in now.
+
+    The community asks once the credentials are verified. A check that raises or
+    answers anything but True or False refuses the sign-in and is logged.
+    """
+    for extension in extensions.loaded():
+        if extension.login_allowed is None:
+            continue
+        try:
+            answer = extension.login_allowed(session, user)
+        except Exception as exc:
+            logger.error(
+                "the login gate of extension %r failed (%s); the sign-in is refused",
+                extension.name,
+                type(exc).__name__,
+            )
+            return False
+        if answer is not True:
+            if answer is not False:
+                logger.error(
+                    "the login gate of extension %r answered %s; the sign-in is refused",
+                    extension.name,
+                    type(answer).__name__,
+                )
+            return False
+    return True
+
+
+def account_created(session: Session, user: User, origin: AccountOrigin) -> None:
+    """Let enabled extensions add their rows for a new account, in its transaction.
+
+    A hook that raises or returns anything but None stops the creation with an
+    ``ExtensionError`` that names the extension, and the transaction rolls back.
+    """
+    for extension in extensions.loaded():
+        if extension.account_created is None:
+            continue
+        try:
+            answer = extension.account_created(session, user, origin)
+        except Exception as exc:
+            raise ExtensionError(
+                f"extension {extension.name!r} could not take part in creating account "
+                f"{user.id}: {exc}"
+            ) from exc
+        if answer is not None:
+            if inspect.iscoroutine(answer) or inspect.isgenerator(answer):
+                answer.close()
+            raise ExtensionError(
+                f"extension {extension.name!r} returned {type(answer).__name__} from "
+                f"account_created for account {user.id}; it adds its rows and returns None"
+            )
+
+
+def model_access(ctx: AuthContext, session: Session | None = None) -> ModelAccess:
+    """Which chat models the account may use: what an enabled extension decides, or every one.
+
+    Without a provider no session is opened. A provider decides in a savepoint of
+    ``session``, or in a short session of its own, so a failure leaves the
+    caller's transaction usable; one that raises or answers something other than
+    a ModelAccess keeps the locked models locked.
+    """
+    provided = extensions.model_access()
+    if provided is None:
+        return COMMUNITY_MODEL_ACCESS
+    name, decide = provided
+    if session is None:
+        with db_session() as own:
+            return _decide_model_access(name, decide, own, ctx)
+    return _decide_model_access(name, decide, session, ctx)
+
+
+def _decide_model_access(
+    name: str,
+    decide: Callable[[Session, AuthContext], ModelAccess],
+    session: Session,
+    ctx: AuthContext,
+) -> ModelAccess:
+    """Ask one provider in a savepoint; a failure or another answer restricts the account."""
+    session.flush()
+    try:
+        with session.begin_nested():
+            access = decide(session, ctx)
+    except Exception as exc:
+        logger.error(
+            "the model access of extension %r failed (%s); locked models stay locked",
+            name,
+            type(exc).__name__,
+        )
+        return RESTRICTED_MODEL_ACCESS
+    if not isinstance(access, ModelAccess):
+        logger.error(
+            "the model access of extension %r answered %s; locked models stay locked",
+            name,
+            type(access).__name__,
+        )
+        return RESTRICTED_MODEL_ACCESS
+    return access
+
+
+def mail_html(layout: MailLayout) -> str | None:
+    """The HTML an enabled extension lays a community mail out with, or None for the community's.
+
+    A layout that raises, answers something other than a string or leaves out a
+    part of the mail is logged with the extension name, and the community layout
+    is used, so the mail still goes out with the community's texts.
+    """
+    provided = extensions.mail_layout()
+    if provided is None:
+        return None
+    name, render = provided
+    try:
+        html = render(layout)
+    except Exception as exc:
+        logger.error(
+            "the mail layout of extension %r failed (%s); the community layout is used",
+            name,
+            type(exc).__name__,
+        )
+        return None
+    if not isinstance(html, str):
+        logger.error(
+            "the mail layout of extension %r answered %s; the community layout is used",
+            name,
+            type(html).__name__,
+        )
+        return None
+    missing = [part for part in _MAIL_PARTS if getattr(layout, part) not in html]
+    if missing:
+        logger.error(
+            "the mail layout of extension %r leaves out %s; the community layout is used",
+            name,
+            ", ".join(missing),
+        )
+        return None
+    return html
 
 
 def account_fields(session: Session, user: User, payload: Mapping[str, Any]) -> dict[str, Any]:

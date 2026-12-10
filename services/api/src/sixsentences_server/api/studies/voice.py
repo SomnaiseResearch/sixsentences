@@ -395,7 +395,8 @@ def build_router(ctx: AppContext) -> APIRouter:
                 if body.max_session_minutes > plan_minutes:
                     raise _http_402(
                         EntitlementError(
-                            f"{plan.name}: live interviews are limited to {plan_minutes} minutes per session."
+                            f"{plan.name}: live interviews are limited to {plan_minutes} minutes per session.",
+                            details={"profile": str(plan.tier)},
                         )
                     )
             _require_valid_voice_study_limits(
@@ -554,6 +555,7 @@ def build_router(ctx: AppContext) -> APIRouter:
                         if row.language == "de"
                         else "The available AI capacity cannot currently cover a 30-minute spoken interview. Add capacity or try again later.",
                         code="capacity_exhausted",
+                        details={"profile": str(plan.tier)},
                     )
                 authorized_minutes = min(authorized_minutes, affordable_minutes)
                 reserved_units = interview_live_minutes_cost(authorized_minutes * 60000, plan)

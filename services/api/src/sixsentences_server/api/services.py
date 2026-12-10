@@ -33,6 +33,7 @@ from sixsentences_server.extensions import ExtensionError, RouterSpec
 RouterFactory = Callable[[AppContext], APIRouter]
 Installer = Callable[[FastAPI], None]
 ExtensionRouter = tuple[str, RouterSpec]
+Operation = tuple[str, str]
 
 _PATH_PARAMETER = re.compile(r"\{[^{}:]+(?::([^{}]+))?\}")
 _PROBE_WORDS = ("probe", "1")
@@ -140,11 +141,13 @@ def create_deployable_app(name: str) -> FastAPI:
 
 @lru_cache(maxsize=1)
 def contract_app() -> FastAPI:
-    """Every community route on a bare application, for documents that describe the API.
+    """Every route API keys may reach on a bare application, for documents that describe the API.
 
     A deployable serves only part of the API, but the public OpenAPI document it
-    publishes must still cover every operation. Extension routes are left out:
-    API keys cannot call them, so that document has nothing to say about them.
+    publishes must still cover every operation. Beside the community routes it
+    holds the routes of enabled extensions that open operations to API keys;
+    ``app.state.extension_operations`` names the extension behind each of their
+    operations and ``app.state.internal_operations`` holds those of internal routers.
     """
     app = FastAPI(
         title="SixSentences_ API",
@@ -153,11 +156,26 @@ def contract_app() -> FastAPI:
         redoc_url=None,
         openapi_url=None,
     )
-    return _assemble(app, tuple(SERVICES))
+    routers = tuple(
+        (extension.name, spec)
+        for extension in extensions.loaded()
+        if extension.api_key_scopes
+        for spec in extension.routers
+    )
+    operations: dict[Operation, str] = {}
+    internal: set[Operation] = set()
+    app = _assemble(app, tuple(SERVICES), routers, operations, internal)
+    app.state.extension_operations = operations
+    app.state.internal_operations = frozenset(internal)
+    return app
 
 
 def _assemble(
-    app: FastAPI, services: Sequence[str], routers: Sequence[ExtensionRouter] = ()
+    app: FastAPI,
+    services: Sequence[str],
+    routers: Sequence[ExtensionRouter] = (),
+    operations: dict[Operation, str] | None = None,
+    internal: set[Operation] | None = None,
 ) -> FastAPI:
     ctx = build_context(app)
     selected = set(services)
@@ -174,7 +192,7 @@ def _assemble(
             for install in SERVICES[service][1]:
                 install(app)
     if routers:
-        app.router.routes.extend(_extension_routes(ctx, routers))
+        app.router.routes.extend(_extension_routes(ctx, routers, operations, internal))
     return app
 
 
@@ -183,8 +201,8 @@ def _extension_routers(deployable: str | None) -> tuple[ExtensionRouter, ...]:
 
     Every extension router and gateway rule is checked, not only the selected
     ones, so a contribution that no deployable or gateway could use stops each
-    process instead of going missing. So are the legal gate exemptions and the
-    legal documents an extension provides.
+    process instead of going missing. So are the legal gate exemptions, the
+    legal documents and the API key scopes an extension provides.
     """
     all_rules()
     _check_legal_gate_exemptions()
@@ -202,6 +220,7 @@ def _extension_routers(deployable: str | None) -> tuple[ExtensionRouter, ...]:
                 )
             if deployable is None or spec.deployable == deployable:
                 selected.append((extension.name, spec))
+    _check_api_key_scopes()
     return tuple(selected)
 
 
@@ -226,6 +245,44 @@ def _check_legal_gate_exemptions() -> None:
                 )
 
 
+def _check_api_key_scopes() -> None:
+    """Fail unless every operation an extension opens to API keys is a public route of its own.
+
+    A community operation, session-only ones included, stays as the community
+    made it; an operation no route of the extension answers could not be called,
+    and one of an internal router is one the gateway never sends.
+    """
+    opened = [
+        (extension.name, method, path)
+        for extension in extensions.loaded()
+        for method, path in extension.api_key_scopes
+    ]
+    if not opened:
+        return
+    community = _community_routes()
+    for owner, method, path in opened:
+        for probe in _probe_paths(path):
+            scope = _probe_scope(method, probe)
+            if any(route.matches(scope)[0] is Match.FULL for route in community):
+                raise ExtensionError(
+                    f"extension {owner!r} opens {method} {path} to API keys, but that is a "
+                    "community operation; an extension opens only its own routes"
+                )
+    app = contract_app()
+    served = app.state.extension_operations
+    for owner, method, path in opened:
+        if served.get((method, path)) != owner:
+            raise ExtensionError(
+                f"extension {owner!r} opens {method} {path} to API keys, but no route of "
+                "that extension answers it"
+            )
+        if (method, path) in app.state.internal_operations:
+            raise ExtensionError(
+                f"extension {owner!r} opens {method} {path} to API keys, but an internal "
+                "router serves it; API keys reach only routes the gateway sends"
+            )
+
+
 def _check_legal_documents() -> None:
     """Fail at startup if the legal documents of an extension cannot name their versions."""
     providers = [e.name for e in extensions.loaded() if e.legal_documents is not None]
@@ -239,13 +296,19 @@ def _check_legal_documents() -> None:
         ) from exc
 
 
-def _extension_routes(ctx: AppContext, routers: Sequence[ExtensionRouter]) -> list[BaseRoute]:
+def _extension_routes(
+    ctx: AppContext,
+    routers: Sequence[ExtensionRouter],
+    operations: dict[Operation, str] | None = None,
+    internal: set[Operation] | None = None,
+) -> list[BaseRoute]:
     """Build extension routers and refuse a route that could not run.
 
     A route runs only if no route mounted before it answers its requests, the
     community routes of every deployable included, and if the gateway sends
     those requests to the deployable it is mounted on, or for an internal
-    router nowhere.
+    router nowhere. ``operations`` receives the extension behind each operation
+    built and ``internal`` the operations of internal routers.
     """
     taken: list[tuple[str, BaseRoute]] = [("the community", route) for route in _community_routes()]
     built: list[BaseRoute] = []
@@ -266,6 +329,11 @@ def _extension_routes(ctx: AppContext, routers: Sequence[ExtensionRouter]) -> li
                 _check_gateway(owner, spec.deployable, route)
             taken.append((f"extension {owner!r}", route))
             built.append(route)
+            for method in _methods(route):
+                if operations is not None:
+                    operations[(method, route.path)] = owner
+                if internal is not None and spec.internal:
+                    internal.add((method, route.path))
     return built
 
 

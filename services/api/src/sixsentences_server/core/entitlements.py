@@ -1,9 +1,11 @@
 """Enforce community resource and provider-safety limits at the API boundary.
 
 Every limit trip raises `EntitlementError` with an explicit machine-readable code.
-Feature gates come from the community profile; consumption is a local capacity meter.
+Feature gates come from the workspace's profile; consumption is a local capacity meter.
 Usage is summed live from the workspace's active capacity ledger rows, so
-enforcement is always against live state. Usage windows renew from the workspace anchor.
+enforcement is always against live state. The usage policy (``core/usage_policy.py``)
+gives the profile, the weights, the usage window and the allowance, and learns of
+every ledger row right before it is written.
 
 Charging discipline: a scope-aware reservation is checked and recorded before
 work starts; volume-priced parts settle continuously against that reservation.
@@ -11,19 +13,19 @@ Provider spend is governed by a persistent action id, so a retry, resume or
 worker restart never resets the economic safety boundary.
 """
 
-import calendar
 import math
 import secrets
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import ROUND_CEILING, Decimal
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, cast
 
 from sqlalchemy import Numeric, func, select, update
 from sqlalchemy import cast as sql_cast
 from sqlalchemy.engine import CursorResult
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, SessionTransaction, object_session
 
 from sixsentences_server.config import get_settings
 from sixsentences_server.core.db import (
@@ -54,9 +56,15 @@ from sixsentences_server.core.plans import (
     Capability,
     Plan,
     capacity_profile,
-    get_plan,
     screening_credits,
 )
+from sixsentences_server.core.usage_policy import (
+    COMMUNITY_USAGE_POLICY,
+    Allowance,
+    profile_allowance,
+    usage_policy,
+)
+from sixsentences_server.extensions import ExtensionError
 from sixsentences_server.llm.base import LLMUsage
 from sixsentences_server.llm.pool import LLMPool
 from sixsentences_server.ops.status import require_storage_capacity
@@ -129,69 +137,124 @@ _LEGACY_FEATURE_CAPABILITY = {
 
 
 class EntitlementError(RuntimeError):
-    """An actionable limit category, independent of translated display wording."""
+    """An actionable limit category, independent of translated display wording.
+
+    ``details`` names what the limit concerns, such as the workspace's
+    ``profile`` and a ``capability`` it lacks, for the usage policy that answers
+    the limit; clients see it only when that policy adds it to its answer.
+    """
 
     def __init__(
         self,
         message: str,
         *,
         code: str = "entitlement_limit",
+        details: Mapping[str, str] | None = None,
     ) -> None:
         super().__init__(message)
         self.code = code
+        self.details: Mapping[str, str] = MappingProxyType(dict(details or {}))
 
 
 def plan_for_org(org: Org) -> Plan:
-    return get_plan(org.plan)
+    """Return the profile the usage policy gives the workspace."""
+    return usage_policy().profile(org)
 
 
-def _anchored_month(org: Org, year: int, month: int) -> datetime:
-    anchor = org.capacity_cycle_anchor or org.created_at
-    if anchor.tzinfo is None:
-        anchor = anchor.replace(tzinfo=UTC)
-    day = min(anchor.day, calendar.monthrange(year, month)[1])
-    return anchor.replace(year=year, month=month, day=day)
+def _profile(plan: Plan, **details: str) -> dict[str, str]:
+    """The details of a limit of ``plan``: its profile name and ``details``."""
+    return {"profile": str(plan.tier), **details}
 
 
-def _shift_month(year: int, month: int, offset: int) -> tuple[int, int]:
-    absolute = year * 12 + (month - 1) + offset
-    return (absolute // 12, absolute % 12 + 1)
-
-
-def usage_cycle(org: Org, *, now: datetime | None = None) -> tuple[datetime, datetime]:
-    """Return the active monthly operator-managed usage window."""
+def usage_cycle(org: Org, *, now: datetime | None = None) -> tuple[datetime, datetime | None]:
+    """Return the start and end of the workspace's usage window; an end of None never comes."""
     current = now or datetime.now(UTC)
     if current.tzinfo is None:
         current = current.replace(tzinfo=UTC)
-    start = _anchored_month(org, current.year, current.month)
-    if start > current:
-        year, month = _shift_month(current.year, current.month, -1)
-        start = _anchored_month(org, year, month)
-    end_year, end_month = _shift_month(start.year, start.month, 1)
-    return (start, _anchored_month(org, end_year, end_month))
+    return usage_policy().window(org, current)
 
 
-def _usage_cycle_for_org_id(session: Session, org_id: int) -> tuple[datetime, datetime]:
+def _usage_cycle_for_org_id(session: Session, org_id: int) -> tuple[datetime, datetime | None]:
     org = session.get(Org, org_id)
     if org is None:
         raise EntitlementError("The workspace no longer exists.")
     return usage_cycle(org)
 
 
+def _allowance(session: Session | None, org: Org, plan: Plan | None = None) -> Allowance:
+    """What the usage policy allows the workspace now, asked within the caller's ``session``.
+
+    An extension's policy is never asked from a session of its own, where it
+    could wait on rows the caller holds; the community policy needs no session.
+    """
+    policy = usage_policy()
+    profile = plan or plan_for_org(org)
+    if policy is COMMUNITY_USAGE_POLICY:
+        return profile_allowance(profile)
+    if session is None:
+        raise RuntimeError(f"the allowance of workspace {org.id} was asked outside a session")
+    return policy.allowance(session, org, profile)
+
+
+def record_with_policy(
+    session: Session, org_id: int, *, units: int = 0, spend_usd: float = 0.0
+) -> ExtensionError | None:
+    """Tell the usage policy of a ledger row about to be written, returning its failure.
+
+    The policy records in a savepoint, so a policy that fails leaves none of its
+    writes behind whatever the caller does next. A unit charge then stops;
+    provider spend, already paid, is written before the failure is raised. The
+    community policy records nothing and needs no savepoint.
+    """
+    policy = usage_policy()
+    if policy is COMMUNITY_USAGE_POLICY:
+        return None
+    try:
+        with _savepoint(session):
+            policy.record(session, org_id, units=units, spend_usd=spend_usd)
+    except ExtensionError as exc:
+        return exc
+    return None
+
+
+def _savepoint(session: Session) -> SessionTransaction:
+    """A savepoint nested in the caller's transaction.
+
+    pysqlite opens a transaction only before a write, and a savepoint opened
+    outside one commits when it is released, so on SQLite the caller's write
+    transaction begins first, as the ledger row would begin it a moment later.
+    """
+    connection = session.connection()
+    if connection.dialect.name == "sqlite":
+        driver = connection.connection.dbapi_connection
+        if not getattr(driver, "in_transaction", True):
+            connection.exec_driver_sql("BEGIN IMMEDIATE")
+    return session.begin_nested()
+
+
+def _units_available(allowance: Allowance, used: int, reserved: int) -> int:
+    """Units left for new work: the window's unused units, then the extra, minus holds."""
+    assert allowance.included_units is not None
+    return max(0, allowance.included_units - used) + allowance.extra_units - reserved
+
+
 def capacity_budget_for_org(org: Org, plan: Plan | None = None) -> int | None:
-    """Return the local workflow-unit ceiling; ``None`` means unmetered."""
-    return (plan or plan_for_org(org)).monthly_credits
+    """Return the workflow units the window includes; ``None`` means unmetered."""
+    return _allowance(object_session(org), org, plan).included_units
 
 
 def ai_cost_budget_for_org(org: Org, plan: Plan | None = None) -> float:
-    """Return the recurring operator-owned provider-spend ceiling."""
-    return (plan or plan_for_org(org)).monthly_ai_cost_usd
+    """Return the provider spend the window includes."""
+    return _allowance(object_session(org), org, plan).included_spend_usd
 
 
 def ai_cost_remaining_for_org(session: Session, org: Org, plan: Plan | None = None) -> float:
-    """Return uncommitted provider-spend capacity in the current window."""
-    resolved = plan or plan_for_org(org)
-    return max(0.0, ai_cost_budget_for_org(org, resolved) - monthly_ai_spend(session, org.id))
+    """Return uncommitted provider-spend capacity: the window's unused spend, then the extra."""
+    allowance = _allowance(session, org, plan)
+    return (
+        max(0.0, allowance.included_spend_usd - monthly_ai_spend(session, org.id))
+        + allowance.extra_spend_usd
+    )
 
 
 def credits_used_this_month(session: Session, org_id: int) -> int:
@@ -677,26 +740,33 @@ def release_stale_ai_actions(session: Session, org_id: int) -> None:
 
 def credits_remaining(session: Session, org: Org) -> int | None:
     """None = unlimited. Active reservations are unavailable to new work."""
-    budget = capacity_budget_for_org(org)
-    if budget is None:
+    allowance = _allowance(session, org)
+    if allowance.included_units is None:
         return None
-    return budget - credits_used_this_month(session, org.id) - credits_reserved(session, org.id)
+    return _units_available(
+        allowance, credits_used_this_month(session, org.id), credits_reserved(session, org.id)
+    )
 
 
 def check_credits(session: Session, org: Org, needed: int) -> Plan:
     """Enforce an optional local workflow-unit ceiling."""
     plan = plan_for_org(org)
-    budget = capacity_budget_for_org(org, plan)
-    if budget is None:
+    allowance = _allowance(session, org, plan)
+    if allowance.included_units is None:
         return plan
     available = max(
         0,
-        budget - credits_used_this_month(session, org.id) - credits_reserved(session, org.id),
+        _units_available(
+            allowance,
+            credits_used_this_month(session, org.id),
+            credits_reserved(session, org.id),
+        ),
     )
     if available < needed:
         raise EntitlementError(
             f"{plan.name}: the operator-defined workflow capacity is exhausted.",
             code="capacity_exhausted",
+            details=_profile(plan),
         )
     return plan
 
@@ -710,8 +780,11 @@ def charge_credits(
     run_id: int | None = None,
     model: str = "auto",
 ) -> None:
-    """Append a local workflow-usage event."""
+    """Append a local workflow-usage event, after the usage policy learned of it."""
     if credits > 0:
+        failure = record_with_policy(session, org.id, units=credits)
+        if failure is not None:
+            raise failure
         session.add(
             CreditEventRow(
                 org_id=org.id,
@@ -769,6 +842,7 @@ def begin_ai_action(
         raise EntitlementError(
             f"{plan.name}: {plan.max_concurrent_ai_actions} AI actions are already active. Wait for one to finish before starting another.",
             code="concurrency_limit",
+            details=_profile(plan),
         )
     if action == "figure":
         active_figures = active_ai_actions(session, org.id, action="figure")
@@ -776,6 +850,7 @@ def begin_ai_action(
             raise EntitlementError(
                 f"{plan.name}: {plan.max_concurrent_figures} figure renders are already active. Wait for one to finish before starting another.",
                 code="concurrency_limit",
+                details=_profile(plan),
             )
     check_credits(session, org, max(0, reserve_credits))
     monthly_left = max(
@@ -789,6 +864,7 @@ def begin_ai_action(
         raise EntitlementError(
             f"{plan.name}: monthly AI capacity is already committed. Wait for active work to finish.",
             code="capacity_exhausted",
+            details=_profile(plan),
         )
     row = CapacityReservationRow(
         action_id=resolved_action_id,
@@ -857,6 +933,7 @@ def reactivate_ai_action(session: Session, org: Org, action_id: str) -> Capacity
         raise EntitlementError(
             f"{plan.name}: {plan.max_concurrent_ai_actions} AI actions are already active. Wait for one to finish before resuming this work.",
             code="concurrency_limit",
+            details=_profile(plan),
         )
     policy = AI_ACTION_POLICIES[row.action]
     monthly_left = max(
@@ -872,6 +949,7 @@ def reactivate_ai_action(session: Session, org: Org, action_id: str) -> Capacity
         raise EntitlementError(
             f"{plan.name}: monthly AI capacity cannot resume this action yet.",
             code="capacity_exhausted",
+            details=_profile(plan),
         )
     pricing = _search_capacity_pricing(session, row)
     if pricing is not None:
@@ -882,6 +960,7 @@ def reactivate_ai_action(session: Session, org: Org, action_id: str) -> Capacity
             raise EntitlementError(
                 "Research capacity is used up. Add capacity before resuming.",
                 code="capacity_exhausted",
+                details=_profile(plan),
             )
         row.reserved_credits += units
         row.remaining_credits = units
@@ -936,12 +1015,16 @@ def _search_capacity_pricing(
 def _search_capacity_reserve(
     session: Session, org: Org, cost_limit_usd: float, pricing: dict[str, Any]
 ) -> tuple[float, int]:
-    budget = capacity_budget_for_org(org)
-    if budget is None:
+    allowance = _allowance(session, org)
+    if allowance.included_units is None:
         return (cost_limit_usd, 0)
     available = max(
         0,
-        budget - credits_used_this_month(session, org.id) - credits_reserved(session, org.id),
+        _units_available(
+            allowance,
+            credits_used_this_month(session, org.id),
+            credits_reserved(session, org.id),
+        ),
     )
     affordable = float(
         Decimal(available)
@@ -969,7 +1052,11 @@ def configure_search_capacity(
     _search_capacity_units(0.0, pricing)
     limit, units = _search_capacity_reserve(session, org, row.cost_limit_usd, pricing)
     if limit <= 0:
-        raise EntitlementError("Research capacity is used up.", code="capacity_exhausted")
+        raise EntitlementError(
+            "Research capacity is used up.",
+            code="capacity_exhausted",
+            details=_profile(plan_for_org(org)),
+        )
     row.cost_limit_usd = limit
     row.reserved_credits = row.remaining_credits = units
     run.config = {
@@ -1192,10 +1279,23 @@ def attach_action_usage_sink(
     resource_type: str,
     resource_id: str | int,
     run_id: int | None = None,
+    operation_session: Session | None = None,
 ) -> None:
-    """Attribute every text-model call to the central action ledger."""
+    """Attribute every text-model call to the central action ledger.
+
+    Without ``session`` each call is written in a short transaction of its own,
+    so it outlives the operation's. The usage policy then records it in
+    ``operation_session``, the session of the operation that makes the call, so
+    the policy never waits on rows that operation holds; on SQLite, where a
+    writer locks the whole database, it records in the short transaction.
+    """
     if pool is None:
         return
+    policy_session = (
+        operation_session
+        if operation_session is not None and operation_session.get_bind().dialect.name != "sqlite"
+        else None
+    )
 
     def _sink(usage: LLMUsage) -> None:
         row = LLMCallRow(
@@ -1214,8 +1314,10 @@ def attach_action_usage_sink(
             duration_ms=usage.duration_ms,
         )
         if session is not None:
-            pass
+            failure = record_with_policy(session, org_id, spend_usd=usage.cost_usd)
             session.add(row)
+            if failure is not None:
+                raise failure
             if run_id is not None and resource_type == "run":
                 run = session.get(Run, run_id)
                 if run is not None and (run.config or {}).get("cost_action_id") == action_id:
@@ -1223,13 +1325,21 @@ def attach_action_usage_sink(
             return
         from sixsentences_server.core.db import db_session
 
-        with db_session() as usage_session:
-            pass
-            usage_session.add(row)
-            if run_id is not None and resource_type == "run":
-                run = usage_session.get(Run, run_id)
-                if run is not None and (run.config or {}).get("cost_action_id") == action_id:
-                    settle_search_capacity(usage_session, run)
+        failure = None
+        try:
+            if policy_session is not None:
+                failure = record_with_policy(policy_session, org_id, spend_usd=usage.cost_usd)
+        finally:
+            with db_session() as usage_session:
+                if policy_session is None:
+                    failure = record_with_policy(usage_session, org_id, spend_usd=usage.cost_usd)
+                usage_session.add(row)
+                if failure is None and run_id is not None and resource_type == "run":
+                    run = usage_session.get(Run, run_id)
+                    if run is not None and (run.config or {}).get("cost_action_id") == action_id:
+                        settle_search_capacity(usage_session, run)
+        if failure is not None:
+            raise failure
 
     pool.on_usage = _sink
 
@@ -1245,9 +1355,11 @@ def check_action_cost(session: Session, action_id: str, projected_cost_usd: floa
         action_ai_spend(session, action_id) + max(0.0, projected_cost_usd)
         > row.cost_limit_usd + LIVE_COST_EPSILON_USD
     ):
+        org = session.get(Org, row.org_id)
         raise EntitlementError(
             "This action reached its protected AI cost limit. Choose a lighter model or start a smaller action.",
             code="action_capacity_limit",
+            details={} if org is None else _profile(plan_for_org(org)),
         )
 
 
@@ -1266,7 +1378,9 @@ def record_provider_cost(
     cost_source: str = "provider",
     request_count: int = 1,
 ) -> None:
-    pass
+    """Append non-chat provider spend, after the usage policy learned of it."""
+    cost = max(0.0, cost_usd)
+    failure = record_with_policy(session, org_id, spend_usd=cost)
     session.add(
         ProviderCostRow(
             org_id=org_id,
@@ -1277,11 +1391,13 @@ def record_provider_cost(
             task=task,
             provider=provider,
             model=model,
-            cost_usd=max(0.0, cost_usd),
+            cost_usd=cost,
             cost_source=cost_source,
             request_count=max(1, request_count),
         )
     )
+    if failure is not None:
+        raise failure
     if run_id is not None and resource_type == "run":
         run = session.get(Run, run_id)
         if run is not None and (run.config or {}).get("cost_action_id") == action_id:
@@ -1464,7 +1580,8 @@ def capacity_summary(session: Session, org: Org) -> dict[str, Any]:
     plan = plan_for_org(org)
     consumed = credits_used_this_month(session, org.id)
     reserved = credits_reserved(session, org.id)
-    budget = capacity_budget_for_org(org, plan)
+    allowance = _allowance(session, org, plan)
+    budget = allowance.included_units
     cycle_start, cycle_end = usage_cycle(org)
     rows = session.execute(
         select(CreditEventRow.action, func.coalesce(func.sum(CreditEventRow.credits), 0))
@@ -1482,19 +1599,26 @@ def capacity_summary(session: Session, org: Org) -> dict[str, Any]:
         }
         for action, units in rows
     ]
-    workflow_remaining = None if budget is None else max(0, budget - consumed - reserved)
-    provider_budget = ai_cost_budget_for_org(org, plan)
+    workflow_remaining = (
+        None if budget is None else max(0, _units_available(allowance, consumed, reserved))
+    )
+    provider_budget = allowance.included_spend_usd
     provider_reserved = ai_cost_reserved(session, org.id)
     provider_spent = monthly_ai_spend(session, org.id)
-    provider_remaining = max(0.0, provider_budget - provider_spent - provider_reserved)
+    provider_remaining = max(
+        0.0,
+        max(0.0, provider_budget - provider_spent) + allowance.extra_spend_usd - provider_reserved,
+    )
     provider_percent = (
-        max(0.0, provider_remaining / provider_budget * 100) if provider_budget > 0 else 0.0
+        min(100.0, max(0.0, provider_remaining / provider_budget * 100))
+        if provider_budget > 0
+        else 0.0
     )
     status = (
         "critical" if provider_percent <= 10 else "low" if provider_percent <= 25 else "healthy"
     )
     return {
-        "profile": plan.tier.value,
+        "profile": str(plan.tier),
         "workflow_units_used": consumed,
         "workflow_units_reserved": reserved,
         "workflow_units_limit": budget,
@@ -1506,7 +1630,7 @@ def capacity_summary(session: Session, org: Org) -> dict[str, Any]:
         "capacity_percent_used": round(100.0 - provider_percent, 1),
         "capacity_percent_remaining": round(provider_percent, 1),
         "capacity_status": status,
-        "resets_at": cycle_end.isoformat(),
+        "resets_at": None if cycle_end is None else cycle_end.isoformat(),
         "breakdown": breakdown,
     }
 
@@ -1595,6 +1719,7 @@ def check_survey_questions(org: Org, question_count: int) -> Plan:
         raise EntitlementError(
             f"{plan.name}: surveys support up to {plan.max_survey_questions} questions.",
             code="resource_limit",
+            details=_profile(plan),
         )
     return plan
 
@@ -1614,6 +1739,7 @@ def check_survey_response_available(session: Session, org: Org, survey_id: int) 
         raise EntitlementError(
             f"{plan.name}: this survey has reached its {plan.max_survey_responses_per_survey}-response limit.",
             code="resource_limit",
+            details=_profile(plan),
         )
     return plan
 
@@ -1626,11 +1752,13 @@ def check_dataset_import(org: Org, *, byte_size: int, row_count: int) -> Plan:
         raise EntitlementError(
             f"{plan.name}: dataset uploads are limited to {limit_mb} MB.",
             code="resource_limit",
+            details=_profile(plan),
         )
     if row_count > plan.max_dataset_rows:
         raise EntitlementError(
             f"{plan.name}: datasets are limited to {plan.max_dataset_rows:,} rows.",
             code="resource_limit",
+            details=_profile(plan),
         )
     return plan
 
@@ -1643,12 +1771,14 @@ def check_interview_upload(org: Org, *, byte_size: int, duration_ms: int) -> Pla
         raise EntitlementError(
             f"{plan.name}: interview uploads are limited to {limit_mb} MB.",
             code="resource_limit",
+            details=_profile(plan),
         )
     if duration_ms > plan.max_interview_duration_ms:
         limit_minutes = plan.max_interview_duration_ms // 60000
         raise EntitlementError(
             f"{plan.name}: one interview can be up to {limit_minutes} minutes long.",
             code="resource_limit",
+            details=_profile(plan),
         )
     return plan
 
@@ -1661,6 +1791,7 @@ def check_figure_slot(session: Session, org: Org) -> Plan:
         raise EntitlementError(
             f"{plan.name}: {plan.max_concurrent_figures} figure renders are already active. Wait for one to finish before starting another.",
             code="concurrency_limit",
+            details=_profile(plan),
         )
     return plan
 
@@ -1774,6 +1905,7 @@ def check_storage_available(
             raise EntitlementError(
                 f"{plan.name}: PDF library limit ({plan.max_library_documents}) reached",
                 code="resource_limit",
+                details=_profile(plan),
             )
     limit = plan.max_storage_bytes
     if limit is not None and delta > 0:
@@ -1783,6 +1915,7 @@ def check_storage_available(
             raise EntitlementError(
                 f"{plan.name}: workspace storage limit ({limit_mb:,} MB) reached",
                 code="resource_limit",
+                details=_profile(plan),
             )
     return plan
 
@@ -1837,36 +1970,43 @@ def check_can_create_run(
         raise EntitlementError(
             f"{plan.name}: {plan.max_concurrent_runs} concurrent run(s) already active",
             code="concurrency_limit",
+            details=_profile(plan),
         )
     if (live or snowball or semantic) and (not plan.includes(Capability.DISCOVERY_PACK)):
         raise EntitlementError(
             f"{plan.name} does not include live, semantic and citation discovery",
             code="feature_not_in_plan",
+            details=_profile(plan, capability=Capability.DISCOVERY_PACK.value),
         )
     if expert_search and (not plan.includes(Capability.EXPERT_SEARCH)):
         raise EntitlementError(
             f"{plan.name} does not include expert search controls and imports",
             code="feature_not_in_plan",
+            details=_profile(plan, capability=Capability.EXPERT_SEARCH.value),
         )
     if acquire and (not plan.includes(Capability.DEEP_REVIEW)):
         raise EntitlementError(
             f"{plan.name} does not include full-text acquisition",
             code="feature_not_in_plan",
+            details=_profile(plan, capability=Capability.DEEP_REVIEW.value),
         )
     if full_text and (not plan.includes(Capability.DEEP_REVIEW)):
         raise EntitlementError(
             f"{plan.name} does not include full-text screening",
             code="feature_not_in_plan",
+            details=_profile(plan, capability=Capability.DEEP_REVIEW.value),
         )
     if web_search and (not plan.includes(Capability.DEEP_REVIEW)):
         raise EntitlementError(
             f"{plan.name} does not include grey-literature web search",
             code="feature_not_in_plan",
+            details=_profile(plan, capability=Capability.DEEP_REVIEW.value),
         )
     if gate_protocol and (not plan.includes(Capability.DEEP_REVIEW)):
         raise EntitlementError(
             f"{plan.name} does not include protocol approval gates",
             code="feature_not_in_plan",
+            details=_profile(plan, capability=Capability.DEEP_REVIEW.value),
         )
     return plan
 
@@ -1884,10 +2024,13 @@ def check_can_add_member(session: Session, org: Org) -> Plan:
         raise EntitlementError(
             f"{plan.name} is a personal workspace; collaboration starts on Cohort",
             code="feature_not_in_plan",
+            details=_profile(plan, capability=Capability.TEAM_REVIEW.value),
         )
     if plan.max_seats is not None and seats_used(session, org.id) >= plan.max_seats:
         raise EntitlementError(
-            f"{plan.name}: seat limit ({plan.max_seats}) reached", code="resource_limit"
+            f"{plan.name}: seat limit ({plan.max_seats}) reached",
+            code="resource_limit",
+            details=_profile(plan),
         )
     return plan
 
@@ -1903,6 +2046,7 @@ def check_capability(org: Org, capability: Capability | str) -> Plan:
         raise EntitlementError(
             f"{plan.name} does not include {resolved.value.replace('_', ' ')}",
             code="feature_not_in_plan",
+            details=_profile(plan, capability=resolved.value),
         )
     return plan
 

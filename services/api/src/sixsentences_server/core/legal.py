@@ -9,7 +9,8 @@ participation subsystem and remain mandatory for voice-derived processing.
 One provider describes the documents: an enabled extension that sets
 ``legal_documents``, or ``CommunityLegalDocuments``. The community versions are
 ``SIX_TERMS_VERSION``, ``SIX_PRIVACY_VERSION`` and ``SIX_DPA_VERSION``, the values
-the web build shows, and fall back to the defaults below when they are unset.
+the web build shows, and fall back to the defaults below when they are unset. The
+provider also gives the operator's part of every participant notice.
 """
 
 from __future__ import annotations
@@ -18,6 +19,7 @@ import hashlib
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Literal, Protocol, runtime_checkable
+from urllib.parse import urlsplit
 
 from sqlalchemy import select
 from sqlalchemy.orm import object_session
@@ -25,6 +27,7 @@ from sqlalchemy.orm import object_session
 from sixsentences_server import extensions
 from sixsentences_server.config import get_settings
 from sixsentences_server.core.db import User, UserLegalEventRow
+from sixsentences_server.extensions import ExtensionError
 
 DEFAULT_TERMS_VERSION = "community-operator-v1"
 DEFAULT_PRIVACY_VERSION = "community-operator-v1"
@@ -64,6 +67,43 @@ class LegalVersions:
             )
 
 
+@dataclass(frozen=True)
+class ParticipantNotice:
+    """The operator's part of a participant notice, in the notice's language.
+
+    ``privacy_url`` is the platform privacy notice the participant notice links,
+    empty for none; ``hosting`` opens the notice's section on processing by
+    SixSentences and says who stores responses and study content, where, and
+    how backups and erasures are handled. Both are shown to participants and
+    part of the fingerprint their consent is recorded with.
+    """
+
+    privacy_url: str
+    hosting: str
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.privacy_url, str) or not isinstance(self.hosting, str):
+            raise TypeError("a participant notice holds its privacy URL and hosting as text")
+        if not self.hosting.strip():
+            raise ValueError("the hosting paragraph of a participant notice is empty")
+
+
+_COMMUNITY_HOSTING = {
+    "de": (
+        "Der Betreiber dieser SixSentences-Instanz speichert Antworten und Studieninhalte für "
+        "das Forschungsteam. Das Forschungsteam muss Speicherort, Unterauftragnehmer, "
+        "Sicherungen und Löschfristen in seiner verlinkten Datenschutzerklärung vollständig und "
+        "aktuell beschreiben. Eine Fristangabe allein bewirkt keine automatische Löschung."
+    ),
+    "en": (
+        "The operator of this SixSentences instance stores responses and study content for the "
+        "research team. The research team must describe storage locations, subprocessors, "
+        "backups and deletion schedules completely and accurately in its linked privacy notice. "
+        "Entering a retention period does not itself schedule automatic deletion."
+    ),
+}
+
+
 @runtime_checkable
 class LegalDocuments(Protocol):
     """The account notices a deployment records: versions, declarations and content.
@@ -82,6 +122,10 @@ class LegalDocuments(Protocol):
     def age_declaration(self, user: User) -> str: ...
 
     def marketing_declaration(self, user: User) -> str: ...
+
+    def participant_notice(
+        self, language: Literal["de", "en"], study_privacy_url: str
+    ) -> ParticipantNotice: ...
 
 
 class CommunityLegalDocuments:
@@ -117,6 +161,14 @@ class CommunityLegalDocuments:
     def marketing_declaration(self, user: User) -> str:
         raise LegalAcceptanceError("This deployment records no marketing consent.")
 
+    def participant_notice(
+        self, language: Literal["de", "en"], study_privacy_url: str
+    ) -> ParticipantNotice:
+        """The study's own privacy notice, and a paragraph that leaves hosting to it."""
+        return ParticipantNotice(
+            privacy_url=study_privacy_url, hosting=_COMMUNITY_HOSTING[language]
+        )
+
 
 _COMMUNITY_DOCUMENTS = CommunityLegalDocuments()
 
@@ -125,6 +177,62 @@ def legal_documents() -> LegalDocuments:
     """The documents of the enabled extension that provides them, or the community's."""
     provided = extensions.legal_documents()
     return _COMMUNITY_DOCUMENTS if provided is None else provided
+
+
+def participant_disclosure(
+    language: Literal["de", "en"], study_privacy_url: str
+) -> ParticipantNotice:
+    """The operator's part of a participant notice, from the enabled provider or the community.
+
+    An extension's provider that raises, answers something other than a
+    ``ParticipantNotice`` or links a privacy notice outside HTTPS stops the notice
+    with an ``ExtensionError`` that names the extension, so no participant sees or
+    consents to a notice without the operator's part.
+    """
+    for extension in extensions.loaded():
+        if extension.legal_documents is not None:
+            return _checked_disclosure(
+                extension.name, extension.legal_documents, language, study_privacy_url
+            )
+    return _COMMUNITY_DOCUMENTS.participant_notice(language, study_privacy_url)
+
+
+def _checked_disclosure(
+    name: str, provider: LegalDocuments, language: Literal["de", "en"], study_privacy_url: str
+) -> ParticipantNotice:
+    """Ask one extension's provider for the operator's part and check the answer."""
+    try:
+        answer: object = provider.participant_notice(language, study_privacy_url)
+    except Exception as exc:
+        raise ExtensionError(
+            f"the legal documents of extension {name!r} failed in participant_notice: {exc}"
+        ) from exc
+    if not isinstance(answer, ParticipantNotice):
+        raise ExtensionError(
+            f"the legal documents of extension {name!r} answered {type(answer).__name__} "
+            "from participant_notice, not ParticipantNotice"
+        )
+    if answer.privacy_url and not _https_url(answer.privacy_url):
+        raise ExtensionError(
+            f"the legal documents of extension {name!r} link a participant privacy notice "
+            "that is not an HTTPS address"
+        )
+    return answer
+
+
+def _https_url(value: str) -> bool:
+    """Whether ``value`` is an absolute HTTPS address without credentials or spaces."""
+    try:
+        parsed = urlsplit(value)
+    except ValueError:
+        return False
+    return (
+        parsed.scheme == "https"
+        and bool(parsed.hostname)
+        and not parsed.username
+        and not parsed.password
+        and not any(character.isspace() for character in value)
+    )
 
 
 def legal_versions() -> LegalVersions:

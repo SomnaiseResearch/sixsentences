@@ -38,6 +38,8 @@ def neutral() -> Extension:
         erasure_blockers=lambda session, user, org: (),
         before_erasure=lambda session, scope, identifier: None,
         export_tables=lambda session, user: {},
+        login_allowed=lambda session, user: True,
+        account_created=lambda session, user, origin: None,
     )
 
 

@@ -12,11 +12,13 @@ Alembic branch of their own. The modules that consume a contribution check it
 there: ``api/gateway.py`` the deployables and rules, ``api/services.py`` the
 routers, ``cli.py`` the command groups and ``migrations.py`` the branches.
 
-It can also take part in signup, ``/auth/me``, the legal gate, the legal
-documents, account export, account erasure and the erasure journal through
-hooks. This module checks their shape when the extension loads;
-``extension_hooks`` runs the ones that need a database session and applies
-their failure rules. Extensions import community internals only through
+It can also take part in signup, sign-in, account creation, ``/auth/me``, the
+legal gate, the legal documents, account export, account erasure and the erasure
+journal through hooks, open its operations to API keys, decide model access, lay
+out community mails and provide the usage policy. This module checks their shape
+when the extension loads; ``extension_hooks`` runs the ones that need a database
+session and applies their failure rules, and ``core/usage_policy.py`` checks the
+answers of a usage policy. Extensions import community internals only through
 ``extension_api``.
 """
 
@@ -43,8 +45,11 @@ if TYPE_CHECKING:
     from sixsentences_server.api.context import AppContext
     from sixsentences_server.api.gateway import GatewayRule
     from sixsentences_server.config import Settings
+    from sixsentences_server.core.auth import AuthContext
     from sixsentences_server.core.db import Org, User
     from sixsentences_server.core.legal import LegalDocuments
+    from sixsentences_server.core.usage_policy import UsagePolicy
+    from sixsentences_server.mail.templates import MailLayout
     from sixsentences_server.ops.erasure_ledger import ErasureEvent
 
 ENTRY_POINT_GROUP = "sixsentences.extensions"
@@ -58,6 +63,10 @@ _CALLABLE_HOOKS = (
     "erasure_blockers",
     "before_erasure",
     "export_tables",
+    "model_access",
+    "login_allowed",
+    "account_created",
+    "mail_layout",
 )
 _LEGAL_DOCUMENT_METHODS = (
     "versions",
@@ -65,7 +74,12 @@ _LEGAL_DOCUMENT_METHODS = (
     "privacy_notice",
     "age_declaration",
     "marketing_declaration",
+    "participant_notice",
 )
+_USAGE_POLICY_METHODS = ("profile", "weights", "window", "allowance", "record", "limit_response")
+
+
+AccountOrigin = Literal["signup", "google", "setup", "command", "member"]
 
 
 class ExtensionError(RuntimeError):
@@ -139,6 +153,25 @@ class ErasureBlocker:
 
 
 @dataclass(frozen=True)
+class ModelAccess:
+    """Which chat models an account may use.
+
+    ``unlocked`` lets the account choose the catalog's locked models, and
+    ``GET /models`` shows them unlocked. ``scope`` is the lower-case word
+    ``GET /models`` reports as ``scope``.
+    """
+
+    unlocked: bool
+    scope: str
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.unlocked, bool):
+            raise ValueError(f"unlocked is True or False, not {self.unlocked!r}")
+        if not isinstance(self.scope, str) or not _WORD.fullmatch(self.scope):
+            raise ValueError(f"a model access scope is a lower-case word, not {self.scope!r}")
+
+
+@dataclass(frozen=True)
 class ErasureSubject:
     """A kind of erasure an extension records in the erasure journal.
 
@@ -172,8 +205,14 @@ class Extension:
     ``before_erasure`` removes the extension's rows before the community erases
     an account or workspace, and ``export_tables`` adds tables to the account
     export. ``erasure_subjects`` and ``erasure_reasons`` extend the vocabulary
-    of the erasure journal. docs/EXTENSIONS.md describes when each one runs and
-    what happens when it fails.
+    of the erasure journal. ``usage_policy`` decides what workspaces may use and
+    how a limit is answered. ``api_key_scopes`` opens operations of the
+    extension to API keys that hold a community scope. ``model_access`` decides
+    which chat models an account may use. ``login_allowed`` can refuse a sign-in
+    once the credentials are verified, and ``account_created`` adds the
+    extension's rows in the transaction that creates an account. ``mail_layout``
+    gives community mails the deployment's look without changing their texts.
+    docs/EXTENSIONS.md describes when each one runs and what happens when it fails.
     """
 
     name: str
@@ -195,6 +234,12 @@ class Extension:
     )
     erasure_subjects: tuple[ErasureSubject, ...] = ()
     erasure_reasons: frozenset[str] = frozenset()
+    usage_policy: UsagePolicy | None = None
+    api_key_scopes: Mapping[tuple[str, str], str] = field(default_factory=dict, hash=False)
+    model_access: Callable[[Session, AuthContext], ModelAccess] | None = None
+    login_allowed: Callable[[Session, User], bool] | None = None
+    account_created: Callable[[Session, User, AccountOrigin], None] | None = None
+    mail_layout: Callable[[MailLayout], str] | None = None
 
 
 @lru_cache(maxsize=1)
@@ -222,6 +267,39 @@ def legal_documents() -> LegalDocuments | None:
     for extension in loaded():
         if extension.legal_documents is not None:
             return extension.legal_documents
+    return None
+
+
+def api_key_scopes() -> dict[tuple[str, str], str]:
+    """The scope an API key needs for each operation enabled extensions open to API keys."""
+    return {
+        operation: scope
+        for extension in loaded()
+        for operation, scope in extension.api_key_scopes.items()
+    }
+
+
+def mail_layout() -> tuple[str, Callable[[MailLayout], str]] | None:
+    """The mail layout an enabled extension provides, with that extension's name, if one does."""
+    for extension in loaded():
+        if extension.mail_layout is not None:
+            return (extension.name, extension.mail_layout)
+    return None
+
+
+def model_access() -> tuple[str, Callable[[Session, AuthContext], ModelAccess]] | None:
+    """The model access an enabled extension decides, with that extension's name, if one does."""
+    for extension in loaded():
+        if extension.model_access is not None:
+            return (extension.name, extension.model_access)
+    return None
+
+
+def usage_policy() -> tuple[str, UsagePolicy] | None:
+    """The usage policy an enabled extension provides, with that extension's name, if one does."""
+    for extension in loaded():
+        if extension.usage_policy is not None:
+            return (extension.name, extension.usage_policy)
     return None
 
 
@@ -333,7 +411,20 @@ def _check_hooks(extension: Extension) -> None:
             _check_synchronous(
                 name, f"legal_documents.{method}", getattr(extension.legal_documents, method)
             )
+    if extension.usage_policy is not None:
+        from sixsentences_server.core.usage_policy import UsagePolicy
+
+        if not isinstance(extension.usage_policy, UsagePolicy):
+            raise ExtensionError(
+                f"extension {name!r} provides {type(extension.usage_policy).__name__} "
+                "as its usage policy, which lacks methods of UsagePolicy"
+            )
+        for method in _USAGE_POLICY_METHODS:
+            _check_synchronous(
+                name, f"usage_policy.{method}", getattr(extension.usage_policy, method)
+            )
     _check_erasure_vocabulary(extension)
+    _check_api_key_scopes(extension)
 
 
 def _check_synchronous(name: str, hook: str, value: object) -> None:
@@ -419,14 +510,60 @@ def _check_erasure_vocabulary(extension: Extension) -> None:
             )
 
 
-def _check_together(found: tuple[Extension, ...]) -> None:
-    """Refuse a second provider of the legal documents and a journal subject taken twice."""
-    providers = [extension.name for extension in found if extension.legal_documents is not None]
-    if len(providers) > 1:
+def _check_api_key_scopes(extension: Extension) -> None:
+    """Refuse API key scopes the community could not check or would not grant."""
+    from sixsentences_server.core.auth import API_KEY_SCOPE_CATALOG
+
+    name = extension.name
+    if not isinstance(extension.api_key_scopes, Mapping):
         raise ExtensionError(
-            f"extensions {', '.join(repr(name) for name in providers)} all provide the "
-            "legal documents; enable only one of them"
+            f"extension {name!r} lists its API key scopes as "
+            f"{type(extension.api_key_scopes).__name__}, not a mapping"
         )
+    for operation, scope in extension.api_key_scopes.items():
+        if not _is_operation(operation):
+            raise ExtensionError(
+                f"extension {name!r} names {operation!r} for an API key scope; "
+                "name each operation as (METHOD, '/path')"
+            )
+        method, path = operation
+        if method == "DELETE":
+            raise ExtensionError(
+                f"extension {name!r} opens DELETE {path} to API keys; "
+                "deleting stays with interactive sessions"
+            )
+        if scope not in API_KEY_SCOPE_CATALOG:
+            raise ExtensionError(
+                f"extension {name!r} opens {method} {path} to the scope {scope!r}, which is "
+                f"none of the community scopes ({', '.join(API_KEY_SCOPE_CATALOG)})"
+            )
+
+
+def _check_together(found: tuple[Extension, ...]) -> None:
+    """Refuse a second provider of one point, and an operation or subject claimed twice."""
+    for provided, what in (
+        ("legal_documents", "legal documents"),
+        ("usage_policy", "usage policy"),
+        ("model_access", "model access"),
+        ("mail_layout", "mail layout"),
+    ):
+        providers = [
+            extension.name for extension in found if getattr(extension, provided) is not None
+        ]
+        if len(providers) > 1:
+            raise ExtensionError(
+                f"extensions {', '.join(repr(name) for name in providers)} all provide the "
+                f"{what}; enable only one of them"
+            )
+    openers: dict[tuple[str, str], str] = {}
+    for extension in found:
+        for method, path in extension.api_key_scopes:
+            if (method, path) in openers:
+                raise ExtensionError(
+                    f"extension {extension.name!r} opens {method} {path} to API keys, which "
+                    f"extension {openers[(method, path)]!r} already opens"
+                )
+            openers[(method, path)] = extension.name
     owners: dict[str, str] = {}
     for extension in found:
         for subject in extension.erasure_subjects:

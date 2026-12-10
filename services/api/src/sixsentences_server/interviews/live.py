@@ -71,6 +71,7 @@ from sixsentences_server.core.structured_output import (
     request_structured_completion,
     structured_recovery_pool,
 )
+from sixsentences_server.core.usage_policy import limit_answer
 from sixsentences_server.interviews.analysis import (
     InterviewAgentTurn,
     run_interview_agent,
@@ -430,13 +431,23 @@ def _companion_plan(
     assert org is not None
     plan = plan_for_org(org)
     if required and not plan.includes(Capability.RESEARCH_STUDIO):
+        message = "Live Companion is disabled by this deployment."
+        capability = Capability.RESEARCH_STUDIO.value
+        limit = EntitlementError(
+            message,
+            code="capability_disabled",
+            details={"profile": str(plan.tier), "capability": capability},
+        )
         raise HTTPException(
-            403,
-            {
-                "code": "capability_disabled",
-                "message": "Live Companion is disabled by this deployment.",
-                "required_capability": Capability.RESEARCH_STUDIO.value,
-            },
+            *limit_answer(
+                limit,
+                403,
+                {
+                    "code": "capability_disabled",
+                    "message": message,
+                    "required_capability": capability,
+                },
+            )
         )
     return plan
 
@@ -2858,11 +2869,11 @@ def install_live_companion_routes(
             )
         except EntitlementError as exc:
             raise HTTPException(
-                429,
-                {
-                    "code": exc.code,
-                    "message": "Project brainstorm cannot start right now.",
-                },
+                *limit_answer(
+                    exc,
+                    429,
+                    {"code": exc.code, "message": "Project brainstorm cannot start right now."},
+                )
             ) from exc
         base_credits = question_cost(
             work_units,
@@ -2969,11 +2980,11 @@ def install_live_companion_routes(
             )
         except EntitlementError as exc:
             raise HTTPException(
-                429,
-                {
-                    "code": exc.code,
-                    "message": "Project brainstorm cannot start right now.",
-                },
+                *limit_answer(
+                    exc,
+                    429,
+                    {"code": exc.code, "message": "Project brainstorm cannot start right now."},
+                )
             ) from exc
         return row
 
@@ -3086,11 +3097,11 @@ def install_live_companion_routes(
             )
         except EntitlementError as exc:
             raise HTTPException(
-                429,
-                {
-                    "code": exc.code,
-                    "message": "Project brainstorm cannot start right now.",
-                },
+                *limit_answer(
+                    exc,
+                    429,
+                    {"code": exc.code, "message": "Project brainstorm cannot start right now."},
+                )
             ) from exc
         base_credits = question_cost(
             work_units,
@@ -3198,11 +3209,11 @@ def install_live_companion_routes(
             enqueue_project_brainstorm(background, session, row.id, org.id)
         except EntitlementError as exc:
             raise HTTPException(
-                429,
-                {
-                    "code": exc.code,
-                    "message": "Project brainstorm cannot start right now.",
-                },
+                *limit_answer(
+                    exc,
+                    429,
+                    {"code": exc.code, "message": "Project brainstorm cannot start right now."},
+                )
             ) from exc
         return row
 
@@ -3559,8 +3570,9 @@ def install_live_companion_routes(
             )
         except EntitlementError as exc:
             raise HTTPException(
-                429,
-                {"code": exc.code, "message": "Brainstorm cannot start right now."},
+                *limit_answer(
+                    exc, 429, {"code": exc.code, "message": "Brainstorm cannot start right now."}
+                )
             ) from exc
         base_credits = question_cost(
             work_units,
@@ -3619,8 +3631,9 @@ def install_live_companion_routes(
             enqueue_live_ask(background, session, receipt.id, org.id, "brainstorm")
         except EntitlementError as exc:
             raise HTTPException(
-                429,
-                {"code": exc.code, "message": "Brainstorm cannot start right now."},
+                *limit_answer(
+                    exc, 429, {"code": exc.code, "message": "Brainstorm cannot start right now."}
+                )
             ) from exc
         return receipt
 
@@ -4467,8 +4480,11 @@ def install_live_companion_routes(
                 )
             except EntitlementError as exc:
                 raise HTTPException(
-                    429,
-                    {"code": exc.code, "message": "Live answer cannot start right now."},
+                    *limit_answer(
+                        exc,
+                        429,
+                        {"code": exc.code, "message": "Live answer cannot start right now."},
+                    )
                 ) from exc
             base_credits = question_cost(
                 1,
@@ -4519,8 +4535,11 @@ def install_live_companion_routes(
                 enqueue_live_ask(background, session, answer.id, org.id, "ask")
             except EntitlementError as exc:
                 raise HTTPException(
-                    429,
-                    {"code": exc.code, "message": "Live answer cannot start right now."},
+                    *limit_answer(
+                        exc,
+                        429,
+                        {"code": exc.code, "message": "Live answer cannot start right now."},
+                    )
                 ) from exc
             response.status_code = 202
             return _ask_json(answer)

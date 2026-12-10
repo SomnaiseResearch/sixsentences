@@ -20,6 +20,7 @@ from sixsentences_server.core.auth import (
     AuthError,
     EmailVerificationRequired,
     GoogleAccountLinkRequired,
+    LoginRefused,
     MFAError,
     MFARequired,
     SetupAlreadyCompletedError,
@@ -56,6 +57,7 @@ from sixsentences_server.mail import (
 )
 
 _WITHHELD_HEADERS = frozenset({"authorization", "cookie", "proxy-authorization", "set-cookie"})
+_LOGIN_REFUSED = {"code": "login_refused", "message": "This account cannot sign in."}
 
 
 def _signup_attempt(
@@ -331,6 +333,8 @@ def build_router(ctx: AppContext) -> APIRouter:
                     "challenge": challenge,
                     "expires_in_seconds": 300,
                 }
+            except LoginRefused as exc:
+                raise HTTPException(403, _LOGIN_REFUSED) from exc
             except EmailVerificationRequired as exc:
                 raise HTTPException(401, "invalid credentials") from exc
             except AuthError as exc:
@@ -396,6 +400,8 @@ def build_router(ctx: AppContext) -> APIRouter:
                 }
             except GoogleAccountLinkRequired as exc:
                 raise HTTPException(409, str(exc)) from exc
+            except LoginRefused as exc:
+                raise HTTPException(403, _LOGIN_REFUSED) from exc
             except EmailVerificationRequired as exc:
                 raise HTTPException(403, "Confirm your email before signing in.") from exc
             except AuthError as exc:
@@ -466,6 +472,8 @@ def build_router(ctx: AppContext) -> APIRouter:
         with db_session() as session:
             try:
                 token = verify_mfa_challenge(session, body.challenge, body.code)
+            except LoginRefused as exc:
+                raise HTTPException(403, _LOGIN_REFUSED) from exc
             except MFAError as exc:
                 raise HTTPException(
                     401, "Invalid, expired, or already used authentication code."
@@ -476,7 +484,10 @@ def build_router(ctx: AppContext) -> APIRouter:
     def verify_account_email(body: EmailTokenRequest, request: Request) -> dict[str, Any]:
         _throttle(_auth_token_limiter, request)
         with db_session() as session:
-            verified = verify_email(session, body.token)
+            try:
+                verified = verify_email(session, body.token)
+            except LoginRefused as exc:
+                raise HTTPException(403, _LOGIN_REFUSED) from exc
             if verified is None:
                 raise HTTPException(400, "invalid or expired verification token")
             user, token = verified

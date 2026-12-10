@@ -63,9 +63,14 @@ def test_an_extension_branch_joins_the_community_head(extension_site: ExtensionS
     script = ScriptDirectory.from_config(alembic_config(INI))
     branch = script.get_revision("sample_0001")
 
-    assert sorted(script.get_heads()) == [COMMUNITY_HEAD, "sample_0002"]
+    assert sorted(script.get_heads()) == [COMMUNITY_HEAD, "sample_0004"]
     assert branch is not None and branch.branch_labels == {"sample"}
-    assert {"sample_notes", "sample_contacts"} <= set(Base.metadata.tables)
+    assert {
+        "sample_notes",
+        "sample_contacts",
+        "sample_allowances",
+        "sample_accounts",
+    } <= set(Base.metadata.tables)
 
 
 def test_db_upgrade_without_extensions_matches_alembic_upgrade_head(
@@ -105,27 +110,39 @@ def test_db_upgrade_migrates_every_extension_branch(
     counted = _python([*UPGRADE, "sample", "count-notes"], environment)
 
     assert first.returncode == 0, first.stderr
-    assert first.stdout == f"database schema at {COMMUNITY_HEAD}, sample_0002\n"
+    assert first.stdout == f"database schema at {COMMUNITY_HEAD}, sample_0004\n"
     assert again.returncode == 0, again.stderr
     assert again.stdout == first.stdout
     assert counted.returncode == 0, counted.stderr
     assert counted.stdout == "0\n"
-    assert _versions(settings.database_url) == {COMMUNITY_HEAD, "sample_0002"}
+    assert _versions(settings.database_url) == {COMMUNITY_HEAD, "sample_0004"}
     engine = create_engine(settings.database_url)
     try:
         inspector = inspect(engine)
         tables = set(inspector.get_table_names())
         foreign_keys = {
             table: inspector.get_foreign_keys(table)
-            for table in ("sample_notes", "sample_contacts")
+            for table in ("sample_notes", "sample_contacts", "sample_allowances", "sample_accounts")
         }
     finally:
         engine.dispose()
-    assert tables == {*Base.metadata.tables, "alembic_version", "sample_notes", "sample_contacts"}
+    assert tables == {
+        *Base.metadata.tables,
+        "alembic_version",
+        "sample_notes",
+        "sample_contacts",
+        "sample_allowances",
+        "sample_accounts",
+    }
     assert {
         table: [(key["referred_table"], key["referred_columns"]) for key in keys]
         for table, keys in foreign_keys.items()
-    } == {"sample_notes": [("orgs", ["id"])], "sample_contacts": [("users", ["id"])]}
+    } == {
+        "sample_notes": [("orgs", ["id"])],
+        "sample_contacts": [("users", ["id"])],
+        "sample_allowances": [("orgs", ["id"])],
+        "sample_accounts": [("users", ["id"])],
+    }
 
 
 def test_db_upgrade_adopts_a_table_init_db_created_before_its_revision(
@@ -138,7 +155,7 @@ def test_db_upgrade_adopts_a_table_init_db_created_before_its_revision(
 
     for result in (community, created, upgraded):
         assert result.returncode == 0, result.stderr
-    assert _versions(settings.database_url) == {COMMUNITY_HEAD, "sample_0002"}
+    assert _versions(settings.database_url) == {COMMUNITY_HEAD, "sample_0004"}
 
 
 def test_extension_branches_need_a_path_separator_alembic_can_split(

@@ -7,11 +7,14 @@ from pathlib import Path
 
 import httpx
 import pytest
+from extension_site import VARIANTS, ExtensionSite
+from sqlalchemy import event, text
 from typer.testing import CliRunner
 
+from sixsentences_server import extensions
 from sixsentences_server.cli import DOCTOR_JSON_FIELDS, app
 from sixsentences_server.config import Settings, get_settings
-from sixsentences_server.core.db import init_db
+from sixsentences_server.core.db import Base, get_engine, init_db
 from sixsentences_server.corpus.duckdb_store import DuckDBCorpus
 from sixsentences_server.ops.doctor import (
     _latex_check,
@@ -248,3 +251,73 @@ def test_literature_search_prefers_an_installed_snapshot(
     check = next(c for c in run_doctor(settings) if c.name == "literature search")
     assert check.state == "ok"
     assert corpus.version().version in check.detail
+
+
+def _with_schema_tables(extension_site: ExtensionSite) -> None:
+    """Enable the fixture extension whose one table lives in the schema ``sample_schema``."""
+    extension_site.install("sample-variants", VARIANTS)
+    extension_site.enable("schema_tables")
+    extensions.loaded()
+
+
+def _create_schema(path: Path) -> None:
+    """Create ``sample_schema``: a schema on PostgreSQL, an attached database on SQLite."""
+    engine = get_engine()
+    if engine.dialect.name != "sqlite":
+        with engine.begin() as connection:
+            connection.execute(text("CREATE SCHEMA IF NOT EXISTS sample_schema"))
+        return
+
+    @event.listens_for(engine, "connect")
+    def _attach(dbapi_connection, _record) -> None:  # type: ignore[no-untyped-def]
+        dbapi_connection.execute("ATTACH DATABASE ? AS sample_schema", (str(path),))
+
+    engine.dispose()
+
+
+def test_extension_tables_in_a_schema_of_their_own_are_found(
+    settings: Settings, extension_site: ExtensionSite, tmp_path: Path
+) -> None:
+    _with_schema_tables(extension_site)
+    _create_schema(tmp_path / "sample_schema.db")
+    init_db()
+
+    database = run_doctor(settings)[0]
+
+    assert "sample_schema.sample_archive" in Base.metadata.tables
+    assert (database.name, database.state) == ("database", "ok")
+    assert database.detail == f"reachable with all {len(Base.metadata.tables)} tables"
+
+
+def test_a_missing_extension_table_is_named_with_its_schema(
+    settings: Settings, extension_site: ExtensionSite, tmp_path: Path
+) -> None:
+    _with_schema_tables(extension_site)
+    _create_schema(tmp_path / "sample_schema.db")
+    init_db()
+    with get_engine().begin() as connection:
+        connection.execute(text("DROP TABLE sample_schema.sample_archive"))
+
+    database = run_doctor(settings)[0]
+
+    assert (database.state, database.detail) == (
+        "failed",
+        f"1 of {len(Base.metadata.tables)} tables are missing, starting with "
+        "'sample_schema.sample_archive'; run the migrations",
+    )
+
+
+def test_a_schema_the_database_lacks_holds_no_tables(
+    settings: Settings, extension_site: ExtensionSite
+) -> None:
+    _with_schema_tables(extension_site)
+    community = [table for table in Base.metadata.sorted_tables if table.schema is None]
+    Base.metadata.create_all(get_engine(), tables=community)
+
+    database = run_doctor(settings)[0]
+
+    assert (database.state, database.detail) == (
+        "failed",
+        f"1 of {len(Base.metadata.tables)} tables are missing, starting with "
+        "'sample_schema.sample_archive'; run the migrations",
+    )

@@ -39,9 +39,13 @@ ALL_CAPABILITIES = tuple(Capability)
 
 
 class Plan(BaseModel):
-    """Local capability and resource-safety profile."""
+    """Local capability and resource-safety profile.
 
-    tier: PlanTier = PlanTier.COMMUNITY
+    ``tier`` names the profile. The community has one; a usage policy that an
+    extension provides may define more, under names of its own.
+    """
+
+    tier: str = PlanTier.COMMUNITY
     name: str = "Community"
     tagline: str = "The complete self-hosted research workspace."
     capacity_label: str = "Operator-managed capacity"
@@ -135,9 +139,11 @@ def all_plans() -> list[Plan]:
     return [COMMUNITY_PLAN]
 
 
-def capacity_profile(_plan: Plan | str = COMMUNITY_PLAN) -> CapacityProfile:
-    """Return the community accounting weights."""
-    return COMMUNITY_CAPACITY_PROFILE
+def capacity_profile(plan: Plan | str = COMMUNITY_PLAN) -> CapacityProfile:
+    """Return the accounting weights the usage policy gives a profile or a profile name."""
+    from sixsentences_server.core.usage_policy import usage_policy
+
+    return usage_policy().weights(plan)
 
 
 def screening_credits(works_screened: int, plan: Plan | str = COMMUNITY_PLAN) -> int:

@@ -1,0 +1,637 @@
+{
+  "information": {
+    "language": "en",
+    "controller_name": "Example University, Research Lab",
+    "controller_address": "1 Example Street, 10115 Berlin",
+    "contact_email": "lab@example.org",
+    "data_protection_contact": "privacy@example.org",
+    "purpose": "Understanding how researchers screen literature.",
+    "data_categories": "Survey answers and interview transcripts.",
+    "legal_basis": "consent",
+    "legal_basis_details": "Participants consent before they start.",
+    "retention_period": "Deleted two years after the study ends.",
+    "additional_recipients": "None.",
+    "additional_transfers": "None.",
+    "supervisory_authority": "Berlin Commissioner for Data Protection.",
+    "privacy_notice_url": "https://lab.example.org/privacy",
+    "researcher_reviewed": true
+  },
+  "notices": {
+    "survey:de:plain": {
+      "version": "2026-09-12.1",
+      "language": "de",
+      "mode": "survey",
+      "core": [
+        "Understanding how researchers screen literature.",
+        "Example University, Research Lab · lab@example.org",
+        "Deleted two years after the study ends.",
+        "Freiwillige Teilnahme: Sie können jederzeit aufhören, ohne Nachteile. Keine Pflicht zur Bereitstellung Ihrer Antworten."
+      ],
+      "sections": [
+        {
+          "title": "Verantwortliche Stelle und Kontakt",
+          "body": "Example University, Research Lab\n1 Example Street, 10115 Berlin\nlab@example.org\nprivacy@example.org"
+        },
+        {
+          "title": "Zweck und Daten",
+          "body": "Understanding how researchers screen literature.\nSurvey answers and interview transcripts."
+        },
+        {
+          "title": "Rechtsgrundlage",
+          "body": "Art. 6(1)(a) GDPR\nParticipants consent before they start."
+        },
+        {
+          "title": "Aufbewahrung und Empfänger",
+          "body": "Deleted two years after the study ends.\nNone.\nNone."
+        },
+        {
+          "title": "Verarbeitung durch SixSentences",
+          "body": "Der Betreiber dieser SixSentences-Instanz speichert Antworten und Studieninhalte für das Forschungsteam. Das Forschungsteam muss Speicherort, Unterauftragnehmer, Sicherungen und Löschfristen in seiner verlinkten Datenschutzerklärung vollständig und aktuell beschreiben. Eine Fristangabe allein bewirkt keine automatische Löschung. Das Forschungsteam kann Antworten im Workspace exportieren und KI-gestützt auswerten. Wenn der Betreiber externe KI-Dienste aktiviert, können die dafür erforderlichen Inhalte an die ausgewiesenen Anbieter übermittelt werden. Deren Verarbeitungsorte, Aufbewahrung, Prüfzugriffe, Unterauftragnehmer, Vertragsbedingungen und Transfergarantien muss das Forschungsteam vor der Freigabe prüfen und in der verlinkten Datenschutzerklärung beschreiben. Eine Workspace-Löschung verkürzt keine getrennten Anbieterfristen. Besondere Kategorien nach Art. 9 DSGVO, Daten nach Art. 10 DSGVO und vertrauliche Daten Dritter setzen die erforderliche Rechtsgrundlage, Berechtigung, geeignete Schutzmaßnahmen und einen geeigneten Funktionsumfang voraus; dafür ist das Forschungsteam verantwortlich. Die Teilnahme allein erlaubt keine zusätzlichen Zwecke oder Veröffentlichung personenbezogener Daten."
+        },
+        {
+          "title": "Ihre Rechte",
+          "body": "Sie können das Forschungsteam über den oben genannten Kontakt um Auskunft, Berichtigung, Löschung und Einschränkung bitten. Rechte gelten unter ihren gesetzlichen Voraussetzungen. Sie können sich bei der genannten Datenschutzaufsicht beschweren. Ihre Einwilligung können Sie dort jederzeit für die Zukunft widerrufen; die Rechtmäßigkeit früherer Verarbeitung bleibt unberührt. Soweit anwendbar besteht ein Recht auf Datenübertragbarkeit.\nBerlin Commissioner for Data Protection."
+        }
+      ],
+      "declaration": "Ich willige freiwillig in die beschriebene Verarbeitung meiner Angaben für diese Studie ein.",
+      "audio_declaration": "",
+      "requires_consent": true,
+      "privacy_notice_url": "https://lab.example.org/privacy",
+      "platform_privacy_url": "https://lab.example.org/privacy"
+    },
+    "survey:de:recording": {
+      "version": "2026-09-12.1",
+      "language": "de",
+      "mode": "survey",
+      "core": [
+        "Understanding how researchers screen literature.",
+        "Example University, Research Lab · lab@example.org",
+        "Deleted two years after the study ends.",
+        "Freiwillige Teilnahme: Sie können jederzeit aufhören, ohne Nachteile. Keine Pflicht zur Bereitstellung Ihrer Antworten."
+      ],
+      "sections": [
+        {
+          "title": "Verantwortliche Stelle und Kontakt",
+          "body": "Example University, Research Lab\n1 Example Street, 10115 Berlin\nlab@example.org\nprivacy@example.org"
+        },
+        {
+          "title": "Zweck und Daten",
+          "body": "Understanding how researchers screen literature.\nSurvey answers and interview transcripts."
+        },
+        {
+          "title": "Rechtsgrundlage",
+          "body": "Art. 6(1)(a) GDPR\nParticipants consent before they start."
+        },
+        {
+          "title": "Aufbewahrung und Empfänger",
+          "body": "Deleted two years after the study ends.\nNone.\nNone."
+        },
+        {
+          "title": "Verarbeitung durch SixSentences",
+          "body": "Der Betreiber dieser SixSentences-Instanz speichert Antworten und Studieninhalte für das Forschungsteam. Das Forschungsteam muss Speicherort, Unterauftragnehmer, Sicherungen und Löschfristen in seiner verlinkten Datenschutzerklärung vollständig und aktuell beschreiben. Eine Fristangabe allein bewirkt keine automatische Löschung. Das Forschungsteam kann Antworten im Workspace exportieren und KI-gestützt auswerten. Wenn der Betreiber externe KI-Dienste aktiviert, können die dafür erforderlichen Inhalte an die ausgewiesenen Anbieter übermittelt werden. Deren Verarbeitungsorte, Aufbewahrung, Prüfzugriffe, Unterauftragnehmer, Vertragsbedingungen und Transfergarantien muss das Forschungsteam vor der Freigabe prüfen und in der verlinkten Datenschutzerklärung beschreiben. Eine Workspace-Löschung verkürzt keine getrennten Anbieterfristen. Besondere Kategorien nach Art. 9 DSGVO, Daten nach Art. 10 DSGVO und vertrauliche Daten Dritter setzen die erforderliche Rechtsgrundlage, Berechtigung, geeignete Schutzmaßnahmen und einen geeigneten Funktionsumfang voraus; dafür ist das Forschungsteam verantwortlich. Die Teilnahme allein erlaubt keine zusätzlichen Zwecke oder Veröffentlichung personenbezogener Daten."
+        },
+        {
+          "title": "Ihre Rechte",
+          "body": "Sie können das Forschungsteam über den oben genannten Kontakt um Auskunft, Berichtigung, Löschung und Einschränkung bitten. Rechte gelten unter ihren gesetzlichen Voraussetzungen. Sie können sich bei der genannten Datenschutzaufsicht beschweren. Ihre Einwilligung können Sie dort jederzeit für die Zukunft widerrufen; die Rechtmäßigkeit früherer Verarbeitung bleibt unberührt. Soweit anwendbar besteht ein Recht auf Datenübertragbarkeit.\nBerlin Commissioner for Data Protection."
+        }
+      ],
+      "declaration": "Ich willige freiwillig in die beschriebene Verarbeitung meiner Angaben für diese Studie ein.",
+      "audio_declaration": "",
+      "requires_consent": true,
+      "privacy_notice_url": "https://lab.example.org/privacy",
+      "platform_privacy_url": "https://lab.example.org/privacy"
+    },
+    "survey:en:plain": {
+      "version": "2026-09-12.1",
+      "language": "en",
+      "mode": "survey",
+      "core": [
+        "Understanding how researchers screen literature.",
+        "Example University, Research Lab · lab@example.org",
+        "Deleted two years after the study ends.",
+        "Participation is voluntary: you can stop at any time without disadvantage. You are not required to provide responses."
+      ],
+      "sections": [
+        {
+          "title": "Controller and contact",
+          "body": "Example University, Research Lab\n1 Example Street, 10115 Berlin\nlab@example.org\nprivacy@example.org"
+        },
+        {
+          "title": "Purpose and data",
+          "body": "Understanding how researchers screen literature.\nSurvey answers and interview transcripts."
+        },
+        {
+          "title": "Legal basis",
+          "body": "Art. 6(1)(a) GDPR\nParticipants consent before they start."
+        },
+        {
+          "title": "Retention and recipients",
+          "body": "Deleted two years after the study ends.\nNone.\nNone."
+        },
+        {
+          "title": "Processing by SixSentences",
+          "body": "The operator of this SixSentences instance stores responses and study content for the research team. The research team must describe storage locations, subprocessors, backups and deletion schedules completely and accurately in its linked privacy notice. Entering a retention period does not itself schedule automatic deletion. The research team can export responses and use AI-assisted analysis in the workspace. If the operator enables external AI services, the required content may be sent to the identified providers. Before publication, the research team must review and describe their processing locations, retention, human review access, subprocessors, contractual terms and transfer safeguards in the linked privacy notice. Workspace deletion does not shorten separate provider retention. GDPR Article 9 special-category data, Article 10 data and confidential third-party information require the applicable legal basis, authority, suitable safeguards and an appropriate feature configuration; the research team is responsible for these. Participation alone does not authorize additional purposes or publication of personal data."
+        },
+        {
+          "title": "Your rights",
+          "body": "Contact the research team above to request access, correction, erasure or restriction. Rights apply subject to their legal conditions. You may complain to the named supervisory authority. You may withdraw consent there at any time for the future without affecting earlier lawful processing. Data portability applies where its conditions are met.\nBerlin Commissioner for Data Protection."
+        }
+      ],
+      "declaration": "I freely consent to the described processing of my responses for this study.",
+      "audio_declaration": "",
+      "requires_consent": true,
+      "privacy_notice_url": "https://lab.example.org/privacy",
+      "platform_privacy_url": "https://lab.example.org/privacy"
+    },
+    "survey:en:recording": {
+      "version": "2026-09-12.1",
+      "language": "en",
+      "mode": "survey",
+      "core": [
+        "Understanding how researchers screen literature.",
+        "Example University, Research Lab · lab@example.org",
+        "Deleted two years after the study ends.",
+        "Participation is voluntary: you can stop at any time without disadvantage. You are not required to provide responses."
+      ],
+      "sections": [
+        {
+          "title": "Controller and contact",
+          "body": "Example University, Research Lab\n1 Example Street, 10115 Berlin\nlab@example.org\nprivacy@example.org"
+        },
+        {
+          "title": "Purpose and data",
+          "body": "Understanding how researchers screen literature.\nSurvey answers and interview transcripts."
+        },
+        {
+          "title": "Legal basis",
+          "body": "Art. 6(1)(a) GDPR\nParticipants consent before they start."
+        },
+        {
+          "title": "Retention and recipients",
+          "body": "Deleted two years after the study ends.\nNone.\nNone."
+        },
+        {
+          "title": "Processing by SixSentences",
+          "body": "The operator of this SixSentences instance stores responses and study content for the research team. The research team must describe storage locations, subprocessors, backups and deletion schedules completely and accurately in its linked privacy notice. Entering a retention period does not itself schedule automatic deletion. The research team can export responses and use AI-assisted analysis in the workspace. If the operator enables external AI services, the required content may be sent to the identified providers. Before publication, the research team must review and describe their processing locations, retention, human review access, subprocessors, contractual terms and transfer safeguards in the linked privacy notice. Workspace deletion does not shorten separate provider retention. GDPR Article 9 special-category data, Article 10 data and confidential third-party information require the applicable legal basis, authority, suitable safeguards and an appropriate feature configuration; the research team is responsible for these. Participation alone does not authorize additional purposes or publication of personal data."
+        },
+        {
+          "title": "Your rights",
+          "body": "Contact the research team above to request access, correction, erasure or restriction. Rights apply subject to their legal conditions. You may complain to the named supervisory authority. You may withdraw consent there at any time for the future without affecting earlier lawful processing. Data portability applies where its conditions are met.\nBerlin Commissioner for Data Protection."
+        }
+      ],
+      "declaration": "I freely consent to the described processing of my responses for this study.",
+      "audio_declaration": "",
+      "requires_consent": true,
+      "privacy_notice_url": "https://lab.example.org/privacy",
+      "platform_privacy_url": "https://lab.example.org/privacy"
+    },
+    "text:de:plain": {
+      "version": "2026-09-12.1",
+      "language": "de",
+      "mode": "text",
+      "core": [
+        "Sie sprechen mit einer KI, nicht mit einem Menschen.",
+        "Understanding how researchers screen literature.",
+        "Example University, Research Lab · lab@example.org",
+        "Deleted two years after the study ends.",
+        "Freiwillige Teilnahme: Sie können jederzeit aufhören, ohne Nachteile. Keine Pflicht zur Bereitstellung Ihrer Antworten."
+      ],
+      "sections": [
+        {
+          "title": "Verantwortliche Stelle und Kontakt",
+          "body": "Example University, Research Lab\n1 Example Street, 10115 Berlin\nlab@example.org\nprivacy@example.org"
+        },
+        {
+          "title": "Zweck und Daten",
+          "body": "Understanding how researchers screen literature.\nSurvey answers and interview transcripts."
+        },
+        {
+          "title": "Rechtsgrundlage",
+          "body": "Art. 6(1)(a) GDPR\nParticipants consent before they start."
+        },
+        {
+          "title": "Aufbewahrung und Empfänger",
+          "body": "Deleted two years after the study ends.\nNone.\nNone."
+        },
+        {
+          "title": "Verarbeitung durch SixSentences",
+          "body": "Der Betreiber dieser SixSentences-Instanz speichert Antworten und Studieninhalte für das Forschungsteam. Das Forschungsteam muss Speicherort, Unterauftragnehmer, Sicherungen und Löschfristen in seiner verlinkten Datenschutzerklärung vollständig und aktuell beschreiben. Eine Fristangabe allein bewirkt keine automatische Löschung. Das Forschungsteam kann Antworten im Workspace exportieren und KI-gestützt auswerten. Wenn der Betreiber externe KI-Dienste aktiviert, können die dafür erforderlichen Inhalte an die ausgewiesenen Anbieter übermittelt werden. Deren Verarbeitungsorte, Aufbewahrung, Prüfzugriffe, Unterauftragnehmer, Vertragsbedingungen und Transfergarantien muss das Forschungsteam vor der Freigabe prüfen und in der verlinkten Datenschutzerklärung beschreiben. Eine Workspace-Löschung verkürzt keine getrennten Anbieterfristen. Besondere Kategorien nach Art. 9 DSGVO, Daten nach Art. 10 DSGVO und vertrauliche Daten Dritter setzen die erforderliche Rechtsgrundlage, Berechtigung, geeignete Schutzmaßnahmen und einen geeigneten Funktionsumfang voraus; dafür ist das Forschungsteam verantwortlich. Die Teilnahme allein erlaubt keine zusätzlichen Zwecke oder Veröffentlichung personenbezogener Daten. Nach Abschluss kann automatisch eine erste textbasierte qualitative Auswertung erstellt werden. Sie dient ausschließlich als überprüfbares Forschungsmaterial und erfordert menschliche Prüfung. Der freigegebene Funktionsumfang darf weder biometrische Identifikation noch die Ableitung oder Bewertung von Persönlichkeit, Emotion, Gesundheit, Glaubwürdigkeit, Eignung, Leistung oder geschützten Merkmalen vornehmen und darf keine rechtlich oder ähnlich erhebliche Entscheidung über Teilnehmende treffen oder empfehlen."
+        },
+        {
+          "title": "Ihre Rechte",
+          "body": "Sie können das Forschungsteam über den oben genannten Kontakt um Auskunft, Berichtigung, Löschung und Einschränkung bitten. Rechte gelten unter ihren gesetzlichen Voraussetzungen. Sie können sich bei der genannten Datenschutzaufsicht beschweren. Ihre Einwilligung können Sie dort jederzeit für die Zukunft widerrufen; die Rechtmäßigkeit früherer Verarbeitung bleibt unberührt. Soweit anwendbar besteht ein Recht auf Datenübertragbarkeit.\nBerlin Commissioner for Data Protection."
+        }
+      ],
+      "declaration": "Ich willige freiwillig in die beschriebene Verarbeitung meiner Angaben für diese Studie ein.",
+      "audio_declaration": "",
+      "requires_consent": true,
+      "privacy_notice_url": "https://lab.example.org/privacy",
+      "platform_privacy_url": "https://lab.example.org/privacy"
+    },
+    "text:de:recording": {
+      "version": "2026-09-12.1",
+      "language": "de",
+      "mode": "text",
+      "core": [
+        "Sie sprechen mit einer KI, nicht mit einem Menschen.",
+        "Understanding how researchers screen literature.",
+        "Example University, Research Lab · lab@example.org",
+        "Deleted two years after the study ends.",
+        "Freiwillige Teilnahme: Sie können jederzeit aufhören, ohne Nachteile. Keine Pflicht zur Bereitstellung Ihrer Antworten."
+      ],
+      "sections": [
+        {
+          "title": "Verantwortliche Stelle und Kontakt",
+          "body": "Example University, Research Lab\n1 Example Street, 10115 Berlin\nlab@example.org\nprivacy@example.org"
+        },
+        {
+          "title": "Zweck und Daten",
+          "body": "Understanding how researchers screen literature.\nSurvey answers and interview transcripts."
+        },
+        {
+          "title": "Rechtsgrundlage",
+          "body": "Art. 6(1)(a) GDPR\nParticipants consent before they start."
+        },
+        {
+          "title": "Aufbewahrung und Empfänger",
+          "body": "Deleted two years after the study ends.\nNone.\nNone."
+        },
+        {
+          "title": "Verarbeitung durch SixSentences",
+          "body": "Der Betreiber dieser SixSentences-Instanz speichert Antworten und Studieninhalte für das Forschungsteam. Das Forschungsteam muss Speicherort, Unterauftragnehmer, Sicherungen und Löschfristen in seiner verlinkten Datenschutzerklärung vollständig und aktuell beschreiben. Eine Fristangabe allein bewirkt keine automatische Löschung. Das Forschungsteam kann Antworten im Workspace exportieren und KI-gestützt auswerten. Wenn der Betreiber externe KI-Dienste aktiviert, können die dafür erforderlichen Inhalte an die ausgewiesenen Anbieter übermittelt werden. Deren Verarbeitungsorte, Aufbewahrung, Prüfzugriffe, Unterauftragnehmer, Vertragsbedingungen und Transfergarantien muss das Forschungsteam vor der Freigabe prüfen und in der verlinkten Datenschutzerklärung beschreiben. Eine Workspace-Löschung verkürzt keine getrennten Anbieterfristen. Besondere Kategorien nach Art. 9 DSGVO, Daten nach Art. 10 DSGVO und vertrauliche Daten Dritter setzen die erforderliche Rechtsgrundlage, Berechtigung, geeignete Schutzmaßnahmen und einen geeigneten Funktionsumfang voraus; dafür ist das Forschungsteam verantwortlich. Die Teilnahme allein erlaubt keine zusätzlichen Zwecke oder Veröffentlichung personenbezogener Daten. Nach Abschluss kann automatisch eine erste textbasierte qualitative Auswertung erstellt werden. Sie dient ausschließlich als überprüfbares Forschungsmaterial und erfordert menschliche Prüfung. Der freigegebene Funktionsumfang darf weder biometrische Identifikation noch die Ableitung oder Bewertung von Persönlichkeit, Emotion, Gesundheit, Glaubwürdigkeit, Eignung, Leistung oder geschützten Merkmalen vornehmen und darf keine rechtlich oder ähnlich erhebliche Entscheidung über Teilnehmende treffen oder empfehlen."
+        },
+        {
+          "title": "Ihre Rechte",
+          "body": "Sie können das Forschungsteam über den oben genannten Kontakt um Auskunft, Berichtigung, Löschung und Einschränkung bitten. Rechte gelten unter ihren gesetzlichen Voraussetzungen. Sie können sich bei der genannten Datenschutzaufsicht beschweren. Ihre Einwilligung können Sie dort jederzeit für die Zukunft widerrufen; die Rechtmäßigkeit früherer Verarbeitung bleibt unberührt. Soweit anwendbar besteht ein Recht auf Datenübertragbarkeit.\nBerlin Commissioner for Data Protection."
+        }
+      ],
+      "declaration": "Ich willige freiwillig in die beschriebene Verarbeitung meiner Angaben für diese Studie ein.",
+      "audio_declaration": "",
+      "requires_consent": true,
+      "privacy_notice_url": "https://lab.example.org/privacy",
+      "platform_privacy_url": "https://lab.example.org/privacy"
+    },
+    "text:en:plain": {
+      "version": "2026-09-12.1",
+      "language": "en",
+      "mode": "text",
+      "core": [
+        "You are interacting with an AI, not a human.",
+        "Understanding how researchers screen literature.",
+        "Example University, Research Lab · lab@example.org",
+        "Deleted two years after the study ends.",
+        "Participation is voluntary: you can stop at any time without disadvantage. You are not required to provide responses."
+      ],
+      "sections": [
+        {
+          "title": "Controller and contact",
+          "body": "Example University, Research Lab\n1 Example Street, 10115 Berlin\nlab@example.org\nprivacy@example.org"
+        },
+        {
+          "title": "Purpose and data",
+          "body": "Understanding how researchers screen literature.\nSurvey answers and interview transcripts."
+        },
+        {
+          "title": "Legal basis",
+          "body": "Art. 6(1)(a) GDPR\nParticipants consent before they start."
+        },
+        {
+          "title": "Retention and recipients",
+          "body": "Deleted two years after the study ends.\nNone.\nNone."
+        },
+        {
+          "title": "Processing by SixSentences",
+          "body": "The operator of this SixSentences instance stores responses and study content for the research team. The research team must describe storage locations, subprocessors, backups and deletion schedules completely and accurately in its linked privacy notice. Entering a retention period does not itself schedule automatic deletion. The research team can export responses and use AI-assisted analysis in the workspace. If the operator enables external AI services, the required content may be sent to the identified providers. Before publication, the research team must review and describe their processing locations, retention, human review access, subprocessors, contractual terms and transfer safeguards in the linked privacy notice. Workspace deletion does not shorten separate provider retention. GDPR Article 9 special-category data, Article 10 data and confidential third-party information require the applicable legal basis, authority, suitable safeguards and an appropriate feature configuration; the research team is responsible for these. Participation alone does not authorize additional purposes or publication of personal data. After completion, an initial text-based qualitative analysis may be generated automatically. It is reviewable research material only and requires human review. The released feature must not perform biometric identification; infer or score personality, emotion, health, credibility, suitability, performance or protected traits; or make or recommend a legal or similarly significant decision about a participant."
+        },
+        {
+          "title": "Your rights",
+          "body": "Contact the research team above to request access, correction, erasure or restriction. Rights apply subject to their legal conditions. You may complain to the named supervisory authority. You may withdraw consent there at any time for the future without affecting earlier lawful processing. Data portability applies where its conditions are met.\nBerlin Commissioner for Data Protection."
+        }
+      ],
+      "declaration": "I freely consent to the described processing of my responses for this study.",
+      "audio_declaration": "",
+      "requires_consent": true,
+      "privacy_notice_url": "https://lab.example.org/privacy",
+      "platform_privacy_url": "https://lab.example.org/privacy"
+    },
+    "text:en:recording": {
+      "version": "2026-09-12.1",
+      "language": "en",
+      "mode": "text",
+      "core": [
+        "You are interacting with an AI, not a human.",
+        "Understanding how researchers screen literature.",
+        "Example University, Research Lab · lab@example.org",
+        "Deleted two years after the study ends.",
+        "Participation is voluntary: you can stop at any time without disadvantage. You are not required to provide responses."
+      ],
+      "sections": [
+        {
+          "title": "Controller and contact",
+          "body": "Example University, Research Lab\n1 Example Street, 10115 Berlin\nlab@example.org\nprivacy@example.org"
+        },
+        {
+          "title": "Purpose and data",
+          "body": "Understanding how researchers screen literature.\nSurvey answers and interview transcripts."
+        },
+        {
+          "title": "Legal basis",
+          "body": "Art. 6(1)(a) GDPR\nParticipants consent before they start."
+        },
+        {
+          "title": "Retention and recipients",
+          "body": "Deleted two years after the study ends.\nNone.\nNone."
+        },
+        {
+          "title": "Processing by SixSentences",
+          "body": "The operator of this SixSentences instance stores responses and study content for the research team. The research team must describe storage locations, subprocessors, backups and deletion schedules completely and accurately in its linked privacy notice. Entering a retention period does not itself schedule automatic deletion. The research team can export responses and use AI-assisted analysis in the workspace. If the operator enables external AI services, the required content may be sent to the identified providers. Before publication, the research team must review and describe their processing locations, retention, human review access, subprocessors, contractual terms and transfer safeguards in the linked privacy notice. Workspace deletion does not shorten separate provider retention. GDPR Article 9 special-category data, Article 10 data and confidential third-party information require the applicable legal basis, authority, suitable safeguards and an appropriate feature configuration; the research team is responsible for these. Participation alone does not authorize additional purposes or publication of personal data. After completion, an initial text-based qualitative analysis may be generated automatically. It is reviewable research material only and requires human review. The released feature must not perform biometric identification; infer or score personality, emotion, health, credibility, suitability, performance or protected traits; or make or recommend a legal or similarly significant decision about a participant."
+        },
+        {
+          "title": "Your rights",
+          "body": "Contact the research team above to request access, correction, erasure or restriction. Rights apply subject to their legal conditions. You may complain to the named supervisory authority. You may withdraw consent there at any time for the future without affecting earlier lawful processing. Data portability applies where its conditions are met.\nBerlin Commissioner for Data Protection."
+        }
+      ],
+      "declaration": "I freely consent to the described processing of my responses for this study.",
+      "audio_declaration": "",
+      "requires_consent": true,
+      "privacy_notice_url": "https://lab.example.org/privacy",
+      "platform_privacy_url": "https://lab.example.org/privacy"
+    },
+    "live:de:plain": {
+      "version": "2026-09-12.1",
+      "language": "de",
+      "mode": "live",
+      "core": [
+        "Sie sprechen mit einer KI, nicht mit einem Menschen.",
+        "Understanding how researchers screen literature.",
+        "Example University, Research Lab · lab@example.org",
+        "Deleted two years after the study ends.",
+        "Freiwillige Teilnahme: Sie können jederzeit aufhören, ohne Nachteile. Keine Pflicht zur Bereitstellung Ihrer Antworten.",
+        "Audio wird über SixSentences an den vom Instanzbetreiber konfigurierten Live-KI-Anbieter übermittelt. Das Forschungsteam muss den Anbieter, dessen aktuelle Aufbewahrung und mögliche Drittlandtransfers vor der Freigabe in der verlinkten Datenschutzerklärung ausweisen."
+      ],
+      "sections": [
+        {
+          "title": "Verantwortliche Stelle und Kontakt",
+          "body": "Example University, Research Lab\n1 Example Street, 10115 Berlin\nlab@example.org\nprivacy@example.org"
+        },
+        {
+          "title": "Zweck und Daten",
+          "body": "Understanding how researchers screen literature.\nSurvey answers and interview transcripts."
+        },
+        {
+          "title": "Rechtsgrundlage",
+          "body": "Art. 6(1)(a) GDPR\nParticipants consent before they start."
+        },
+        {
+          "title": "Aufbewahrung und Empfänger",
+          "body": "Deleted two years after the study ends.\nNone.\nNone."
+        },
+        {
+          "title": "Verarbeitung durch SixSentences",
+          "body": "Der Betreiber dieser SixSentences-Instanz speichert Antworten und Studieninhalte für das Forschungsteam. Das Forschungsteam muss Speicherort, Unterauftragnehmer, Sicherungen und Löschfristen in seiner verlinkten Datenschutzerklärung vollständig und aktuell beschreiben. Eine Fristangabe allein bewirkt keine automatische Löschung. Das Forschungsteam kann Antworten im Workspace exportieren und KI-gestützt auswerten. Wenn der Betreiber externe KI-Dienste aktiviert, können die dafür erforderlichen Inhalte an die ausgewiesenen Anbieter übermittelt werden. Deren Verarbeitungsorte, Aufbewahrung, Prüfzugriffe, Unterauftragnehmer, Vertragsbedingungen und Transfergarantien muss das Forschungsteam vor der Freigabe prüfen und in der verlinkten Datenschutzerklärung beschreiben. Eine Workspace-Löschung verkürzt keine getrennten Anbieterfristen. Besondere Kategorien nach Art. 9 DSGVO, Daten nach Art. 10 DSGVO und vertrauliche Daten Dritter setzen die erforderliche Rechtsgrundlage, Berechtigung, geeignete Schutzmaßnahmen und einen geeigneten Funktionsumfang voraus; dafür ist das Forschungsteam verantwortlich. Die Teilnahme allein erlaubt keine zusätzlichen Zwecke oder Veröffentlichung personenbezogener Daten. Nach Abschluss kann automatisch eine erste textbasierte qualitative Auswertung erstellt werden. Sie dient ausschließlich als überprüfbares Forschungsmaterial und erfordert menschliche Prüfung. Der freigegebene Funktionsumfang darf weder biometrische Identifikation noch die Ableitung oder Bewertung von Persönlichkeit, Emotion, Gesundheit, Glaubwürdigkeit, Eignung, Leistung oder geschützten Merkmalen vornehmen und darf keine rechtlich oder ähnlich erhebliche Entscheidung über Teilnehmende treffen oder empfehlen."
+        },
+        {
+          "title": "Ihre Rechte",
+          "body": "Sie können das Forschungsteam über den oben genannten Kontakt um Auskunft, Berichtigung, Löschung und Einschränkung bitten. Rechte gelten unter ihren gesetzlichen Voraussetzungen. Sie können sich bei der genannten Datenschutzaufsicht beschweren. Ihre Einwilligung können Sie dort jederzeit für die Zukunft widerrufen; die Rechtmäßigkeit früherer Verarbeitung bleibt unberührt. Soweit anwendbar besteht ein Recht auf Datenübertragbarkeit.\nBerlin Commissioner for Data Protection."
+        },
+        {
+          "title": "Sprachverarbeitung und Aufnahme",
+          "body": "SixSentences leitet Audio kurzzeitig gepuffert an den vom Instanzbetreiber konfigurierten Live-KI-Anbieter weiter und speichert vom Anbieter erzeugte Transkriptfragmente mit Rollen/Zeitangaben sowie zusammengefasste Nutzungsmessungen. Der Relay selbst erzeugt kein Audioarchiv. Im Workspace wird keine Gesprächsaufnahme gespeichert. Das Forschungsteam muss Anbieter, Zweck, Verarbeitungsorte, Aufbewahrung, mögliche Prüfzugriffe, Unterauftragnehmer, Vertragsbedingungen und Transfergarantien vor der Freigabe prüfen und aktuell in seiner verlinkten Datenschutzerklärung beschreiben. Die Auswahl nur Transkript und eine Workspace-Löschung verkürzen keine getrennten Anbieterfristen. Dieser Hinweis selbst begründet oder ersetzt keine erforderliche Vertragsfreigabe."
+        }
+      ],
+      "declaration": "Ich willige freiwillig in die beschriebene Verarbeitung meiner Angaben für diese Studie ein.",
+      "audio_declaration": "Ich stimme der Audioverarbeitung durch SixSentences und den in der verlinkten Datenschutzerklärung ausgewiesenen Live-KI-Anbieter für dieses KI-Interview zu. Es wird keine Gesprächsaufnahme im Workspace gespeichert.",
+      "requires_consent": true,
+      "privacy_notice_url": "https://lab.example.org/privacy",
+      "platform_privacy_url": "https://lab.example.org/privacy"
+    },
+    "live:de:recording": {
+      "version": "2026-09-12.1",
+      "language": "de",
+      "mode": "live",
+      "core": [
+        "Sie sprechen mit einer KI, nicht mit einem Menschen.",
+        "Understanding how researchers screen literature.",
+        "Example University, Research Lab · lab@example.org",
+        "Deleted two years after the study ends.",
+        "Freiwillige Teilnahme: Sie können jederzeit aufhören, ohne Nachteile. Keine Pflicht zur Bereitstellung Ihrer Antworten.",
+        "Audio wird über SixSentences an den vom Instanzbetreiber konfigurierten Live-KI-Anbieter übermittelt. Das Forschungsteam muss den Anbieter, dessen aktuelle Aufbewahrung und mögliche Drittlandtransfers vor der Freigabe in der verlinkten Datenschutzerklärung ausweisen."
+      ],
+      "sections": [
+        {
+          "title": "Verantwortliche Stelle und Kontakt",
+          "body": "Example University, Research Lab\n1 Example Street, 10115 Berlin\nlab@example.org\nprivacy@example.org"
+        },
+        {
+          "title": "Zweck und Daten",
+          "body": "Understanding how researchers screen literature.\nSurvey answers and interview transcripts."
+        },
+        {
+          "title": "Rechtsgrundlage",
+          "body": "Art. 6(1)(a) GDPR\nParticipants consent before they start."
+        },
+        {
+          "title": "Aufbewahrung und Empfänger",
+          "body": "Deleted two years after the study ends.\nNone.\nNone."
+        },
+        {
+          "title": "Verarbeitung durch SixSentences",
+          "body": "Der Betreiber dieser SixSentences-Instanz speichert Antworten und Studieninhalte für das Forschungsteam. Das Forschungsteam muss Speicherort, Unterauftragnehmer, Sicherungen und Löschfristen in seiner verlinkten Datenschutzerklärung vollständig und aktuell beschreiben. Eine Fristangabe allein bewirkt keine automatische Löschung. Das Forschungsteam kann Antworten im Workspace exportieren und KI-gestützt auswerten. Wenn der Betreiber externe KI-Dienste aktiviert, können die dafür erforderlichen Inhalte an die ausgewiesenen Anbieter übermittelt werden. Deren Verarbeitungsorte, Aufbewahrung, Prüfzugriffe, Unterauftragnehmer, Vertragsbedingungen und Transfergarantien muss das Forschungsteam vor der Freigabe prüfen und in der verlinkten Datenschutzerklärung beschreiben. Eine Workspace-Löschung verkürzt keine getrennten Anbieterfristen. Besondere Kategorien nach Art. 9 DSGVO, Daten nach Art. 10 DSGVO und vertrauliche Daten Dritter setzen die erforderliche Rechtsgrundlage, Berechtigung, geeignete Schutzmaßnahmen und einen geeigneten Funktionsumfang voraus; dafür ist das Forschungsteam verantwortlich. Die Teilnahme allein erlaubt keine zusätzlichen Zwecke oder Veröffentlichung personenbezogener Daten. Nach Abschluss kann automatisch eine erste textbasierte qualitative Auswertung erstellt werden. Sie dient ausschließlich als überprüfbares Forschungsmaterial und erfordert menschliche Prüfung. Der freigegebene Funktionsumfang darf weder biometrische Identifikation noch die Ableitung oder Bewertung von Persönlichkeit, Emotion, Gesundheit, Glaubwürdigkeit, Eignung, Leistung oder geschützten Merkmalen vornehmen und darf keine rechtlich oder ähnlich erhebliche Entscheidung über Teilnehmende treffen oder empfehlen."
+        },
+        {
+          "title": "Ihre Rechte",
+          "body": "Sie können das Forschungsteam über den oben genannten Kontakt um Auskunft, Berichtigung, Löschung und Einschränkung bitten. Rechte gelten unter ihren gesetzlichen Voraussetzungen. Sie können sich bei der genannten Datenschutzaufsicht beschweren. Ihre Einwilligung können Sie dort jederzeit für die Zukunft widerrufen; die Rechtmäßigkeit früherer Verarbeitung bleibt unberührt. Soweit anwendbar besteht ein Recht auf Datenübertragbarkeit.\nBerlin Commissioner for Data Protection."
+        },
+        {
+          "title": "Sprachverarbeitung und Aufnahme",
+          "body": "SixSentences leitet Audio kurzzeitig gepuffert an den vom Instanzbetreiber konfigurierten Live-KI-Anbieter weiter und speichert vom Anbieter erzeugte Transkriptfragmente mit Rollen/Zeitangaben sowie zusammengefasste Nutzungsmessungen. Der Relay selbst erzeugt kein Audioarchiv. Bei erfolgreichem Abschluss kann der Browser eine gemischte Aufnahme aus Mikrofon und KI-Antworten im Workspace speichern. Das Forschungsteam muss Anbieter, Zweck, Verarbeitungsorte, Aufbewahrung, mögliche Prüfzugriffe, Unterauftragnehmer, Vertragsbedingungen und Transfergarantien vor der Freigabe prüfen und aktuell in seiner verlinkten Datenschutzerklärung beschreiben. Die Auswahl nur Transkript und eine Workspace-Löschung verkürzen keine getrennten Anbieterfristen. Dieser Hinweis selbst begründet oder ersetzt keine erforderliche Vertragsfreigabe."
+        }
+      ],
+      "declaration": "Ich willige freiwillig in die beschriebene Verarbeitung meiner Angaben für diese Studie ein.",
+      "audio_declaration": "Ich stimme der Audioverarbeitung durch SixSentences und den in der verlinkten Datenschutzerklärung ausgewiesenen Live-KI-Anbieter für dieses KI-Interview zu und bin mit der Speicherung einer Gesprächsaufnahme durch das Forschungsteam einverstanden.",
+      "requires_consent": true,
+      "privacy_notice_url": "https://lab.example.org/privacy",
+      "platform_privacy_url": "https://lab.example.org/privacy"
+    },
+    "live:en:plain": {
+      "version": "2026-09-12.1",
+      "language": "en",
+      "mode": "live",
+      "core": [
+        "You are interacting with an AI, not a human.",
+        "Understanding how researchers screen literature.",
+        "Example University, Research Lab · lab@example.org",
+        "Deleted two years after the study ends.",
+        "Participation is voluntary: you can stop at any time without disadvantage. You are not required to provide responses.",
+        "Audio is relayed through SixSentences to the live AI provider configured by the instance operator. Before publication, the research team must identify the provider and disclose its current retention and possible international transfers in the linked privacy notice."
+      ],
+      "sections": [
+        {
+          "title": "Controller and contact",
+          "body": "Example University, Research Lab\n1 Example Street, 10115 Berlin\nlab@example.org\nprivacy@example.org"
+        },
+        {
+          "title": "Purpose and data",
+          "body": "Understanding how researchers screen literature.\nSurvey answers and interview transcripts."
+        },
+        {
+          "title": "Legal basis",
+          "body": "Art. 6(1)(a) GDPR\nParticipants consent before they start."
+        },
+        {
+          "title": "Retention and recipients",
+          "body": "Deleted two years after the study ends.\nNone.\nNone."
+        },
+        {
+          "title": "Processing by SixSentences",
+          "body": "The operator of this SixSentences instance stores responses and study content for the research team. The research team must describe storage locations, subprocessors, backups and deletion schedules completely and accurately in its linked privacy notice. Entering a retention period does not itself schedule automatic deletion. The research team can export responses and use AI-assisted analysis in the workspace. If the operator enables external AI services, the required content may be sent to the identified providers. Before publication, the research team must review and describe their processing locations, retention, human review access, subprocessors, contractual terms and transfer safeguards in the linked privacy notice. Workspace deletion does not shorten separate provider retention. GDPR Article 9 special-category data, Article 10 data and confidential third-party information require the applicable legal basis, authority, suitable safeguards and an appropriate feature configuration; the research team is responsible for these. Participation alone does not authorize additional purposes or publication of personal data. After completion, an initial text-based qualitative analysis may be generated automatically. It is reviewable research material only and requires human review. The released feature must not perform biometric identification; infer or score personality, emotion, health, credibility, suitability, performance or protected traits; or make or recommend a legal or similarly significant decision about a participant."
+        },
+        {
+          "title": "Your rights",
+          "body": "Contact the research team above to request access, correction, erasure or restriction. Rights apply subject to their legal conditions. You may complain to the named supervisory authority. You may withdraw consent there at any time for the future without affecting earlier lawful processing. Data portability applies where its conditions are met.\nBerlin Commissioner for Data Protection."
+        },
+        {
+          "title": "Voice processing and recording",
+          "body": "SixSentences transiently relays audio to the live AI provider configured by the instance operator and stores provider-generated transcript fragments with roles/timestamps and aggregate usage measurements. The relay itself creates no audio archive. No conversation recording is stored in the workspace. Before publication, the research team must review the provider, purpose, processing locations, retention, possible human review, subprocessors, contractual terms and transfer safeguards, and describe them accurately in its linked privacy notice. Transcript-only selection and workspace deletion do not shorten separate provider retention. This notice does not itself establish or replace required contract approval."
+        }
+      ],
+      "declaration": "I freely consent to the described processing of my responses for this study.",
+      "audio_declaration": "I agree to audio processing by SixSentences and the live AI provider identified in the linked privacy notice for this AI interview. No conversation recording is stored in the workspace.",
+      "requires_consent": true,
+      "privacy_notice_url": "https://lab.example.org/privacy",
+      "platform_privacy_url": "https://lab.example.org/privacy"
+    },
+    "live:en:recording": {
+      "version": "2026-09-12.1",
+      "language": "en",
+      "mode": "live",
+      "core": [
+        "You are interacting with an AI, not a human.",
+        "Understanding how researchers screen literature.",
+        "Example University, Research Lab · lab@example.org",
+        "Deleted two years after the study ends.",
+        "Participation is voluntary: you can stop at any time without disadvantage. You are not required to provide responses.",
+        "Audio is relayed through SixSentences to the live AI provider configured by the instance operator. Before publication, the research team must identify the provider and disclose its current retention and possible international transfers in the linked privacy notice."
+      ],
+      "sections": [
+        {
+          "title": "Controller and contact",
+          "body": "Example University, Research Lab\n1 Example Street, 10115 Berlin\nlab@example.org\nprivacy@example.org"
+        },
+        {
+          "title": "Purpose and data",
+          "body": "Understanding how researchers screen literature.\nSurvey answers and interview transcripts."
+        },
+        {
+          "title": "Legal basis",
+          "body": "Art. 6(1)(a) GDPR\nParticipants consent before they start."
+        },
+        {
+          "title": "Retention and recipients",
+          "body": "Deleted two years after the study ends.\nNone.\nNone."
+        },
+        {
+          "title": "Processing by SixSentences",
+          "body": "The operator of this SixSentences instance stores responses and study content for the research team. The research team must describe storage locations, subprocessors, backups and deletion schedules completely and accurately in its linked privacy notice. Entering a retention period does not itself schedule automatic deletion. The research team can export responses and use AI-assisted analysis in the workspace. If the operator enables external AI services, the required content may be sent to the identified providers. Before publication, the research team must review and describe their processing locations, retention, human review access, subprocessors, contractual terms and transfer safeguards in the linked privacy notice. Workspace deletion does not shorten separate provider retention. GDPR Article 9 special-category data, Article 10 data and confidential third-party information require the applicable legal basis, authority, suitable safeguards and an appropriate feature configuration; the research team is responsible for these. Participation alone does not authorize additional purposes or publication of personal data. After completion, an initial text-based qualitative analysis may be generated automatically. It is reviewable research material only and requires human review. The released feature must not perform biometric identification; infer or score personality, emotion, health, credibility, suitability, performance or protected traits; or make or recommend a legal or similarly significant decision about a participant."
+        },
+        {
+          "title": "Your rights",
+          "body": "Contact the research team above to request access, correction, erasure or restriction. Rights apply subject to their legal conditions. You may complain to the named supervisory authority. You may withdraw consent there at any time for the future without affecting earlier lawful processing. Data portability applies where its conditions are met.\nBerlin Commissioner for Data Protection."
+        },
+        {
+          "title": "Voice processing and recording",
+          "body": "SixSentences transiently relays audio to the live AI provider configured by the instance operator and stores provider-generated transcript fragments with roles/timestamps and aggregate usage measurements. The relay itself creates no audio archive. On successful completion the browser may store a mixed microphone/AI-response recording in the workspace. Before publication, the research team must review the provider, purpose, processing locations, retention, possible human review, subprocessors, contractual terms and transfer safeguards, and describe them accurately in its linked privacy notice. Transcript-only selection and workspace deletion do not shorten separate provider retention. This notice does not itself establish or replace required contract approval."
+        }
+      ],
+      "declaration": "I freely consent to the described processing of my responses for this study.",
+      "audio_declaration": "I agree to audio processing by SixSentences and the live AI provider identified in the linked privacy notice for this AI interview and to the research team storing a recording of the conversation.",
+      "requires_consent": true,
+      "privacy_notice_url": "https://lab.example.org/privacy",
+      "platform_privacy_url": "https://lab.example.org/privacy"
+    },
+    "survey:de:interests": {
+      "version": "2026-09-12.1",
+      "language": "de",
+      "mode": "survey",
+      "core": [
+        "Understanding how researchers screen literature.",
+        "Example University, Research Lab · lab@example.org",
+        "Deleted two years after the study ends.",
+        "Freiwillige Teilnahme: Sie können jederzeit aufhören, ohne Nachteile. Keine Pflicht zur Bereitstellung Ihrer Antworten."
+      ],
+      "sections": [
+        {
+          "title": "Verantwortliche Stelle und Kontakt",
+          "body": "Example University, Research Lab\n1 Example Street, 10115 Berlin\nlab@example.org\nprivacy@example.org"
+        },
+        {
+          "title": "Zweck und Daten",
+          "body": "Understanding how researchers screen literature.\nSurvey answers and interview transcripts."
+        },
+        {
+          "title": "Rechtsgrundlage",
+          "body": "Art. 6(1)(f) GDPR\nParticipants consent before they start."
+        },
+        {
+          "title": "Aufbewahrung und Empfänger",
+          "body": "Deleted two years after the study ends.\nNone.\nNone."
+        },
+        {
+          "title": "Verarbeitung durch SixSentences",
+          "body": "Der Betreiber dieser SixSentences-Instanz speichert Antworten und Studieninhalte für das Forschungsteam. Das Forschungsteam muss Speicherort, Unterauftragnehmer, Sicherungen und Löschfristen in seiner verlinkten Datenschutzerklärung vollständig und aktuell beschreiben. Eine Fristangabe allein bewirkt keine automatische Löschung. Das Forschungsteam kann Antworten im Workspace exportieren und KI-gestützt auswerten. Wenn der Betreiber externe KI-Dienste aktiviert, können die dafür erforderlichen Inhalte an die ausgewiesenen Anbieter übermittelt werden. Deren Verarbeitungsorte, Aufbewahrung, Prüfzugriffe, Unterauftragnehmer, Vertragsbedingungen und Transfergarantien muss das Forschungsteam vor der Freigabe prüfen und in der verlinkten Datenschutzerklärung beschreiben. Eine Workspace-Löschung verkürzt keine getrennten Anbieterfristen. Besondere Kategorien nach Art. 9 DSGVO, Daten nach Art. 10 DSGVO und vertrauliche Daten Dritter setzen die erforderliche Rechtsgrundlage, Berechtigung, geeignete Schutzmaßnahmen und einen geeigneten Funktionsumfang voraus; dafür ist das Forschungsteam verantwortlich. Die Teilnahme allein erlaubt keine zusätzlichen Zwecke oder Veröffentlichung personenbezogener Daten."
+        },
+        {
+          "title": "Ihre Rechte",
+          "body": "Sie können das Forschungsteam über den oben genannten Kontakt um Auskunft, Berichtigung, Löschung und Einschränkung bitten. Rechte gelten unter ihren gesetzlichen Voraussetzungen. Sie können sich bei der genannten Datenschutzaufsicht beschweren. Sie können aus Gründen Ihrer besonderen Situation der Verarbeitung widersprechen; das Forschungsteam prüft die gesetzlichen Voraussetzungen.\nBerlin Commissioner for Data Protection."
+        }
+      ],
+      "declaration": "Mit dem Absenden nehme ich freiwillig an dieser Studie teil. Die genannte Rechtsgrundlage ist keine Einwilligung.",
+      "audio_declaration": "",
+      "requires_consent": false,
+      "privacy_notice_url": "https://lab.example.org/privacy",
+      "platform_privacy_url": "https://lab.example.org/privacy"
+    },
+    "survey:en:interests": {
+      "version": "2026-09-12.1",
+      "language": "en",
+      "mode": "survey",
+      "core": [
+        "Understanding how researchers screen literature.",
+        "Example University, Research Lab · lab@example.org",
+        "Deleted two years after the study ends.",
+        "Participation is voluntary: you can stop at any time without disadvantage. You are not required to provide responses."
+      ],
+      "sections": [
+        {
+          "title": "Controller and contact",
+          "body": "Example University, Research Lab\n1 Example Street, 10115 Berlin\nlab@example.org\nprivacy@example.org"
+        },
+        {
+          "title": "Purpose and data",
+          "body": "Understanding how researchers screen literature.\nSurvey answers and interview transcripts."
+        },
+        {
+          "title": "Legal basis",
+          "body": "Art. 6(1)(f) GDPR\nParticipants consent before they start."
+        },
+        {
+          "title": "Retention and recipients",
+          "body": "Deleted two years after the study ends.\nNone.\nNone."
+        },
+        {
+          "title": "Processing by SixSentences",
+          "body": "The operator of this SixSentences instance stores responses and study content for the research team. The research team must describe storage locations, subprocessors, backups and deletion schedules completely and accurately in its linked privacy notice. Entering a retention period does not itself schedule automatic deletion. The research team can export responses and use AI-assisted analysis in the workspace. If the operator enables external AI services, the required content may be sent to the identified providers. Before publication, the research team must review and describe their processing locations, retention, human review access, subprocessors, contractual terms and transfer safeguards in the linked privacy notice. Workspace deletion does not shorten separate provider retention. GDPR Article 9 special-category data, Article 10 data and confidential third-party information require the applicable legal basis, authority, suitable safeguards and an appropriate feature configuration; the research team is responsible for these. Participation alone does not authorize additional purposes or publication of personal data."
+        },
+        {
+          "title": "Your rights",
+          "body": "Contact the research team above to request access, correction, erasure or restriction. Rights apply subject to their legal conditions. You may complain to the named supervisory authority. You may object to processing on grounds relating to your particular situation; the research team assesses the applicable legal conditions.\nBerlin Commissioner for Data Protection."
+        }
+      ],
+      "declaration": "By submitting, I voluntarily participate in this study. The stated legal basis is not consent.",
+      "audio_declaration": "",
+      "requires_consent": false,
+      "privacy_notice_url": "https://lab.example.org/privacy",
+      "platform_privacy_url": "https://lab.example.org/privacy"
+    }
+  }
+}
