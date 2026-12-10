@@ -18,6 +18,7 @@ from sixsentences_server.writer.project_import import import_latex_project
 from sixsentences_server.writer.template_import import (
     RemoteTemplatePackage,
     TemplateImportError,
+    _archive_license,
     inspect_remote_template,
 )
 
@@ -305,3 +306,66 @@ def test_unknown_license_api_requires_explicit_rights(
     assert imported.status_code == 201
     assert imported.json()["origin"]["license_status"] == "confirmed"
     assert imported.json()["origin"]["rights_confirmed"] is True
+
+
+_APACHE_LICENSE = (
+    "Apache License\nVersion 2.0, January 2004\nhttp://www.apache.org/licenses/\n\n"
+    "TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION\n\n1. Definitions.\n\n"
+    '"License" shall mean the terms and conditions for use, reproduction, and distribution '
+    "as defined by Sections 1 through 9 of this document."
+)
+
+
+def test_a_license_text_that_names_no_known_license_is_stored(
+    corpus: DuckDBCorpus, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An unrecognized LICENSE file names the license with its whole text."""
+    license_name, license_url, license_status = _archive_license(
+        (("LICENSE", _APACHE_LICENSE),), ""
+    )
+    assert len(license_name) > 200 and license_status == "unverified"
+    package = RemoteTemplatePackage(
+        source_url="https://publisher.example/apache-template.zip",
+        upstream_url="https://publisher.example/apache-template.zip",
+        provider="Direct",
+        title="Apache licensed template",
+        author="",
+        license_name=license_name,
+        license_url=license_url,
+        license_status=license_status,
+        package_filename="template.zip",
+        package=_project_zip(licensed=False),
+        main_content="\\documentclass{article}",
+        extra_files=(("LICENSE", _APACHE_LICENSE),),
+        assets=(),
+        warnings=(),
+    )
+    patch_api(monkeypatch, "inspect_remote_template", lambda _url: package)
+    client = _authed(create_app())
+
+    imported = client.post(
+        "/writer/templates/link", json={"url": package.source_url, "rights_confirmed": True}
+    )
+
+    assert imported.status_code == 201, imported.text
+    assert license_name.startswith(imported.json()["origin"]["license_name"])
+
+
+def test_retargeting_a_long_title_keeps_its_snapshot_and_suggested_title(
+    corpus: DuckDBCorpus, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The retarget suggests the title plus the template name and notes the source title."""
+    client = _authed(create_app())
+    title = ("A systematic review of screening automation in evidence synthesis " * 4)[:200]
+    document = client.post("/writer", json={"title": title, "template": "article"})
+    assert document.status_code == 201, document.text
+    doc = document.json()
+    patch_api(monkeypatch, "enqueue_job", lambda *args, **kwargs: None)
+
+    retargeted = client.post(
+        f"/writer/{doc['public_id']}/retarget",
+        json={"template": "review", "expected_revision": doc["revision"]},
+    )
+
+    assert retargeted.status_code == 201, retargeted.text
+    assert retargeted.json()["title"].startswith(title[:150])

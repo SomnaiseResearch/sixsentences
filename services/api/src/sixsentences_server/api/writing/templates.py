@@ -21,6 +21,7 @@ from sixsentences_server.core.db import (
     WriterTemplateRow,
     WriterTemplateShareRow,
     db_session,
+    fit_to_column,
 )
 from sixsentences_server.core.plans import Capability
 from sixsentences_server.writer.template_import import TemplateImportError, inspect_remote_template
@@ -149,7 +150,9 @@ def build_router(ctx: AppContext) -> APIRouter:
                 source_url=package.source_url,
                 upstream_url=package.upstream_url,
                 author=package.author,
-                license_name=package.license_name,
+                license_name=fit_to_column(
+                    WriterTemplateOriginRow.license_name, package.license_name
+                ),
                 license_url=package.license_url,
                 license_status=package.license_status
                 if package.license_status == "open"

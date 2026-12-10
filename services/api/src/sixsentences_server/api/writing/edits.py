@@ -54,6 +54,7 @@ from sixsentences_server.core.db import (
     WriterTemplateOriginRow,
     WriterTemplateRow,
     db_session,
+    fit_to_column,
 )
 from sixsentences_server.core.entitlements import (
     EntitlementError,
@@ -332,7 +333,9 @@ def build_router(ctx: AppContext) -> APIRouter:
                 created_by=source.created_by or ctx.user_id,
                 updated_by=ctx.user_id,
                 project_id=source.project_id,
-                title=body.title.strip() or preview["suggested_title"],
+                title=fit_to_column(
+                    WriterDocumentRow.title, body.title.strip() or preview["suggested_title"]
+                ),
                 content=transfer.content,
                 run_ids=list(source.run_ids or []),
                 dataset_ids=list(source.dataset_ids or []),
@@ -558,7 +561,7 @@ def build_router(ctx: AppContext) -> APIRouter:
             slides = WriterDocumentRow(
                 org_id=ctx.org_id,
                 project_id=doc.project_id,
-                title=f"Slides: {doc.title}",
+                title=fit_to_column(WriterDocumentRow.title, f"Slides: {doc.title}"),
                 content=deck,
                 run_ids=list(doc.run_ids or []),
                 dataset_ids=list(doc.dataset_ids or []),

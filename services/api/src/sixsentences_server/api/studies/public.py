@@ -43,6 +43,7 @@ from sixsentences_server.core.db import (
     VoiceSessionRow,
     VoiceStudyRow,
     db_session,
+    fit_to_column,
 )
 from sixsentences_server.core.entitlements import (
     EntitlementError,
@@ -542,7 +543,11 @@ def build_router(ctx: AppContext) -> APIRouter:
                 + 1
             )
             prefix = invite.label.strip()
-            participant_label = f"{prefix} {nth}" if prefix else f"P{nth}"
+            participant_label = (
+                fit_to_column(VoiceSessionRow.participant_label, prefix, suffix=f" {nth}")
+                if prefix
+                else f"P{nth}"
+            )
             prompt = build_interviewer_prompt(
                 title=study.title,
                 language=study.language,

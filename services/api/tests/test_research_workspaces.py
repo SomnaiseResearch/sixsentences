@@ -11,6 +11,8 @@ from sixsentences_server.core.db import (
     ExtractionRow,
     Run,
     RunEvent,
+    SourceRecordRow,
+    WorkRow,
     db_session,
 )
 
@@ -208,3 +210,28 @@ def test_run_evidence_graph_resolves_work_titles(corpus) -> None:
     assert graph["summary"]["unsupported"] == 0
     assert graph["claims"][0]["impact"] == "stable"
     assert graph["evidence"][0]["title"] != "W1"
+
+
+def test_run_evidence_graph_lists_each_source_work_once_and_undated_works_last(corpus) -> None:
+    client = _client()
+    _, run_id = _project_run(client)
+    with db_session() as session:
+        run = session.get(Run, run_id)
+        assert run is not None
+        sourced = session.scalars(
+            select(SourceRecordRow.work_id).where(SourceRecordRow.run_id == run_id)
+        ).all()
+        assert sourced
+        session.add(WorkRow(id="WUNDATED", title="An undated report", year=None, payload={}))
+        session.flush()
+        for work_id, source in ((sourced[0], "snowball"), ("WUNDATED", "openalex")):
+            session.add(
+                SourceRecordRow(org_id=run.org_id, run_id=run_id, work_id=work_id, source=source)
+            )
+
+    graph = client.get(f"/runs/{run_id}/evidence-graph")
+
+    assert graph.status_code == 200, graph.text
+    listed = [item["target_id"] for item in graph.json()["available_evidence"]]
+    assert sorted(listed) == sorted({*sourced, "WUNDATED"})
+    assert listed[-1] == "WUNDATED"

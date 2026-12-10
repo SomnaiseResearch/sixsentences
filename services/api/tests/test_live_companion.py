@@ -298,6 +298,26 @@ def test_create_serializes_active_slot_and_reaps_stale_session(settings: Setting
         assert "maximum duration" in stale.failure_reason
 
 
+def test_completing_a_session_with_a_long_title_creates_its_interview(
+    settings: Settings,
+) -> None:
+    """A session title may be longer than the title column of the interview it becomes."""
+    client, _token = _client(settings)
+    _scholar(client)
+    title = ("Weekly research meeting about the methods chapter and its evidence " * 5)[:300]
+    session_id = _create_session(client, title=title)["id"]
+    assert _append(client, session_id).status_code == 200
+
+    completed = client.post(f"/interviews/live/sessions/{session_id}/complete")
+
+    assert completed.status_code == 200, completed.text
+    with db_session() as session:
+        interview = session.scalar(
+            select(InterviewRow).where(InterviewRow.public_id == completed.json()["interview_id"])
+        )
+        assert interview is not None and title.startswith(interview.title)
+
+
 def test_session_segment_event_complete_and_cleanup_lifecycle(settings: Settings) -> None:
     client, _token = _client(settings)
     _scholar(client)
@@ -904,7 +924,9 @@ def test_durable_live_ask_acks_before_provider_and_uses_frozen_cutoff_after_comp
             )
             == 1
         )
-        reservation = session.scalar(select(CapacityReservationRow))
+        reservation = session.scalar(
+            select(CapacityReservationRow).where(CapacityReservationRow.action_id == ask.action_id)
+        )
         assert reservation is not None and reservation.status == "settled"
 
 

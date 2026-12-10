@@ -28,6 +28,7 @@ from sixsentences_server.core.db import (
     VoiceSessionRow,
     VoiceStudyRow,
     db_session,
+    fit_to_column,
 )
 from sixsentences_server.core.entitlements import (
     EntitlementError,
@@ -82,12 +83,20 @@ from sixsentences_server.voice.settlement import (
     relay_has_admitted_work,
 )
 
+MAX_TURN_OFFSET_MS = 2**31 - 1
+
 
 class VoiceTurn(BaseModel):
+    """One transcript turn, timed in milliseconds from the start of its session.
+
+    The offsets become interview segment times in 32-bit INTEGER columns.
+    SQLite stores a larger value, PostgreSQL rejects it, so validation does.
+    """
+
     role: str = Field(pattern="^(interviewer|participant)$")
     text: str = Field(min_length=1, max_length=4000)
-    start_ms: int = Field(default=0, ge=0)
-    end_ms: int = Field(default=0, ge=0)
+    start_ms: int = Field(default=0, ge=0, le=MAX_TURN_OFFSET_MS)
+    end_ms: int = Field(default=0, ge=0, le=MAX_TURN_OFFSET_MS)
 
 
 class VoiceSessionFinalize(BaseModel):
@@ -513,7 +522,7 @@ def _settle_voice_session(
         org_id=study.org_id,
         project_id=study.project_id,
         kind="live",
-        title=f"{study.title} · {live.participant_label}",
+        title=fit_to_column(InterviewRow.title, f"{study.title} · {live.participant_label}"),
         language=study.language,
         model=live.model,
         guide=guide_as_text(dict(study.guide or {}), study.language),

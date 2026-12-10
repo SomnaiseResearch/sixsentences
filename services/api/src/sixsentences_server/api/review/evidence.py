@@ -234,13 +234,15 @@ def build_router(ctx: AppContext) -> APIRouter:
                     }
                     for work in session.scalars(
                         select(WorkRow)
-                        .join(SourceRecordRow, SourceRecordRow.work_id == WorkRow.id)
                         .where(
-                            SourceRecordRow.run_id == run.id,
-                            SourceRecordRow.org_id == ctx.org_id,
+                            WorkRow.id.in_(
+                                select(SourceRecordRow.work_id).where(
+                                    SourceRecordRow.run_id == run.id,
+                                    SourceRecordRow.org_id == ctx.org_id,
+                                )
+                            )
                         )
-                        .distinct()
-                        .order_by(WorkRow.year.desc())
+                        .order_by(WorkRow.year.desc().nulls_last(), WorkRow.id)
                         .limit(250)
                     ).all()
                 ],

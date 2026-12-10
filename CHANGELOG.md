@@ -183,6 +183,33 @@ equivalents for Python package metadata.
 
 ### Fixed
 
+- Make the API behave on PostgreSQL, which deployments run, as it does on the SQLite of the
+  test suite. Two saves of the same paper, through Browser Capture or an upload, deadlocked:
+  an upload took the PDF's checksum lock and locked its workspace row for the storage or
+  capacity check before it waited for the Library lock, while a capture held that lock and
+  then needed the checksum lock or inserted a row whose foreign key needed the workspace
+  row. An upload now takes the Library lock, and for a PDF its checksum lock, before
+  anything else. A run's evidence graph answered HTTP 500 because `SELECT DISTINCT`
+  compared the JSON payload of its works, and PostgreSQL has no equality operator for
+  `json`; it selects the run's works by id now and lists works without a year last, as
+  SQLite does. The Library's web-source search read a backslash in the search text as an
+  escape character; it matches backslashes, `%` and `_` literally now.
+- Store text on PostgreSQL that SQLite already accepted. A NUL character, which a PDF title,
+  an extracted text or a JSON request value can carry, failed every write and lookup with
+  HTTP 500; PostgreSQL now receives bound text without it. Values built from bounded parts
+  or copied from a wider column overflowed their `VARCHAR` column and failed the request:
+  the file name of a photographed upload in the capacity ledger, a license text that names
+  no known license, Writer snapshot notes and the titles of retargeted documents and
+  slides, an import label as run provenance, interview titles taken from a study, a live
+  session or a file name, numbered participant labels, dataset names taken from a survey
+  title or a file name, connector import labels and the workspace name taken from a long
+  email address. They are cut to fit their column now. A webhook secret, a screening
+  decision's work id and a voice turn offset that cannot be stored are refused with 422.
+- CI runs the whole API suite on the PostgreSQL 16 image of `compose.yaml` as well, in four
+  shards (`Application API tests on PostgreSQL`). The tests that assumed SQLite are
+  portable: reads without `ORDER BY`, child rows flushed before their parents, a comparison
+  of JSON values in SQL, a `PRAGMA` statement, a file-level SQLite backup, and a simulated
+  transcript edit that waited for a row lock its own request held.
 - Behind another reverse proxy the API rate limited all clients as one, because the gateway
   replaced the forwarded client address with the proxy's. `SIX_TRUSTED_PROXIES` names the
   proxies whose forwarded address the gateway keeps; unset, client-sent headers stay ignored.

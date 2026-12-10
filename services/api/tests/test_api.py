@@ -913,6 +913,17 @@ def test_api_keys_cannot_manage_the_account(corpus: DuckDBCorpus) -> None:
     assert client.post("/webhooks", json={"url": "https://example.org/h"}).status_code == 201
 
 
+def test_a_chosen_webhook_secret_has_to_fit_its_column(corpus: DuckDBCorpus) -> None:
+    client = _authed(create_app())
+    hook = {"url": "https://example.org/hook"}
+
+    assert client.post("/webhooks", json={**hook, "secret": "s" * 65}).status_code == 422
+    created = client.post("/webhooks", json={**hook, "secret": "s" * 64})
+
+    assert created.status_code == 201, created.text
+    assert created.json()["secret"] == "s" * 64
+
+
 def test_member_management_is_owner_only(corpus: DuckDBCorpus) -> None:
     app = create_app()
     owner = _authed(app)

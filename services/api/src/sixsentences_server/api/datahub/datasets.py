@@ -67,6 +67,7 @@ from sixsentences_server.core.db import (
     ResearchDatasetRow,
     WriterDocumentRow,
     db_session,
+    fit_to_column,
 )
 from sixsentences_server.core.entitlements import (
     EntitlementError,
@@ -730,7 +731,9 @@ def build_router(ctx: AppContext) -> APIRouter:
             row = ResearchDatasetRow(
                 org_id=ctx.org_id,
                 project_id=body.project_id,
-                name=body.name.strip() or fallback or "Untitled dataset",
+                name=fit_to_column(
+                    ResearchDatasetRow.name, body.name.strip() or fallback or "Untitled dataset"
+                ),
                 filename=safe,
                 description=body.description.strip(),
                 provenance=body.provenance.strip(),

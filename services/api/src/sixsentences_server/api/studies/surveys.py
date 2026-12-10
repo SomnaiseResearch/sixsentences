@@ -56,6 +56,7 @@ from sixsentences_server.core.db import (
     SurveyRow,
     WriterSurveyContextRow,
     db_session,
+    fit_to_column,
 )
 from sixsentences_server.core.entitlements import (
     EntitlementError,
@@ -769,6 +770,7 @@ def build_router(ctx: AppContext) -> APIRouter:
                     byte_size=len(blob),
                     profile=parsed.profile,
                 )
+                dataset.name = fit_to_column(ResearchDatasetRow.name, dataset.name)
                 session.add(dataset)
                 session.flush()
                 settings["result_dataset_id"] = dataset.public_id
@@ -784,6 +786,7 @@ def build_router(ctx: AppContext) -> APIRouter:
                 resolved_version = int(latest or 0) + 1
                 dataset.project_id = row.project_id
                 dataset.name = f"{row.title} — survey responses"
+                dataset.name = fit_to_column(ResearchDatasetRow.name, dataset.name)
                 dataset.filename = filename
                 dataset.description = description
                 dataset.provenance = provenance

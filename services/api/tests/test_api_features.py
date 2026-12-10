@@ -288,6 +288,29 @@ def test_import_batch_joins_identification(corpus: DuckDBCorpus) -> None:
     assert unknown.status_code == 404
 
 
+def test_an_import_with_a_long_label_joins_identification(corpus: DuckDBCorpus) -> None:
+    """The run records the import label as the source of its records."""
+    client = _authed(create_app())
+    ris = "TY  - JOUR\nTI  - A fresh scopus-only record about transformers\nPY  - 2021\nER  -\n"
+    label = ("Scopus export of the screening automation search, December update " * 3)[:200]
+    batch = client.post("/imports", json={"filename": "scopus.ris", "label": label, "text": ris})
+    assert batch.status_code == 201, batch.text
+    project = client.post("/projects", json={"name": "imports"}).json()
+
+    run_id = client.post(
+        f"/projects/{project['id']}/runs",
+        json={
+            "question": "transformers",
+            "query": "transformer",
+            "import_batch_ids": [batch.json()["id"]],
+        },
+    ).json()["id"]
+
+    run = client.get(f"/runs/{run_id}").json()
+    assert run["status"] == "completed", run
+    assert run["prisma"]["records_identified"] == 2
+
+
 def test_zotero_canaries_resolve_against_corpus(
     corpus: DuckDBCorpus, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -2209,13 +2232,17 @@ def test_custom_extraction_schema_and_force_reextract(
     assert refreshed["rows"][0]["payload"]["optimizer"]["value"] == "optimizer value"
 
 
+@pytest.mark.parametrize(
+    "title",
+    ["Screening review", ("Screening review of automation tools in evidence synthesis " * 4)[:200]],
+)
 def test_writer_slides_drafted_from_manuscript(
-    corpus: DuckDBCorpus, monkeypatch: pytest.MonkeyPatch
+    corpus: DuckDBCorpus, monkeypatch: pytest.MonkeyPatch, title: str
 ) -> None:
     from types import SimpleNamespace
 
     client = _authed(create_app())
-    doc = client.post("/writer", json={"title": "Screening review", "template": "blank"}).json()
+    doc = client.post("/writer", json={"title": title, "template": "blank"}).json()
     content = "\\documentclass{article}\\begin{document}Our recall reaches 0.91.\\end{document}"
     client.patch(f"/writer/{doc['public_id']}", json={"content": content})
     deck = "\\documentclass[aspectratio=169]{beamer}\n\\usetheme{metropolis}\n\\begin{document}\n\\begin{frame}{Main result}\nRecall reaches 0.91.\n\\end{frame}\n\\end{document}"

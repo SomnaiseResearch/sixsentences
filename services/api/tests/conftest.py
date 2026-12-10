@@ -11,6 +11,7 @@ import httpx
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
+from database_snapshot import DatabaseSnapshot
 from sqlalchemy import create_engine, event, text
 from sqlalchemy.engine import URL, Engine, make_url
 
@@ -245,6 +246,16 @@ def enforced_foreign_keys(settings: Settings) -> Iterator[None]:
 
     engine.dispose()  # pooled connections predate the listener
     yield
+
+
+@pytest.fixture()
+def database_snapshot(settings: Settings, tmp_path: Path) -> Iterator[DatabaseSnapshot]:
+    """Save the test database and restore it later, on SQLite and PostgreSQL alike."""
+    snapshot = DatabaseSnapshot(tmp_path / "database-snapshot.sqlite")
+    try:
+        yield snapshot
+    finally:
+        snapshot.discard()
 
 
 @pytest.fixture()

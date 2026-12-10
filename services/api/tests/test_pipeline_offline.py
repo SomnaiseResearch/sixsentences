@@ -14,6 +14,7 @@ from sixsentences_server.core.db import (
     Run,
     RunEvent,
     ScreeningDecisionRow,
+    WorkRow,
     db_session,
     get_default_org,
     init_db,
@@ -718,6 +719,9 @@ def test_screening_skips_already_decided_works_on_resume(corpus: DuckDBCorpus) -
         run = _make_run(session, "learning")
         session.flush()
         # W2 was already screened in a prior (paused) session
+        prior = WorkRecord(id="W2", title="A survey of active learning for text classification")
+        session.add(WorkRow(id=prior.id, title=prior.title, payload=prior.model_dump(mode="json")))
+        session.flush()
         session.add(
             ScreeningDecisionRow(
                 org_id=run.org_id,

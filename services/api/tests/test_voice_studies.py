@@ -16,6 +16,7 @@ from sixsentences_server.config import get_settings
 from sixsentences_server.core.db import (
     CapacityReservationRow,
     CreditEventRow,
+    InterviewRow,
     Org,
     ProviderCostRow,
     VoiceSessionRow,
@@ -300,6 +301,63 @@ def test_legacy_reissued_credentials_are_all_recorded_on_finalize(
         assert provider_cost is not None
         assert provider_cost.cost_usd == pytest.approx(18.0)
         assert provider_cost.request_count == 2
+
+
+def test_finalize_refuses_turn_offsets_that_do_not_fit_an_integer_column(
+    corpus: DuckDBCorpus, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A participant browser reports the turn offsets; PostgreSQL bounds INTEGER columns."""
+    client, study = _study_with_client(monkeypatch)
+    session_payload = client.post(f"/voice/studies/{study['id']}/sessions").json()
+    _legacy_credential_session(session_payload["id"])
+    turn = {"role": "participant", "text": "Counted from 1970.", "start_ms": 0}
+
+    refused = client.post(
+        f"/voice/sessions/{session_payload['id']}/finalize",
+        json={"duration_ms": 15000, "turns": [{**turn, "end_ms": 2**31}]},
+    )
+
+    assert refused.status_code == 422
+    with db_session() as session:
+        live = session.scalar(
+            select(VoiceSessionRow).where(VoiceSessionRow.public_id == session_payload["id"])
+        )
+        assert live is not None and live.status == "running"
+    accepted = client.post(
+        f"/voice/sessions/{session_payload['id']}/finalize",
+        json={"duration_ms": 15000, "turns": [{**turn, "end_ms": 2**31 - 1}]},
+    )
+    assert accepted.status_code == 200, accepted.text
+
+
+def test_finalize_fits_the_interview_title_of_a_long_study_title(
+    corpus: DuckDBCorpus, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The interview title adds the participant label to the study title."""
+    client, study = _study_with_client(monkeypatch)
+    title = ("Onboarding experiences of new research staff in their first month " * 4)[:240]
+    renamed = client.patch(f"/voice/studies/{study['id']}", json={"title": title})
+    assert renamed.status_code == 200, renamed.text
+    _approve_study(client, study["id"])
+    session_payload = client.post(f"/voice/studies/{study['id']}/sessions").json()
+    _legacy_credential_session(session_payload["id"])
+
+    finalized = client.post(
+        f"/voice/sessions/{session_payload['id']}/finalize",
+        json={
+            "duration_ms": 15000,
+            "turns": [
+                {"role": "participant", "text": "It went well.", "start_ms": 0, "end_ms": 4000}
+            ],
+        },
+    )
+
+    assert finalized.status_code == 200, finalized.text
+    with db_session() as session:
+        interview = session.scalar(
+            select(InterviewRow).where(InterviewRow.public_id == finalized.json()["interview_id"])
+        )
+        assert interview is not None and interview.title.startswith(title[:200])
 
 
 def test_pilot_ticket_creation_never_mints_a_browser_provider_credential(

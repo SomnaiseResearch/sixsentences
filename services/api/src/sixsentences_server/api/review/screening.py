@@ -25,6 +25,7 @@ from sixsentences_server.core.db import (
     SourceRecordRow,
     WorkRow,
     db_session,
+    fit_to_column,
 )
 from sixsentences_server.core.models import ReviewProtocol, Verdict
 from sixsentences_server.corpus.duckdb_store import DuckDBCorpus
@@ -48,7 +49,7 @@ class ProbeRequest(BaseModel):
 
 
 class HumanDecision(BaseModel):
-    work_id: str
+    work_id: str = Field(max_length=50)
     verdict: str
     reason: str = ""
 
@@ -516,7 +517,7 @@ def build_router(ctx: AppContext) -> APIRouter:
                         org_id=ctx.org_id,
                         run_id=run.id,
                         work_id=decision.work_id,
-                        reviewer=f"human:{ctx.email}",
+                        reviewer=fit_to_column(ScreeningDecisionRow.reviewer, f"human:{ctx.email}"),
                         verdict=decision.verdict,
                         reason=decision.reason,
                     )

@@ -52,6 +52,7 @@ from sixsentences_server.core.db import (
     WriterDocumentRow,
     WriterSnapshotRow,
     db_session,
+    fit_to_column,
 )
 from sixsentences_server.core.entitlements import (
     EntitlementError,
@@ -4774,7 +4775,7 @@ def install_live_companion_routes(
             interview = InterviewRow(
                 org_id=row.org_id,
                 project_id=row.project_id,
-                title=row.title,
+                title=fit_to_column(InterviewRow.title, row.title),
                 kind="live",
                 language=row.language,
                 status="ready",

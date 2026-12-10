@@ -356,6 +356,27 @@ def test_audio_consent_is_separate_and_exact_notice_is_preserved(
         assert row is not None and row.consent_snapshot == receipt
 
 
+def test_a_long_invite_label_still_numbers_its_participants(
+    corpus: DuckDBCorpus, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The participant label appends a number to the invite label, which may be as long."""
+    label = ("Second cohort of the onboarding interviews in the spring " * 3)[:120]
+    _client, _study, invite = _field_setup(monkeypatch, label=label)
+    public = TestClient(create_app())
+
+    started = public.post(
+        f"/public/talk/{invite['id']}/sessions",
+        json=_talk_start_body(public, invite["id"], mode="text"),
+    )
+
+    assert started.status_code == 202, started.text
+    with db_session() as session:
+        live = session.scalar(select(VoiceSessionRow))
+        assert live is not None
+        assert live.participant_label.endswith(" 1")
+        assert label.startswith(live.participant_label.removesuffix(" 1"))
+
+
 def test_text_session_cannot_upload_a_recording(
     corpus: DuckDBCorpus, monkeypatch: pytest.MonkeyPatch
 ) -> None:
