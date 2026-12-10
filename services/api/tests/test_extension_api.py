@@ -105,7 +105,7 @@ RECORDS = {
         "marketing",
     ),
     "RenderedEmail": ("subject", "text", "html", "unsubscribe_url", "one_click_url", "attachments"),
-    "RouterSpec": ("deployable", "build"),
+    "RouterSpec": ("deployable", "build", "internal"),
     "SignupAttempt": ("method", "email", "headers", "payload"),
 }
 PROTOCOLS = {

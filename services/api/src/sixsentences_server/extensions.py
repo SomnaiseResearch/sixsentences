@@ -79,10 +79,14 @@ class RouterSpec:
     ``deployable`` is a community deployable or one an enabled extension declares.
     ``build`` is called once for every application that serves the deployable and
     returns a new router, whose routes are mounted after the community routes.
+    An ``internal`` router serves only calls between deployables on the backend
+    network: no gateway rule may match its routes, so the gateway answers them
+    with 404, and the extension authenticates their callers itself.
     """
 
     deployable: str
     build: Callable[[AppContext], APIRouter]
+    internal: bool = False
 
 
 class SignupDecision(StrEnum):

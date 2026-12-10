@@ -61,6 +61,31 @@ def unrouted() -> Extension:
     )
 
 
+def internal_router() -> Extension:
+    """Mounts a route for calls between deployables, which no gateway rule matches."""
+    return Extension(
+        name="internal_router",
+        deployables=("internal-router",),
+        routers=(
+            RouterSpec("internal-router", _router("GET", "/internal/router-status"), internal=True),
+        ),
+    )
+
+
+def routed_internal_router() -> Extension:
+    """Mounts an internal route whose path its own gateway rule claims."""
+    return Extension(
+        name="routed_internal_router",
+        deployables=("routed-internal",),
+        routers=(
+            RouterSpec("routed-internal", _router("GET", "/routed-internal/status"), internal=True),
+        ),
+        gateway_rules=(
+            GatewayRule("routed_internal", r"^/routed-internal(/|$)", "routed-internal"),
+        ),
+    )
+
+
 def misrouted() -> Extension:
     """Mounts a route whose path the community research rule claims."""
     return Extension(

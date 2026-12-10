@@ -11,6 +11,7 @@ hooked decision are exactly the community ones.
 | Contribution | `Extension` field | Effect |
 | --- | --- | --- |
 | Routers | `routers=(RouterSpec("identity", build),)` | mounted after the community routes of that deployable, and in the all-in-one application |
+| Internal routers | `routers=(RouterSpec("notes", build, internal=True),)` | the same, for calls between deployables on the backend network only: no gateway rule may match them, so the gateway answers 404, and the extension authenticates the callers |
 | Deployables | `deployables=("notes",)` | `SIX_SERVICE=notes` runs one; it serves its health checks and the routers mounted on it |
 | Gateway rules | `gateway_rules=(GatewayRule("notes", r"^/notes(/\|$)", "notes"),)` | appended after the community rules of the generated Caddy routes |
 | Command groups | `cli=lambda: {"notes": notes_cli}` | `six-community notes ...` |
@@ -116,8 +117,8 @@ cannot be loaded. It also stops when a hook has the wrong shape or is an async
 or generator function, when two enabled extensions provide the legal documents,
 and when an erasure subject is taken. An API process also stops when a router
 names an unknown deployable, when a gateway rule is invalid, when another route
-already answers one of its routes or the gateway would send it elsewhere, when a
-deployable takes a name that is in use, when a legal gate exemption names a
+already answers one of its routes or the gateway would send it elsewhere (for
+an internal router, anywhere), when a deployable takes a name that is in use, when a legal gate exemption names a
 community operation, and when the legal documents an extension provides cannot
 name their versions; the CLI stops when a command group does. Remove a broken
 extension from `SIX_EXTENSIONS` to run the community commands again; if the

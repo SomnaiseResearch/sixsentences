@@ -244,7 +244,8 @@ def _extension_routes(ctx: AppContext, routers: Sequence[ExtensionRouter]) -> li
 
     A route runs only if no route mounted before it answers its requests, the
     community routes of every deployable included, and if the gateway sends
-    those requests to the deployable it is mounted on.
+    those requests to the deployable it is mounted on, or for an internal
+    router nowhere.
     """
     taken: list[tuple[str, BaseRoute]] = [("the community", route) for route in _community_routes()]
     built: list[BaseRoute] = []
@@ -259,7 +260,10 @@ def _extension_routes(ctx: AppContext, routers: Sequence[ExtensionRouter]) -> li
                     "only HTTP and WebSocket routes are supported"
                 )
             _check_unanswered(owner, route, taken)
-            _check_gateway(owner, spec.deployable, route)
+            if spec.internal:
+                _check_unrouted(owner, spec.deployable, route)
+            else:
+                _check_gateway(owner, spec.deployable, route)
             taken.append((f"extension {owner!r}", route))
             built.append(route)
     return built
@@ -301,6 +305,18 @@ def _check_gateway(owner: str, deployable: str, route: Route | WebSocketRoute) -
                 raise ExtensionError(
                     f"extension {owner!r} mounts {method} {route.path} on {deployable!r}, "
                     f"but {reason}"
+                )
+
+
+def _check_unrouted(owner: str, deployable: str, route: Route | WebSocketRoute) -> None:
+    """Fail if the gateway would send requests for the internal ``route`` anywhere."""
+    for method in _methods(route):
+        for path in _probe_paths(route.path):
+            target = deployable_for("GET" if method == "WS" else method, path)
+            if target is not None:
+                raise ExtensionError(
+                    f"extension {owner!r} mounts the internal route {method} {route.path} "
+                    f"on {deployable!r}, but the gateway sends it to {target!r}"
                 )
 
 

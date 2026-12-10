@@ -10,6 +10,9 @@ equivalents for Python package metadata.
 
 ### Added
 
+- Extension routers can be marked internal (`RouterSpec(..., internal=True)`): they serve calls between
+  deployables on the backend network only. Startup refuses an internal route that any gateway rule would
+  match, so the gateway answers it with 404; the extension authenticates its callers itself.
 - An optional autoscaler (`services/autoscaler`, Go, standard library only) adds and
   removes replicas of the API services on CPU load and of the workers on the depth of
   their job queues, through the Docker Engine API. `COMPOSE_PROFILES=services,autoscale`
