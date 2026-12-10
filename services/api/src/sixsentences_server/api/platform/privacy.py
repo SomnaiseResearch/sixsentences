@@ -135,6 +135,7 @@ from sixsentences_server.jobs import (
     cancel_project_brainstorm_jobs,
     cancel_repository_analysis_jobs,
 )
+from sixsentences_server.ops.erasure import record_pending_cleanup, remove_with_retry
 from sixsentences_server.ops.erasure_ledger import ErasureLedgerError, append_event
 
 _TENANT_PURGE_MODELS = (
@@ -560,6 +561,44 @@ def _cleanup_workspace_erasure_artifacts(
         _remove_tree_missing_ok(settings.data_dir / "interviews" / str(interview_id))
     _cleanup_document_checksums(artifacts.removable_checksums, settings)
 
+
+def _finish_erasure_cleanup(
+    org_id: int,
+    *,
+    artifacts: _WorkspaceErasureArtifacts | None = None,
+    checksums: set[str] | frozenset[str] = frozenset(),
+) -> bool:
+    """Remove an erasure's files, retrying; keep a durable record when that keeps failing.
+
+    The database erasure has committed by now, so a storage error must not be lost
+    in a log: the record makes `six-community doctor` report it and
+    `six-community-erasure retry-cleanup` finish it.
+    """
+
+    def remove() -> None:
+        if artifacts is not None:
+            _cleanup_workspace_erasure_artifacts(artifacts)
+        _cleanup_document_checksums(checksums)
+
+    error = remove_with_retry(remove)
+    if error is None:
+        return True
+    logger = logging.getLogger(__name__)
+    logger.error(
+        "workspace %s erasure committed but its files could not be removed",
+        org_id,
+        exc_info=error,
+    )
+    try:
+        record_pending_cleanup(
+            get_settings(), org_id=org_id, artifacts=artifacts, checksums=checksums
+        )
+    except OSError:
+        logger.exception("the pending file cleanup of workspace %s could not be recorded", org_id)
+    return False
+
+
+_STORAGE_CLEANUP_PENDING = "The account was removed, but storage cleanup needs operator attention."
 
 _PRIVACY_EXPORT_SENSITIVE_COLUMN_FRAGMENTS = (
     "credential",
@@ -1317,20 +1356,12 @@ def build_router(ctx: AppContext) -> APIRouter:
                     "Account deletion is temporarily unavailable. No data was removed.",
                 ) from exc
         if member_removable_checksums is not None:
-            _cleanup_document_checksums(member_removable_checksums)
+            if not _finish_erasure_cleanup(ctx.org_id, checksums=member_removable_checksums):
+                raise HTTPException(500, _STORAGE_CLEANUP_PENDING)
             return {"deleted": "account"}
         assert artifacts is not None
-        try:
-            _cleanup_workspace_erasure_artifacts(artifacts)
-        except OSError as exc:
-            logging.getLogger(__name__).exception(
-                "workspace %s database erasure completed but file cleanup failed",
-                ctx.org_id,
-            )
-            raise HTTPException(
-                500,
-                "The account was removed, but storage cleanup needs operator attention.",
-            ) from exc
+        if not _finish_erasure_cleanup(ctx.org_id, artifacts=artifacts):
+            raise HTTPException(500, _STORAGE_CLEANUP_PENDING)
         return {"deleted": "workspace", "storage_cleanup": "complete"}
 
     return router

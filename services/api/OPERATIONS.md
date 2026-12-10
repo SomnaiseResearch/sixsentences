@@ -66,3 +66,22 @@ The lower-level `six-community-backup snapshot/verify` commands are intentionall
 limited to SQLite deployments and use SQLite's online backup API. Practice a full
 isolated restore periodically; a successful backup command alone is not recovery
 evidence.
+
+## Files of deleted records
+
+Deletions remove their files after the database change commits. When that removal fails
+during an account deletion, the API retries it, answers with an error that asks for
+operator attention, and keeps a record with the identifiers it still has to remove in
+`erasure-cleanup-pending/` next to the erasure journal. The record holds ids and
+checksums only. Fix the storage problem, then run
+`docker compose run --rm api six-community-erasure retry-cleanup`; it removes the
+files, deletes each record once nothing it names is left, and exits non-zero while any
+record remains.
+
+`six-community doctor` reports both under `stored files`: pending records, and files
+that no record owns any more, such as the blobs and extracted text of deleted documents,
+the PDF, SyncTeX file or folder of a deleted manuscript, and the folders of deleted
+interviews, figures, datasets and templates. Files changed in the last hour are not
+counted. The check opens and names no file. Before removing such files by hand, take a
+backup and check each one again against the database, because an upload stores its file
+before the row that owns it.
