@@ -409,7 +409,9 @@ def settle_live_analysis_capacity(
     pricing = live_analysis_pricing(interview, action_id)
     if pricing is None:
         return False
-    org = session.scalar(select(Org).where(Org.id == interview.org_id).with_for_update())
+    org = session.scalar(
+        select(Org).where(Org.id == interview.org_id).with_for_update(key_share=True)
+    )
     if org is None:
         return True
     reservation = session.scalar(
@@ -736,7 +738,7 @@ def begin_ai_action(
     policy = AI_ACTION_POLICIES.get(action)
     if policy is None:
         raise ValueError(f"unregistered AI action: {action}")
-    session.scalar(select(Org.id).where(Org.id == org.id).with_for_update())
+    session.scalar(select(Org.id).where(Org.id == org.id).with_for_update(key_share=True))
     resolved_action_id = action_id or secrets.token_urlsafe(18)
     existing = session.scalar(
         select(CapacityReservationRow).where(CapacityReservationRow.action_id == resolved_action_id)
@@ -822,7 +824,7 @@ def reactivate_ai_action(session: Session, org: Org, action_id: str) -> Capacity
     if row is None:
         raise EntitlementError("This AI action no longer exists.")
     if _search_capacity_pricing(session, row) is not None:
-        session.scalar(select(Org.id).where(Org.id == org.id).with_for_update())
+        session.scalar(select(Org.id).where(Org.id == org.id).with_for_update(key_share=True))
         row = session.scalar(
             select(CapacityReservationRow)
             .where(
@@ -1007,7 +1009,7 @@ def settle_search_capacity(session: Session, run: Run) -> int:
     action_id = str((run.config or {}).get("cost_action_id") or "")
     if (run.config or {}).get("search_capacity_pricing") is None:
         return 0
-    org = session.scalar(select(Org).where(Org.id == run.org_id).with_for_update())
+    org = session.scalar(select(Org).where(Org.id == run.org_id).with_for_update(key_share=True))
     row = session.scalar(
         select(CapacityReservationRow)
         .where(
@@ -1749,7 +1751,7 @@ def check_storage_available(
     settings = get_settings()
     require_storage_capacity(settings.data_dir, settings.storage_reserve_bytes, incoming_bytes)
     if incoming_bytes > 0:
-        session.scalar(select(Org.id).where(Org.id == org.id).with_for_update())
+        session.scalar(select(Org.id).where(Org.id == org.id).with_for_update(key_share=True))
     plan = plan_for_org(org)
     delta = incoming_bytes
     is_new_document = False
@@ -1823,7 +1825,7 @@ def check_can_create_run(
     expert_search: bool = False,
     gate_protocol: bool = False,
 ) -> Plan:
-    session.scalar(select(Org.id).where(Org.id == org.id).with_for_update())
+    session.scalar(select(Org.id).where(Org.id == org.id).with_for_update(key_share=True))
     plan = plan_for_org(org)
     cost = (
         question_cost(multiplier, plan=plan, input_chars=input_chars, context_size=context_size)
@@ -1876,7 +1878,7 @@ def effective_works_cap(plan: Plan, requested: int) -> int:
 
 
 def check_can_add_member(session: Session, org: Org) -> Plan:
-    session.scalar(select(Org.id).where(Org.id == org.id).with_for_update())
+    session.scalar(select(Org.id).where(Org.id == org.id).with_for_update(key_share=True))
     plan = plan_for_org(org)
     if not plan.includes(Capability.TEAM_REVIEW):
         raise EntitlementError(

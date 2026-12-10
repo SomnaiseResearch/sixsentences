@@ -57,3 +57,14 @@ def test_mcp_literature_tools(corpus: DuckDBCorpus) -> None:
         {"name": "get_bibliography", "arguments": {"run_id": run_id, "format": "bibtex"}},
     )
     assert "@" in bib.json()["result"]["content"][0]["text"]
+
+
+def test_mcp_answers_a_body_that_is_not_json_with_a_parse_error(corpus: DuckDBCorpus) -> None:
+    client = _client(create_app(), "mcp-parse@example.org", "MCP Parse Lab")
+
+    for body in (b"initialize", b'{"jsonrpc": "2.0",', b"\xff\xfe"):
+        response = client.post("/mcp", content=body, headers={"Content-Type": "application/json"})
+
+        assert response.status_code == 400, response.text
+        assert response.json()["id"] is None
+        assert response.json()["error"]["code"] == -32700

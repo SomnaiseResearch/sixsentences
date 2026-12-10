@@ -696,7 +696,9 @@ def _enqueue_live_analysis(background: BackgroundTasks, interview_id: int, org_i
                 isinstance(pricing, dict) and pricing.get("policy") == "catalog_proportional_v2"
             )
             if proportional:
-                session.scalar(select(Org.id).where(Org.id == org.id).with_for_update())
+                session.scalar(
+                    select(Org.id).where(Org.id == org.id).with_for_update(key_share=True)
+                )
                 session.refresh(interview)
                 previous = (interview.config or {}).get("voice_analysis_pricing")
                 if isinstance(previous, dict) and previous.get("action_id"):

@@ -209,6 +209,22 @@ equivalents for Python package metadata.
 
 ### Fixed
 
+- Stop chat turns that waited for themselves on PostgreSQL. The streamed interview chat,
+  which the web app uses, and the streamed Writer chat on linked interview evidence locked
+  their own agent turn row in the egress fence for the whole provider call, so the agent's
+  first progress event, which updates that row from a second session, waited forever. The
+  fence now checks the turn's lease without holding the row; the answer is still fenced
+  before it is stored. After opening a paper, the non-streamed run chat waited for itself:
+  its storage check locked the workspace row with `FOR UPDATE`, which also blocks the
+  foreign key check of the model usage a second session records. Capacity, storage and
+  member accounting lock the workspace row with `FOR NO KEY UPDATE` now, which still
+  serializes the accounting but no longer blocks rows that only reference the workspace.
+- A lock wait of the API on PostgreSQL fails after `SIX_DATABASE_LOCK_TIMEOUT_SECONDS`
+  (120 by default, 0 for no limit), as SQLite's busy timeout already bounds waits there. A
+  wait that PostgreSQL's deadlock detection cannot see no longer holds a connection and its
+  locks forever.
+- `POST /mcp` answers a body that is not JSON with a JSON-RPC parse error (`-32700`,
+  HTTP 400) instead of HTTP 500.
 - Make the API behave on PostgreSQL, which deployments run, as it does on the SQLite of the
   test suite. Two saves of the same paper, through Browser Capture or an upload, deadlocked:
   an upload took the PDF's checksum lock and locked its workspace row for the storage or

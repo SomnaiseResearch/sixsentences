@@ -20,6 +20,7 @@ from sixsentences_server.agent.actions import bind_workspace_actions
 from sixsentences_server.agent.events import current_agent_cancel_check, emit_agent_event
 from sixsentences_server.agent.ledger import (
     agent_turn_action_id,
+    check_agent_turn_lease,
     current_agent_turn_row_id,
     fence_agent_turn,
 )
@@ -511,7 +512,7 @@ def _fence_interview_chat_provider_egress(
                 "message": "Review and reapprove the exact interview-study scope before sending this transcript to an AI provider.",
             },
         )
-    fence_agent_turn(session)
+    check_agent_turn_lease(session)
     return interview
 
 

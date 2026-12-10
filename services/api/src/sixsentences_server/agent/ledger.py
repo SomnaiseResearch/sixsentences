@@ -138,6 +138,27 @@ def fence_agent_turn(session: Session) -> None:
         raise AgentTurnLeaseLostError("specialist agent turn lease was lost")
 
 
+def check_agent_turn_lease(session: Session) -> None:
+    """Verify the current worker's active lease without locking its turn row.
+
+    An egress fence keeps its transaction open across the provider call. Held
+    there, the turn row lock would block the turn's own progress events, which
+    update that row from another session; the commit after the call is fenced
+    with ``fence_agent_turn``.
+    """
+
+    row_id = _CURRENT_AGENT_TURN_ROW_ID.get()
+    if row_id is None:
+        return
+    row = session.scalar(
+        select(AgentTurnRow)
+        .where(AgentTurnRow.id == row_id)
+        .execution_options(populate_existing=True)
+    )
+    if row is None or row.status != "running" or row.active_slot != 1:
+        raise AgentTurnLeaseLostError("specialist agent turn lease was lost")
+
+
 def agent_turn_request_hash(payload: Mapping[str, Any]) -> str:
     """Return the stable request identity used for idempotent retries."""
 

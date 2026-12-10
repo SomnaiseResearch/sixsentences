@@ -797,7 +797,9 @@ def build_router(ctx: AppContext) -> APIRouter:
                 )
                 if current_reservation is None:
                     raise HTTPException(409, "the session authorization has expired")
-                org = action_session.scalar(select(Org).where(Org.id == org_id).with_for_update())
+                org = action_session.scalar(
+                    select(Org).where(Org.id == org_id).with_for_update(key_share=True)
+                )
                 if org is None:
                     raise HTTPException(409, "this session is no longer authorized")
                 _require_public_session_continuation(

@@ -251,6 +251,31 @@ def enforced_foreign_keys(settings: Settings) -> Iterator[None]:
 
 
 @pytest.fixture()
+def bounded_lock_waits(settings: Settings) -> Iterator[None]:
+    """Fail a PostgreSQL lock wait of this test after five seconds instead of never.
+
+    PostgreSQL detects a deadlock between sessions, not a request that waits in
+    a second session for a row its first session holds. The listener runs after
+    the one for ``SIX_DATABASE_LOCK_TIMEOUT_SECONDS``, so a test of such a wait
+    fails within seconds, also against code without that setting. SQLite bounds
+    every wait with its busy timeout.
+    """
+    engine = dbmod.get_engine()
+    if engine.dialect.name != "postgresql":
+        yield
+        return
+
+    @event.listens_for(engine, "connect")
+    def _five_second_lock_waits(dbapi_connection, _record) -> None:  # type: ignore[no-untyped-def]
+        with dbapi_connection.cursor() as cursor:
+            cursor.execute("SET lock_timeout = '5s'")
+        dbapi_connection.commit()
+
+    engine.dispose()
+    yield
+
+
+@pytest.fixture()
 def database_snapshot(settings: Settings, tmp_path: Path) -> Iterator[DatabaseSnapshot]:
     """Save the test database and restore it later, on SQLite and PostgreSQL alike."""
     snapshot = DatabaseSnapshot(tmp_path / "database-snapshot.sqlite")
