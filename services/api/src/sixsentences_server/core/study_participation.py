@@ -15,6 +15,8 @@ from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from sixsentences_server.core.legal import participant_disclosure
+
 PARTICIPANT_INFORMATION_VERSION = "2026-09-12.1"
 # Bump this whenever the AI-interviewer prompt/policy, relay/provider boundary,
 # automatic analysis boundary, or other DPIA-relevant platform behavior changes.
@@ -332,16 +334,8 @@ def participant_notice(
             "research team assesses the applicable legal conditions.",
         )
     )
-    processing = t(
-        "Der Betreiber dieser SixSentences-Instanz speichert Antworten und Studieninhalte für "
-        "das Forschungsteam. Das Forschungsteam muss Speicherort, Unterauftragnehmer, "
-        "Sicherungen und Löschfristen in seiner verlinkten Datenschutzerklärung vollständig und "
-        "aktuell beschreiben. Eine Fristangabe allein bewirkt keine automatische Löschung.",
-        "The operator of this SixSentences instance stores responses and study content for the "
-        "research team. The research team must describe storage locations, subprocessors, "
-        "backups and deletion schedules completely and accurately in its linked privacy notice. "
-        "Entering a retention period does not itself schedule automatic deletion.",
-    )
+    disclosure = participant_disclosure("de" if de else "en", info.privacy_notice_url)
+    processing = disclosure.hosting
     processing += t(
         " Das Forschungsteam kann Antworten im Workspace exportieren und KI-gestützt auswerten. "
         "Wenn der Betreiber externe KI-Dienste aktiviert, können die dafür erforderlichen "
@@ -508,7 +502,7 @@ def participant_notice(
         "audio_declaration": audio_declaration,
         "requires_consent": consent,
         "privacy_notice_url": info.privacy_notice_url,
-        "platform_privacy_url": info.privacy_notice_url,
+        "platform_privacy_url": disclosure.privacy_url,
     }
 
 

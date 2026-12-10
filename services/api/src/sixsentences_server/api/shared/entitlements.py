@@ -14,6 +14,7 @@ from sixsentences_server.core.entitlements import (
     finish_ai_action,
 )
 from sixsentences_server.core.plans import Capability, Plan
+from sixsentences_server.core.usage_policy import limit_answer
 from sixsentences_server.ops.status import StorageCapacityError
 
 
@@ -36,8 +37,9 @@ def _finish_resource_actions(
 
 
 def _http_402(exc: EntitlementError) -> HTTPException:
+    """The answer to a limit: 429 or 403 in the community, or what the usage policy says."""
     status = 429 if "capacity" in exc.code or "limit" in exc.code else 403
-    return HTTPException(status, {"error": str(exc), "code": exc.code})
+    return HTTPException(*limit_answer(exc, status, {"error": str(exc), "code": exc.code}))
 
 
 def _require_web_search_runtime(requested: bool) -> None:

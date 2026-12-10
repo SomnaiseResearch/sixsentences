@@ -6,6 +6,7 @@ from collections.abc import Iterator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from sixsentences_server import extension_hooks
 from sixsentences_server.agent.events import current_agent_cancel_check
 from sixsentences_server.agent.ledger import AgentTurnLeaseLostError, fence_agent_turn
 from sixsentences_server.config import Settings, get_settings
@@ -25,9 +26,9 @@ from sixsentences_server.llm.pool import LLMPool
 
 
 def _resolve_chat_model_for(session: Session, ctx: AuthContext, model_id: str | None) -> ChatModel:
-    """Resolve a model from the fixed catalog before provider egress."""
-    del session, ctx
-    return resolve_chat_model(model_id, allow_locked=True)
+    """Resolve a model from the fixed catalog before provider egress, as the account may use it."""
+    access = extension_hooks.model_access(ctx, session)
+    return resolve_chat_model(model_id, allow_locked=access.unlocked)
 
 
 def _build_pool(settings: Settings) -> LLMPool | None:
@@ -90,6 +91,7 @@ def _build_scoped_pool(
         resource_type=resource_type,
         resource_id=resource_id,
         run_id=run_id,
+        operation_session=session,
     )
     return pool
 

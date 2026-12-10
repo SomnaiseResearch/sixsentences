@@ -4,7 +4,13 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 from sqlalchemy import insert, select
 
-from sixsentences_server.extension_api import AppContext, AuthContext, db_session, require_session
+from sixsentences_server.extension_api import (
+    AppContext,
+    AuthContext,
+    db_session,
+    require_auth,
+    require_session,
+)
 
 from .models import contacts, notes
 
@@ -20,8 +26,8 @@ def build_notes_router(ctx: AppContext) -> APIRouter:
     router = APIRouter(dependency_overrides_provider=ctx.app)
 
     @router.get("/sample/notes")
-    def list_notes(auth: AuthContext = Depends(require_session)) -> list[str]:
-        """The notes of the caller's workspace, oldest first."""
+    def list_notes(auth: AuthContext = Depends(require_auth)) -> list[str]:
+        """The notes of the caller's workspace, oldest first; API keys may read them too."""
         with db_session() as session:
             query = select(notes.c.body).where(notes.c.org_id == auth.org_id).order_by(notes.c.id)
             return list(session.scalars(query))

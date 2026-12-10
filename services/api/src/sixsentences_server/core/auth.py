@@ -22,6 +22,7 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import select, text, update
 from sqlalchemy.orm import Session
 
+from sixsentences_server import extension_hooks, extensions
 from sixsentences_server.core.assistant_preferences import (
     normalize_assistant_preferences,
 )
@@ -39,6 +40,7 @@ from sixsentences_server.core.mfa import (
     totp_uri,
     verify_totp,
 )
+from sixsentences_server.extensions import AccountOrigin
 
 PBKDF2_ITERATIONS = 600000
 SESSION_TTL = timedelta(days=30)
@@ -216,13 +218,18 @@ def normalize_api_scopes(scopes: list[str] | tuple[str, ...] | None) -> tuple[st
 
 def api_key_scope_for(method: str, route_path: str) -> str | None:
     """Return the machine scope for a public API route, or ``None`` when the
-    endpoint belongs only to an interactive browser session."""
-    return _API_KEY_ROUTE_SCOPES.get((method.upper(), route_path))
+    endpoint belongs only to an interactive browser session.
+
+    Enabled extensions may open operations of their own to API keys.
+    """
+    operation = (method.upper(), route_path)
+    scope = _API_KEY_ROUTE_SCOPES.get(operation)
+    return scope if scope is not None else extensions.api_key_scopes().get(operation)
 
 
 def public_api_route_scopes() -> dict[tuple[str, str], str]:
-    """Return an isolated copy of the public machine API allowlist."""
-    return dict(_API_KEY_ROUTE_SCOPES)
+    """Return an isolated copy of the public machine API allowlist, extension operations last."""
+    return {**_API_KEY_ROUTE_SCOPES, **extensions.api_key_scopes()}
 
 
 class AuthError(RuntimeError):
@@ -241,6 +248,10 @@ class MFARequired(AuthError):
 
 class MFAError(AuthError):
     pass
+
+
+class LoginRefused(AuthError):
+    """An enabled extension refuses this sign-in although the credentials hold."""
 
 
 class GoogleAccountLinkRequired(AuthError):
@@ -405,10 +416,16 @@ def _is_expired(expires_at: datetime | None) -> bool:
 
 
 def register(
-    session: Session, email: str, password: str, org_name: str, first_name: str = ""
+    session: Session,
+    email: str,
+    password: str,
+    org_name: str,
+    first_name: str = "",
+    *,
+    origin: AccountOrigin = "signup",
 ) -> tuple[User, str]:
     """Create a new org and its owner user; return (user, session token)."""
-    user = provision_owner(session, email, password, org_name, first_name)
+    user = provision_owner(session, email, password, org_name, first_name, origin=origin)
     token = _issue_token(session, user, "session", ttl=SESSION_TTL)
     return (user, token)
 
@@ -431,7 +448,7 @@ def complete_first_run_setup(
         session.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": _FIRST_RUN_SETUP_LOCK})
     if not needs_first_run_setup(session):
         raise SetupAlreadyCompletedError("this workspace is already set up")
-    return register(session, email, password, org_name, first_name)
+    return register(session, email, password, org_name, first_name, origin="setup")
 
 
 def provision_owner(
@@ -442,11 +459,14 @@ def provision_owner(
     first_name: str = "",
     *,
     email_verified: bool = True,
+    origin: AccountOrigin = "signup",
 ) -> User:
     """Create an org owner without issuing a session token.
 
     Operator-created and emailed accounts must not leave an unused bearer
-    token in the database before the recipient has ever signed in.
+    token in the database before the recipient has ever signed in. Enabled
+    extensions add their rows for the account, which ``origin`` says where it
+    came from, in the same transaction.
     """
     email = email.strip().lower()
     first_name = first_name.strip()
@@ -470,6 +490,7 @@ def provision_owner(
     )
     session.add(user)
     session.flush()
+    extension_hooks.account_created(session, user, origin)
     return user
 
 
@@ -499,6 +520,7 @@ def add_member(
     )
     session.add(user)
     session.flush()
+    extension_hooks.account_created(session, user, "member")
     return user
 
 
@@ -519,6 +541,8 @@ def authenticate(session: Session, email: str, password: str) -> str:
         raise AuthError("invalid credentials")
     if user.email_verified_at is None:
         raise EmailVerificationRequired("email verification required")
+    if not extension_hooks.login_allowed(session, user):
+        raise LoginRefused("sign-in refused")
     if user.two_factor_enabled_at is not None:
         raise MFARequired(user.id)
     return _finish_login(session, user)
@@ -582,6 +606,7 @@ def authenticate_google(
             )
             session.add(user)
             session.flush()
+            extension_hooks.account_created(session, user, "google")
             created = True
             if user.email_verified_at is None:
                 return GoogleAuthResult(
@@ -591,6 +616,8 @@ def authenticate_google(
         raise AuthError("invalid credentials")
     if user.email_verified_at is None:
         raise EmailVerificationRequired("email verification required")
+    if not created and not extension_hooks.login_allowed(session, user):
+        raise LoginRefused("sign-in refused")
     if user.two_factor_enabled_at is not None:
         raise MFARequired(user.id)
     return GoogleAuthResult(
@@ -663,6 +690,8 @@ def verify_mfa_challenge(session: Session, raw_challenge: str, code: str) -> str
     )
     if getattr(spent, "rowcount", 0) != 1:
         raise MFAError("invalid or expired two-factor challenge")
+    if not extension_hooks.login_allowed(session, user):
+        raise LoginRefused("sign-in refused")
     return _finish_login(session, user)
 
 
@@ -1045,6 +1074,8 @@ def verify_email(session: Session, raw_token: str) -> tuple[User, str] | None:
     now = datetime.now(UTC)
     user.email_verified_at = user.email_verified_at or now
     token.revoked_at = now
+    if not extension_hooks.login_allowed(session, user):
+        raise LoginRefused("sign-in refused")
     session_token = _issue_token(session, user, "session", ttl=SESSION_TTL)
     session.flush()
     return (user, session_token)

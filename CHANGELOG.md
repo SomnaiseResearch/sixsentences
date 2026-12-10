@@ -159,6 +159,89 @@ equivalents for Python package metadata.
   stored row stays the same apart from the versions `GET /auth/signup-status` now
   names, and a test pins that for signup, sign-in, `/auth/me`, the legal gate,
   export, erasure and replay.
+- The community API package ships a `py.typed` marker, so type checkers read its
+  annotations when they check an extension that imports `extension_api`.
+- Usage policy for extensions. One policy decides what the metering ledger works
+  with: the workspace's profile (`plan_for_org`), its weights (`capacity_profile`),
+  its usage window (`usage_cycle`), which may start on a date of the extension's
+  choice or never end, and its allowance, the window's units and provider spend plus
+  an extra allowance beyond the window that the budget, availability and
+  reservation checks add. `record` learns of every usage event, model call and
+  provider cost immediately before the ledger writes it, in a savepoint of the
+  metered operation's transaction, so it never waits on rows the operation holds,
+  and `limit_response` chooses the answer to every limit that reaches an account
+  holder, the live companion's included, for example HTTP 402 with fields of the
+  extension's own; `EntitlementError` carries `details` with the workspace's
+  `profile` and a missing `capability` for that. `CommunityUsagePolicy` reproduces
+  today's numbers, windows and 403 and 429 answers, which tests recorded before the
+  change pin, with and without a neutral extension policy. The metering call sites
+  are unchanged. A policy that fails or answers the wrong type stops the metered
+  operation with an error that names the extension. A failing `record` keeps none
+  of its writes, and provider spend already paid is written before the operation
+  stops. A failing limit answer gives the community
+  answer, which the policy receives read-only. `Plan.tier` is now a string, so a
+  policy can name its own profiles, and `extension_api` exports the policy types,
+  `Plan`, `CapacityProfile`, `Capability`, `EntitlementError`, `window_units_used`
+  and `window_spend_usd`. The sample extension adds a starter profile used once, extra
+  capacity in a table of its own (migration `sample_0003`) and 402 answers.
+- API key scopes for extension operations. `api_key_scopes` maps operations of an
+  extension to a community scope, so API keys that hold it may call them, and the public
+  OpenAPI document lists them after the community operations. An operation that is not
+  the extension's own, a community operation included, one of an internal router, a
+  delete operation, an unknown scope or an operation two extensions open stops loading
+  or startup. Without such a mapping the scopes, the answers to API keys and the public
+  document stay as they were. The sample extension opens `GET /sample/notes` to keys
+  with `research:read`.
+- Model access for extensions. `model_access(session, ctx)` decides whether an account
+  may choose the catalog's locked models and which `scope` `GET /models` reports;
+  `GET /models` and the model choice of every chat, question, writing and analysis
+  request follow it. It runs in a savepoint of the request's transaction, and a
+  decision that fails or answers the wrong type keeps the locked models locked and
+  leaves the request usable. Without it every model stays unlocked as before and no
+  session is opened. The sample extension keeps locked models for its starter profile.
+- Login gate and account creation hooks for extensions. `login_allowed(session, user)`
+  can refuse a sign-in once the credentials are verified and before the second factor,
+  and again before a session is issued after the second factor or an email
+  confirmation; a refusal answers 403 with the code `login_refused`, issues no session
+  and leaves challenges and tokens unspent, a wrong password or an unknown account keep
+  their answers without asking it, and a check that fails refuses. `account_created(session,
+  user, origin)` runs in the transaction that creates an account, after password and
+  Google signups, the first-run setup, `six-community auth create-owner` and an owner
+  adding a member, so an extension adds its rows with the account; a hook that fails
+  rolls the creation back. Without them sign-in and account creation answer and store
+  what they did. The sample extension keeps one row per account (migration
+  `sample_0004`) and refuses an account whose access ended.
+- Mail layout for extensions. `mail_layout(layout)` returns the HTML document of a
+  community mail (password reset, signup verification, completed interview) from its
+  parts, which the community escapes; the subject, the plain-text part and the texts stay
+  the community's. A layout that fails, answers something other than a string or leaves
+  out a part is logged and the community layout goes out instead. Without it every mail
+  is byte for byte what the community rendered before, which a fixture pins.
+  `extension_api` exports `MailLayout` and `community_mail_layout`, and the sample
+  extension frames the mails with its own header and footer.
+- Participant notices for extensions. The legal documents give the operator's part of
+  every participant notice of a public survey or interview with
+  `participant_notice(language, study_privacy_url) -> ParticipantNotice`: the platform
+  privacy notice it links as `platform_privacy_url` and the paragraph that opens its
+  section on processing by SixSentences, where an operator names its hosting, backups
+  and erasure journal. `CommunityLegalDocuments` answers the study's own privacy notice
+  and the community paragraph, so every notice is byte for byte what the community
+  rendered before, which a fixture pins; a provider that implements `LegalDocuments`
+  without subclassing it needs the method now. One that fails, answers another type or
+  links a privacy notice outside HTTPS stops the notice with an error that names the
+  extension, so no participant consents to a notice without the operator's part.
+  `extension_api` exports `ParticipantNotice`, and the sample extension links an
+  operator privacy notice and describes its hosting.
+- `extension_api` exports `RateLimiterUnavailable`, which a shared rate limiter raises
+  when it cannot decide, and `purge_unused_workspace(org_id, *, reason)`, which
+  erases a workspace none of whose accounts ever signed in or held a session or an
+  API key, as an account deletion does: extension rows first, then a journal entry
+  under a reason an enabled extension declares, then the community purge, with
+  files removed after the commit. It returns False and changes nothing for a used
+  or missing workspace, so an extension can take back a workspace it created for
+  someone who declined it, and a restore erases it again. An account older than
+  `SIX_AUTH_TOKEN_RETENTION_DAYS` counts as used, since retention may have removed
+  the record of its sessions.
 
 ### Changed
 
@@ -287,6 +370,16 @@ equivalents for Python package metadata.
   owner accepts). Set them to `community-operator-v1` to keep the recorded
   acceptances; API processes log a warning at startup while most accounts hold
   another version than the one in use.
+- Sharded API test runs in one working tree no longer fail while pytest collects.
+  Test modules build the application, and with it the default SQLite database under
+  `./data`, during collection, so two `--shard-count` processes created that database
+  at the same moment unless each was given its own `SIX_DATA_DIR`. Every pytest
+  process now gets a data directory of its own unless `SIX_DATA_DIR` names one, and
+  removes it when it ends.
+- `six-community doctor` reported the tables of an enabled extension as missing when the
+  extension keeps them in a schema of its own, as an extension on PostgreSQL may. It now
+  looks for each table in its schema and names a missing one with the schema; a schema
+  the database does not have counts as holding none of its tables.
 - The web test suite passes on machines with a German or other non-English locale; the
   writer selection test expected the English thousands separator.
 - Point the self-hosting commands at the services topology. The guides still ran

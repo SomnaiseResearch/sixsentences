@@ -4,6 +4,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends
 
+from sixsentences_server import extension_hooks
 from sixsentences_server.api.context import AppContext
 from sixsentences_server.api.shared.auth import require_auth
 from sixsentences_server.config import get_settings
@@ -37,10 +38,10 @@ def build_router(ctx: AppContext) -> APIRouter:
 
     @router.get("/models")
     def chat_models(ctx: AuthContext = Depends(require_auth)) -> dict[str, Any]:
-        """Return the deployment-configured model catalog."""
-        del ctx
+        """Return the deployment-configured model catalog, as the account may use it."""
+        access = extension_hooks.model_access(ctx)
         return {
-            "scope": "community",
+            "scope": access.scope,
             "default_id": AUTO_ID,
             "routing_mode": "configured",
             "content_scope": "deployment_controlled",
@@ -49,7 +50,9 @@ def build_router(ctx: AppContext) -> APIRouter:
                 "pubmed": get_settings().pubmed_ready,
             },
             "ai_available": workspace_ai_available(),
-            "models": [_model_payload(model, unlocked=True) for model in available_chat_models()],
+            "models": [
+                _model_payload(model, unlocked=access.unlocked) for model in available_chat_models()
+            ],
         }
 
     return router

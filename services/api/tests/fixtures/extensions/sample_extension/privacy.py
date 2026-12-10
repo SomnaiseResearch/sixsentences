@@ -16,11 +16,12 @@ from sixsentences_server.extension_api import (
     erasure_email_digest,
 )
 
-from .models import contacts, notes
+from .models import accounts, allowances, contacts, notes
 
 HOLD_PREFIX = "hold:"
 CONTACT = "sample_contact"
 CONTACT_REQUEST = "sample_contact_request"
+UNUSED_WORKSPACE = "sample_unused_workspace"
 
 
 def erasure_blockers(session: Session, user: User, org: Org | None) -> list[ErasureBlocker]:
@@ -38,30 +39,46 @@ def erasure_blockers(session: Session, user: User, org: Org | None) -> list[Eras
 def before_erasure(
     session: Session, scope: Literal["workspace", "member"], identifier: int
 ) -> None:
-    """Delete a workspace's notes and its accounts' contact entries, or a member's entries."""
+    """Delete a workspace's notes, capacity, account rows and contact entries, or a
+    member's account row and entries."""
     if scope == "workspace":
-        accounts = select(User.id).where(User.org_id == identifier)
-        session.execute(delete(contacts).where(contacts.c.user_id.in_(accounts)))
+        members = select(User.id).where(User.org_id == identifier)
+        session.execute(delete(contacts).where(contacts.c.user_id.in_(members)))
+        session.execute(delete(accounts).where(accounts.c.user_id.in_(members)))
         session.execute(delete(notes).where(notes.c.org_id == identifier))
+        session.execute(delete(allowances).where(allowances.c.org_id == identifier))
     else:
         session.execute(delete(contacts).where(contacts.c.user_id == identifier))
+        session.execute(delete(accounts).where(accounts.c.user_id == identifier))
 
 
 def export_tables(session: Session, user: User) -> dict[str, list[dict[str, Any]]]:
-    """The account's contact entries, and for an owner the workspace notes."""
+    """The account's contact entries and row, and for an owner the notes and capacity."""
     tables = {
         "sample_contacts": [
             dict(row)
             for row in session.execute(
                 select(contacts).where(contacts.c.user_id == user.id).order_by(contacts.c.id)
             ).mappings()
-        ]
+        ],
+        "sample_accounts": [
+            dict(row)
+            for row in session.execute(
+                select(accounts).where(accounts.c.user_id == user.id)
+            ).mappings()
+        ],
     }
     if user.role == "owner":
         tables["sample_notes"] = [
             dict(row)
             for row in session.execute(
                 select(notes).where(notes.c.org_id == user.org_id).order_by(notes.c.id)
+            ).mappings()
+        ]
+        tables["sample_allowances"] = [
+            dict(row)
+            for row in session.execute(
+                select(allowances).where(allowances.c.org_id == user.org_id)
             ).mappings()
         ]
     return tables

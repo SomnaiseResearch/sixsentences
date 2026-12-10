@@ -180,3 +180,8 @@ def missing_migrations() -> Extension:
 def missing_models() -> Extension:
     """Names a models module that does not exist."""
     return Extension(name="missing_models", models_module="sample_extension.no_such_models")
+
+
+def schema_tables() -> Extension:
+    """Keeps its one table in a schema of its own."""
+    return Extension(name="schema_tables", models_module="sample_extension.schema_models")

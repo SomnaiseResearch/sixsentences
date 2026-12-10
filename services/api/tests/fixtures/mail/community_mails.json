@@ -1,0 +1,34 @@
+{
+  "password_reset": {
+    "attachments": [],
+    "html": "<!doctype html>\n<html lang=\"en\">\n<head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\"></head>\n<body style=\"font-family:system-ui,sans-serif;color:#102923;background:#f5f3ed;padding:24px\">\n<main style=\"max-width:620px;margin:auto;background:white;padding:32px;border-radius:16px\">\n<p style=\"letter-spacing:.08em\">SIXSENTENCES_</p>\n<h1>Reset your password</h1>\n<p>A password reset was requested for your research workspace.</p>\n<p><a href=\"https://app.example/reset?token=t0k&amp;next=&lt;b&gt;&quot;x&quot;\">Choose a new password</a></p>\n<hr><p style=\"color:#62716c\">Sent by your SixSentences community deployment.</p>\n</main></body></html>",
+    "one_click_url": "",
+    "subject": "Reset your SixSentences password",
+    "text": "Reset your SixSentences password\n\nThis link is valid for one hour:\nhttps://app.example/reset?token=t0k&next=<b>\"x\"\n\nIf you did not request this, ignore the message.",
+    "unsubscribe_url": ""
+  },
+  "signup_verification": {
+    "attachments": [],
+    "html": "<!doctype html>\n<html lang=\"en\">\n<head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\"></head>\n<body style=\"font-family:system-ui,sans-serif;color:#102923;background:#f5f3ed;padding:24px\">\n<main style=\"max-width:620px;margin:auto;background:white;padding:32px;border-radius:16px\">\n<p style=\"letter-spacing:.08em\">SIXSENTENCES_</p>\n<h1>Confirm your email</h1>\n<p>Welcome, Ada &amp; &lt;Bob&gt;. Confirm your email address to activate your research workspace.</p>\n<p><a href=\"https://app.example/verify?token=v&amp;x=&#x27;y&#x27;\">Confirm my email</a></p>\n<hr><p style=\"color:#62716c\">Sent by your SixSentences community deployment.</p>\n</main></body></html>",
+    "one_click_url": "",
+    "subject": "Confirm your email for SixSentences",
+    "text": "Confirm your email for SixSentences\n\nWelcome, Ada & <Bob>. Confirm your email address to activate your research workspace.\n\nConfirm your email:\nhttps://app.example/verify?token=v&x='y'\n\nThis link is valid for twenty four hours.",
+    "unsubscribe_url": ""
+  },
+  "signup_verification_without_name": {
+    "attachments": [],
+    "html": "<!doctype html>\n<html lang=\"en\">\n<head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\"></head>\n<body style=\"font-family:system-ui,sans-serif;color:#102923;background:#f5f3ed;padding:24px\">\n<main style=\"max-width:620px;margin:auto;background:white;padding:32px;border-radius:16px\">\n<p style=\"letter-spacing:.08em\">SIXSENTENCES_</p>\n<h1>Confirm your email</h1>\n<p>Welcome. Confirm your email address to activate your research workspace.</p>\n<p><a href=\"https://app.example/verify?token=w\">Confirm my email</a></p>\n<hr><p style=\"color:#62716c\">Sent by your SixSentences community deployment.</p>\n</main></body></html>",
+    "one_click_url": "",
+    "subject": "Confirm your email for SixSentences",
+    "text": "Confirm your email for SixSentences\n\nWelcome. Confirm your email address to activate your research workspace.\n\nConfirm your email:\nhttps://app.example/verify?token=w\n\nThis link is valid for twenty four hours.",
+    "unsubscribe_url": ""
+  },
+  "voice_session": {
+    "attachments": [],
+    "html": "<!doctype html>\n<html lang=\"en\">\n<head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\"></head>\n<body style=\"font-family:system-ui,sans-serif;color:#102923;background:#f5f3ed;padding:24px\">\n<main style=\"max-width:620px;margin:auto;background:white;padding:32px;border-radius:16px\">\n<p style=\"letter-spacing:.08em\">SIXSENTENCES_</p>\n<h1>A participant finished</h1>\n<p>Participant &quot;7&quot; finished an interview in Study &lt;A&gt; &amp; B (12 min). The transcript and analysis are ready for review.</p>\n<p><a href=\"https://app.example/interviews/5?x=1&amp;y=2\">Review the interview</a></p>\n<hr><p style=\"color:#62716c\">Sent by your SixSentences community deployment.</p>\n</main></body></html>",
+    "one_click_url": "",
+    "subject": "New interview completed: Study <A> & B",
+    "text": "New interview completed: Study <A> & B\n\nParticipant \"7\" finished an interview in Study <A> & B (12 min). The transcript and analysis are ready for review.\n\nReview: https://app.example/interviews/5?x=1&y=2\n",
+    "unsubscribe_url": ""
+  }
+}

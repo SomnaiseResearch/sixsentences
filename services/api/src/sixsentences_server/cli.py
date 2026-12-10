@@ -135,10 +135,11 @@ def auth_create_owner(
                 org,
                 first_name,
                 email_verified=True,
+                origin="command",
             )
             created_email = user.email
             created_org_id = user.org_id
-        except AuthError as exc:
+        except (AuthError, ExtensionError) as exc:
             typer.echo(f"error: {exc}", err=True)
             raise typer.Exit(1) from exc
     typer.echo(f"created tenant owner {created_email} for workspace #{created_org_id}")

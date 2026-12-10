@@ -11,6 +11,7 @@ from __future__ import annotations
 import dataclasses
 import inspect
 from enum import StrEnum
+from importlib import resources
 
 from sixsentences_server import extension_api
 
@@ -28,16 +29,22 @@ CALLABLES = {
         ("user_id", K),
     ),
     "build_rate_limiter": (("scope", P), ("max_hits", K), ("window_seconds", K)),
+    "community_mail_layout": (("layout", P),),
     "db_session": (),
     "erasure_email_digest": (("email", P), ("settings", P)),
     "get_settings": (),
+    "purge_unused_workspace": (("org_id", P), ("reason", K)),
     "require_auth": (("request", P), ("credentials", P)),
     "require_owner": (("ctx", P),),
     "require_session": (("ctx", P),),
     "send_email": (("recipient", P), ("rendered", P), ("settings", K), ("message_id", K)),
     "throttle": (("limiter", P), ("request", P)),
+    "window_spend_usd": (("session", P), ("org_id", P)),
+    "window_units_used": (("session", P), ("org_id", P)),
+    "EntitlementError": (("message", P), ("code", K), ("details", K)),
 }
 RECORDS = {
+    "Allowance": ("included_units", "included_spend_usd", "extra_units", "extra_spend_usd"),
     "AppContext": (
         "app",
         "login_limiter",
@@ -94,8 +101,17 @@ RECORDS = {
         "export_tables",
         "erasure_subjects",
         "erasure_reasons",
+        "usage_policy",
+        "api_key_scopes",
+        "model_access",
+        "login_allowed",
+        "account_created",
+        "mail_layout",
     ),
     "GatewayRule": ("name", "pattern", "deployable", "methods"),
+    "ModelAccess": ("unlocked", "scope"),
+    "MailLayout": ("kind", "title", "intro", "action_label", "action_url"),
+    "ParticipantNotice": ("privacy_url", "hosting"),
     "LegalVersions": (
         "terms",
         "privacy",
@@ -113,6 +129,7 @@ PROTOCOLS = {
         "acceptance",
         "age_declaration",
         "marketing_declaration",
+        "participant_notice",
         "privacy_notice",
         "versions",
     ),
@@ -120,16 +137,33 @@ PROTOCOLS = {
         "acceptance",
         "age_declaration",
         "marketing_declaration",
+        "participant_notice",
         "privacy_notice",
         "versions",
     ),
+    "CommunityUsagePolicy": (
+        "allowance",
+        "limit_response",
+        "profile",
+        "record",
+        "weights",
+        "window",
+    ),
+    "UsagePolicy": ("allowance", "limit_response", "profile", "record", "weights", "window"),
 }
 METHODS = {
     "acceptance": (("self", P), ("user", P), ("kind", P)),
     "age_declaration": (("self", P), ("user", P)),
     "marketing_declaration": (("self", P), ("user", P)),
+    "participant_notice": (("self", P), ("language", P), ("study_privacy_url", P)),
     "privacy_notice": (("self", P), ("user", P)),
     "versions": (("self", P),),
+    "profile": (("self", P), ("org", P)),
+    "weights": (("self", P), ("profile", P)),
+    "window": (("self", P), ("org", P), ("now", P)),
+    "allowance": (("self", P), ("session", P), ("org", P), ("profile", P)),
+    "record": (("self", P), ("session", P), ("org_id", P), ("units", K), ("spend_usd", K)),
+    "limit_response": (("self", P), ("error", P), ("status", P), ("detail", P)),
 }
 SIGNUP_DECISIONS = {"ALLOW": "allow", "DENY": "deny", "DEFER": "defer"}
 TABLES = {
@@ -138,10 +172,15 @@ TABLES = {
 }
 CLASSES = {
     "Base": (),
+    "Capability": (StrEnum,),
+    "CapacityProfile": (),
+    "EntitlementError": (RuntimeError,),
+    "Plan": (),
     "ErasureLedgerError": (RuntimeError,),
     "ExtensionError": (RuntimeError,),
     "MailDeliveryError": (RuntimeError,),
     "RateLimiterLike": (),
+    "RateLimiterUnavailable": (RuntimeError,),
     "Settings": (),
     "SignupDecision": (StrEnum,),
 }
@@ -188,7 +227,7 @@ def test_exported_classes_keep_their_kind() -> None:
         assert all(issubclass(value, base) for base in bases), name
 
 
-def test_the_legal_documents_keep_their_methods() -> None:
+def test_the_providers_keep_their_methods() -> None:
     for name, methods in PROTOCOLS.items():
         provider = getattr(extension_api, name)
         found = sorted(
@@ -204,9 +243,14 @@ def test_the_legal_documents_keep_their_methods() -> None:
             )
             assert found_parameters == METHODS[method], (name, method)
     assert isinstance(extension_api.CommunityLegalDocuments(), extension_api.LegalDocuments)
+    assert isinstance(extension_api.CommunityUsagePolicy(), extension_api.UsagePolicy)
 
 
 def test_signup_decisions_keep_their_values() -> None:
     assert {member.name: member.value for member in extension_api.SignupDecision} == (
         SIGNUP_DECISIONS
     )
+
+
+def test_the_package_ships_its_type_information() -> None:
+    assert (resources.files("sixsentences_server") / "py.typed").is_file()

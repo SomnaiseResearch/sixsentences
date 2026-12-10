@@ -45,6 +45,7 @@ VARIANTS = {
         "renamed_parameter",
         "routed_internal_router",
         "rule_clash",
+        "schema_tables",
         "shadowed_path",
         "stray_rule",
         "unknown_deployable",
@@ -97,6 +98,76 @@ HOOK_VARIANTS = {
     )
 }
 
+POLICY_VARIANTS = {
+    name: f"sample_extension.policy_variants:{name}"
+    for name in (
+        "anchored_policy",
+        "async_policy",
+        "backwards_window",
+        "failing_limit",
+        "failing_profile",
+        "failing_record",
+        "half_record",
+        "metered_policy",
+        "mutating_limit",
+        "negative_allowance",
+        "neutral_policy",
+        "not_a_policy",
+        "once_policy",
+        "opaque_limit",
+        "refused_record",
+        "returned_limit",
+        "returning_record",
+        "second_policy",
+        "serialized_policy",
+        "successful_limit",
+        "vague_allowance",
+        "vague_profile",
+    )
+}
+
+POINT_VARIANTS = {
+    name: f"sample_extension.point_variants:{name}"
+    for name in (
+        "async_creation",
+        "async_login",
+        "async_mail_layout",
+        "async_model_access",
+        "async_notice",
+        "breaking_model_access",
+        "closing_login",
+        "community_scope",
+        "delete_scope",
+        "failing_creation",
+        "failing_login",
+        "failing_mail_layout",
+        "failing_model_access",
+        "failing_notice",
+        "foreign_scope",
+        "internal_scope",
+        "listed_scopes",
+        "locked_models",
+        "lossy_mail_layout",
+        "malformed_scope",
+        "misrouted_scope",
+        "neutral_points",
+        "recording_creation",
+        "recording_login",
+        "returning_creation",
+        "scoped_route",
+        "session_scope",
+        "twice_scope",
+        "unknown_scope",
+        "unsafe_notice",
+        "unserved_scope",
+        "vague_login",
+        "vague_mail_layout",
+        "vague_model_access",
+        "vague_notice",
+        "wordless_model_access",
+    )
+}
+
 
 class ExtensionSite:
     """A site directory that tests install fixture extensions into."""
@@ -134,8 +205,11 @@ class ExtensionSite:
 
 
 def forget_loaded() -> None:
-    """Drop the loaded extensions, so the next use reads SIX_EXTENSIONS again."""
+    """Drop the loaded extensions and what was built from them, to read SIX_EXTENSIONS again."""
+    from sixsentences_server.api.services import contract_app
+
     extensions.loaded.cache_clear()
+    contract_app.cache_clear()
 
 
 @pytest.fixture

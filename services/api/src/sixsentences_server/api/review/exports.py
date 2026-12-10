@@ -104,11 +104,16 @@ def build_router(ctx: AppContext) -> APIRouter:
                 raise HTTPException(409, "PDFs are collected once a run has completed")
             org = session.get(Org, ctx.org_id)
             assert org is not None
-            if not plan_for_org(org).full_text_acquisition:
+            plan = plan_for_org(org)
+            if not plan.full_text_acquisition:
                 raise _http_402(
                     EntitlementError(
-                        f"{plan_for_org(org).name} does not include full-text acquisition",
+                        f"{plan.name} does not include full-text acquisition",
                         code="capability_disabled",
+                        details={
+                            "profile": str(plan.tier),
+                            "capability": Capability.DEEP_REVIEW.value,
+                        },
                     )
                 )
             resolved_id = run.id

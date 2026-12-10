@@ -467,7 +467,7 @@ def estimate_review_cost(
     provider_budget = plan.monthly_ai_cost_usd
     plans = [
         PlanEconomics(
-            plan=plan.tier.value,
+            plan=str(plan.tier),
             provider_budget_usd=round(provider_budget, 4),
             action_cost_limit_usd=plan.max_ai_cost_per_action_usd,
             estimated_reviews_per_budget=round(provider_budget / total, 2),

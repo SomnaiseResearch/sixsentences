@@ -22,6 +22,8 @@ from pathlib import Path
 from typing import Literal
 
 from sqlalchemy import inspect, text
+from sqlalchemy.engine import Inspector
+from sqlalchemy.exc import SQLAlchemyError
 
 from sixsentences_server.config import Settings, get_settings
 from sixsentences_server.core.db import Base, db_session
@@ -43,12 +45,20 @@ class Check:
 
 
 def _database_check() -> Check:
-    """Reachable, and carrying the tables this build expects."""
+    """Reachable, and carrying the tables this build expects.
 
+    A table an enabled extension keeps in a schema of its own is looked up in
+    that schema and named with it.
+    """
+
+    schemas = sorted({table.schema for table in Base.metadata.tables.values() if table.schema})
     try:
         with db_session() as session:
             session.execute(text("SELECT 1"))
-            present = set(inspect(session.get_bind()).get_table_names())
+            inspector = inspect(session.get_bind())
+            present = set(inspector.get_table_names())
+            for schema in schemas:
+                present.update(f"{schema}.{name}" for name in _schema_tables(inspector, schema))
     except Exception as error:  # noqa: BLE001 - the reason is the answer here
         return Check("database", "failed", f"not reachable: {type(error).__name__}")
     expected = set(Base.metadata.tables)
@@ -61,6 +71,15 @@ def _database_check() -> Check:
             f" {missing[0]!r}; run the migrations",
         )
     return Check("database", "ok", f"reachable with all {len(expected)} tables")
+
+
+def _schema_tables(inspector: Inspector, schema: str) -> list[str]:
+    """The tables of one schema; a schema the database does not have holds none."""
+
+    try:
+        return inspector.get_table_names(schema=schema)
+    except SQLAlchemyError:
+        return []
 
 
 def _storage_check(data_dir: Path) -> Check:
