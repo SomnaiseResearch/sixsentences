@@ -32,6 +32,19 @@ const SAMPLE_MARKERS = [
   "Sample deletion notice",
   "Sample operator console",
   "sample_quota",
+  "Request sample access",
+  "Sample role",
+  "Sample ideas",
+  "Sample desktop client",
+  "Set up the sample client",
+  "Sample setup step",
+  "Install the sample capture",
+  "Sample browsers connected here",
+  "Sample features unlock on the sample tier.",
+  "Send me sample updates.",
+  "six:sample-draft",
+  "The sample meter shows what the sample deployment counts.",
+  "The sample deployment refused this request.",
 ];
 const PROJECT_FILES = ["package.json", "package-lock.json"];
 

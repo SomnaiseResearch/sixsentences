@@ -4,9 +4,10 @@ import { useSyncExternalStore } from "react";
 export type SampleLog = {
   readonly claimedLimits: readonly string[];
   readonly pageViews: readonly string[];
+  readonly requestedFeatures: readonly string[];
 };
 
-let current: SampleLog = { claimedLimits: [], pageViews: [] };
+let current: SampleLog = { claimedLimits: [], pageViews: [], requestedFeatures: [] };
 let listeners: readonly (() => void)[] = [];
 
 /** Replaces the log with the result of `update` and notifies subscribers. */

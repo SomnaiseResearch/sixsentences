@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { extensionText, extensionTourSteps } from "@/extensions/registry";
 import { useRuns } from "@/hooks/queries";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
@@ -733,6 +734,40 @@ function tourSteps(isGerman: boolean): Step[] {
   ];
 }
 
+let reportedTourStepFailures: ReadonlySet<string> = new Set();
+
+/**
+ * The product tour with the steps extensions add, each right after the first
+ * community step that spotlights its `after` target; a step whose target the
+ * tour does not have is left out and named in the log.
+ */
+function withExtensionSteps(steps: Step[], isGerman: boolean): Step[] {
+  const language = isGerman ? "de" : "en";
+  return extensionTourSteps().reduce((current, extension) => {
+    const position = current.findIndex((candidate) => candidate.target === extension.after);
+    if (position < 0) {
+      if (!reportedTourStepFailures.has(extension.id)) {
+        reportedTourStepFailures = new Set([...reportedTourStepFailures, extension.id]);
+        console.error(`The web extension tour step "${extension.id}" follows the unknown tour target "${extension.after}" and is left out.`);
+      }
+      return current;
+    }
+    const step: Step = {
+      target: extension.target,
+      route: extension.route,
+      chapter: extensionText(extension.chapter, language),
+      title: extensionText(extension.title, language),
+      body: extensionText(extension.body, language),
+      hint: extension.hint === undefined ? undefined : extensionText(extension.hint, language),
+      features: extension.features?.map((feature) => extensionText(feature, language)),
+      placement: extension.placement,
+      padding: extension.padding,
+      desktopOnly: extension.desktopOnly,
+    };
+    return [...current.slice(0, position + 1), step, ...current.slice(position + 1)];
+  }, steps);
+}
+
 function manuscriptTourSteps(isGerman: boolean): Step[] {
   const t = (de: string, en: string) => (isGerman ? de : en);
 
@@ -1019,7 +1054,7 @@ export default function ProductTour() {
   const pathname = usePathname();
   const { me, refresh } = useAuth();
   const isGerman = me?.language === "de";
-  const productSteps = useMemo(() => tourSteps(isGerman), [isGerman]);
+  const productSteps = useMemo(() => withExtensionSteps(tourSteps(isGerman), isGerman), [isGerman]);
   const writerSteps = useMemo(() => manuscriptTourSteps(isGerman), [isGerman]);
 
   const [active, setActive] = useState(false);

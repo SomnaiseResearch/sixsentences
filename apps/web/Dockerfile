@@ -33,6 +33,11 @@ ARG NEXT_PUBLIC_PRIVACY_VERSION
 ARG NEXT_PUBLIC_DPA_VERSION
 ARG NEXT_PUBLIC_GOOGLE_CLIENT_ID=""
 ARG SIX_WEB_EXTENSIONS=""
+# Public build settings of the selected web extension: whitespace-separated
+# NEXT_PUBLIC_EXTENSION_<NAME>=<value> pairs, compiled into browser code like
+# every NEXT_PUBLIC_ value, so only public values belong here. The build
+# refuses malformed pairs.
+ARG SIX_WEB_EXTENSION_PUBLIC_ENV=""
 RUN validate_public_url() { \
       value="$1"; name="$2"; \
       case "$value" in \
@@ -71,7 +76,7 @@ ENV NEXT_PUBLIC_SIX_API_URL=$NEXT_PUBLIC_SIX_API_URL \
     NEXT_PUBLIC_DPA_VERSION=$NEXT_PUBLIC_DPA_VERSION \
     NEXT_PUBLIC_GOOGLE_CLIENT_ID=$NEXT_PUBLIC_GOOGLE_CLIENT_ID \
     SIX_WEB_EXTENSIONS=$SIX_WEB_EXTENSIONS
-RUN npm run build
+RUN node scripts/web-extension-public-env.mjs npm run build
 
 FROM node:22-alpine AS runner
 WORKDIR /app

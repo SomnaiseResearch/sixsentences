@@ -44,6 +44,8 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { ExtensionReplaceableSlot, ExtensionSlot } from "@/extensions/components";
+import type { ExtensionReplacementProps } from "@/extensions/types";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { formatClock, formatDate } from "@/lib/format";
@@ -834,6 +836,41 @@ function SessionCardMenu({
   );
 }
 
+/** The community explanation of an empty live sessions view; a deployment may present its desktop client instead. */
+function DesktopClientIntro({ className, sessionPurpose }: ExtensionReplacementProps) {
+  const { me } = useAuth();
+  const german = me?.language === "de";
+  return (
+    <p className={className}>
+      {sessionPurpose === "brainstorm"
+        ? german
+          ? "Ein separat bereitgestellter, kompatibler Desktop-Client kann private Brainstormings vom Mikrofon an diesen Arbeitsbereich senden."
+          : "A separately supplied compatible desktop client can send private microphone brainstorms to this workspace."
+        : sessionPurpose === "conversation"
+          ? german
+            ? "Ein separat bereitgestellter, kompatibler Desktop-Client kann nach Einwilligung transkribierte Live-Gespräche an diesen Arbeitsbereich senden."
+            : "A separately supplied compatible desktop client can send consented, transcribed live conversations to this workspace."
+          : german
+            ? "Diese Ansicht unterstützt Sessions aus einem separat bereitgestellten, kompatiblen Desktop-Client."
+            : "This view supports sessions from a separately supplied compatible desktop client."}
+    </p>
+  );
+}
+
+/** The community title and description of the desktop client dialog. */
+function DesktopClientDialogHeader() {
+  const { me } = useAuth();
+  const german = me?.language === "de";
+  return (
+    <DialogHeader>
+      <DialogTitle className="font-serif text-2xl">{german ? "Desktop-Client verbinden" : "Connect desktop client"}</DialogTitle>
+      <DialogDescription>
+        {german ? "Ein separat bereitgestellter, kompatibler Desktop-Client fordert Zugriff auf diesen Arbeitsbereich an." : "A separately supplied compatible desktop client is requesting access to this workspace."}
+      </DialogDescription>
+    </DialogHeader>
+  );
+}
+
 export function LiveSessionsPanel({
   projectFilter,
   focusedSessionId,
@@ -855,14 +892,18 @@ export function LiveSessionsPanel({
   const { me } = useAuth();
   const german = me?.language === "de";
   const [devicesOpen, setDevicesOpen] = useState(false);
+  const [setupOpen, setSetupOpen] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<LiveSession | null>(null);
   const [revokeTarget, setRevokeTarget] = useState<LiveCompanionDevice | null>(null);
 
   useEffect(() => {
     const openDevices = () => setDevicesOpen(true);
+    const openSetup = () => setSetupOpen(true);
     window.addEventListener("six:open-companion-devices", openDevices);
+    window.addEventListener("six:open-desktop-client-setup", openSetup);
     return () => {
       window.removeEventListener("six:open-companion-devices", openDevices);
+      window.removeEventListener("six:open-desktop-client-setup", openSetup);
     };
   }, []);
 
@@ -987,6 +1028,7 @@ export function LiveSessionsPanel({
       return deepLink;
     },
     onSuccess: (deepLink) => {
+      setSetupOpen(false);
       onPairComplete?.();
       toast.success(german ? "Dieser Mac wird verbunden…" : "Connecting this Mac…");
       window.setTimeout(() => window.location.assign(deepLink), 0);
@@ -1091,19 +1133,13 @@ export function LiveSessionsPanel({
                     ? german ? "Live-Gespräche direkt erfassen" : "Capture live conversations directly"
                     : german ? "Gespräche und Gedanken direkt erfassen" : "Capture conversations and thoughts directly"}
               </h2>
-              <p className="mt-2 max-w-2xl text-[0.8125rem] leading-relaxed text-muted-foreground">
-                {brainstormView
-                  ? german
-                    ? "Ein separat bereitgestellter, kompatibler Desktop-Client kann private Brainstormings vom Mikrofon an diesen Arbeitsbereich senden."
-                    : "A separately supplied compatible desktop client can send private microphone brainstorms to this workspace."
-                  : conversationView
-                    ? german
-                      ? "Ein separat bereitgestellter, kompatibler Desktop-Client kann nach Einwilligung transkribierte Live-Gespräche an diesen Arbeitsbereich senden."
-                      : "A separately supplied compatible desktop client can send consented, transcribed live conversations to this workspace."
-                    : german
-                      ? "Diese Ansicht unterstützt Sessions aus einem separat bereitgestellten, kompatiblen Desktop-Client."
-                      : "This view supports sessions from a separately supplied compatible desktop client."}
-              </p>
+              <ExtensionReplaceableSlot
+                name="desktop-client-intro"
+                fallback={DesktopClientIntro}
+                className="mt-2 max-w-2xl text-[0.8125rem] leading-relaxed text-muted-foreground"
+                sessionPurpose={sessionPurpose ?? null}
+                desktopClient={config.data?.desktop ?? null}
+              />
             </div>
           </div>
         </div>
@@ -1123,6 +1159,11 @@ export function LiveSessionsPanel({
                     ? "Aufnahme im Companion starten; die Session erscheint im passenden Arbeitsbereich."
                     : "Start capture in the Companion; the session appears in its matching workspace."}
             </p>
+            <ExtensionSlot
+              name="desktop-client-actions"
+              sessionPurpose={sessionPurpose ?? null}
+              desktopClient={config.data?.desktop ?? null}
+            />
           </div>
           <div className="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
             {visibleSessions.map((session) => (
@@ -1138,18 +1179,20 @@ export function LiveSessionsPanel({
       )}
 
       <Dialog
-        open={Boolean(pairRequest)}
+        open={Boolean(pairRequest) || setupOpen}
         onOpenChange={(open) => {
-          if (!open && pairRequest) onPairComplete?.();
+          if (open) return;
+          setSetupOpen(false);
+          if (pairRequest) onPairComplete?.();
         }}
       >
         <DialogContent className="max-h-[min(92vh,54rem)] overflow-y-auto sm:max-w-xl">
-          <DialogHeader>
-            <DialogTitle className="font-serif text-2xl">{german ? "Desktop-Client verbinden" : "Connect desktop client"}</DialogTitle>
-            <DialogDescription>
-              {german ? "Ein separat bereitgestellter, kompatibler Desktop-Client fordert Zugriff auf diesen Arbeitsbereich an." : "A separately supplied compatible desktop client is requesting access to this workspace."}
-            </DialogDescription>
-          </DialogHeader>
+          <ExtensionReplaceableSlot
+            name="desktop-client-dialog-header"
+            fallback={DesktopClientDialogHeader}
+            sessionPurpose={sessionPurpose ?? null}
+            desktopClient={config.data?.desktop ?? null}
+          />
           {pairRequest && (
             <div className="rounded-2xl border border-moss/30 bg-moss-surface/8 p-4">
               <div className="flex items-start gap-3">
@@ -1183,6 +1226,11 @@ export function LiveSessionsPanel({
               </div>
             </div>
           )}
+          <ExtensionSlot
+            name="desktop-client-setup"
+            sessionPurpose={sessionPurpose ?? null}
+            desktopClient={config.data?.desktop ?? null}
+          />
         </DialogContent>
       </Dialog>
 

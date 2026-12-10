@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
+import { sampleExtensions as sampleOverlay, workspaceLoader } from "./helpers/extension-harness.mjs";
 import { createSourceLoader } from "./helpers/source-modules.mjs";
 
 const APP_DIRECTORY = fileURLToPath(new URL("../", import.meta.url));
@@ -52,7 +53,16 @@ const replacing = (slot, text) => ({
 test("without an extension each replaceable slot renders its community default and nothing else", () => {
   const { registry, components, types } = app();
 
-  assert.deepEqual([...types.EXTENSION_REPLACEABLE_SLOT_NAMES], ["auth-artwork", "agent-activity"]);
+  assert.deepEqual([...types.EXTENSION_REPLACEABLE_SLOT_NAMES], [
+    "auth-artwork",
+    "agent-activity",
+    "login-signup-closed",
+    "user-menu-role",
+    "user-menu-feedback",
+    "desktop-client-intro",
+    "desktop-client-dialog-header",
+    "capture-install-description",
+  ]);
   for (const name of types.EXTENSION_REPLACEABLE_SLOT_NAMES) {
     assert.equal(registry.slotReplacement(name), undefined, name);
     const element = components.ExtensionReplaceableSlot({ name, fallback: Default, className: "frame" });
@@ -168,6 +178,59 @@ test("each replaceable slot has one insertion point, in place of the community v
   }
 });
 
+test("the new replaceable parts keep their community text in place until an extension replaces them", () => {
+  const login = read("src/app/(auth)/login/page.tsx");
+  assert.match(
+    login,
+    /New registrations are currently closed\.\{" "\}\s*<ExtensionReplaceableSlot name="login-signup-closed" fallback=\{OperatorAccessHint\} \/>/,
+  );
+  assert.match(login, /function OperatorAccessHint\(\) \{\s*return <>Ask your workspace operator for access\.<\/>;/);
+  const live = read("src/components/interviews/live-sessions-panel.tsx");
+  assert.match(
+    live,
+    /<ExtensionReplaceableSlot\s+name="desktop-client-intro"\s+fallback=\{DesktopClientIntro\}\s+className="mt-2 max-w-2xl text-\[0\.8125rem\] leading-relaxed text-muted-foreground"\s+sessionPurpose=\{sessionPurpose \?\? null\}\s+desktopClient=\{config\.data\?\.desktop \?\? null\}/,
+  );
+  assert.match(live, /<DialogContent className="max-h-\[min\(92vh,54rem\)\] overflow-y-auto sm:max-w-xl">\s*<ExtensionReplaceableSlot\s+name="desktop-client-dialog-header"/);
+  assert.match(live, /open=\{Boolean\(pairRequest\) \|\| setupOpen\}/);
+  assert.match(live, /window\.addEventListener\("six:open-desktop-client-setup", openSetup\)/);
+  const capture = read("src/components/library/browser-capture-devices.tsx");
+  assert.match(capture, /<DialogDescription>\s*<ExtensionReplaceableSlot name="capture-install-description" fallback=\{CaptureBuildHint\} \/>\s*<\/DialogDescription>/);
+
+  const menu = read("src/components/shell/user-menu.tsx");
+  assert.match(
+    menu,
+    /<\/DropdownMenuItem>\s*<ExtensionReplaceableSlot name="user-menu-feedback" fallback=\{FeedbackLink\} \/>\s*<DropdownMenuSeparator \/>/,
+  );
+  assert.match(
+    menu,
+    /function FeedbackLink\(\) \{[\s\S]*?<DropdownMenuItem asChild>\s*<a\s+href="https:\/\/github\.com\/SomnaiseResearch\/sixsentences\/issues"/,
+  );
+
+  const source = sourceFiles("src").map(read).join("\n");
+  for (const name of ["login-signup-closed", "user-menu-role", "user-menu-feedback", "desktop-client-intro", "desktop-client-dialog-header", "capture-install-description"]) {
+    assert.equal(source.match(new RegExp(`<ExtensionReplaceableSlot\\s+name="${name}"`, "g"))?.length, 1, name);
+  }
+});
+
+test("a replaceable slot passes the desktop client and the session purpose to the default and the replacement", () => {
+  const desktopClient = { status: "available", platforms: ["macos"], download_url: "/client.zip", minimum_version: "1.0" };
+  const seen = [];
+  const record = (name) => (props) => {
+    seen.push([name, props]);
+    return createElement("i", null, name);
+  };
+  const { components } = app([
+    { id: "desktop", replacements: [{ id: "intro", slot: "desktop-client-intro", Component: record("replacement") }] },
+  ]);
+  const props = { name: "desktop-client-intro", fallback: record("default"), className: "intro", sessionPurpose: "brainstorm", desktopClient };
+
+  assert.equal(markup(components.ExtensionReplaceableSlot, props), "<i>replacement</i>");
+  assert.deepEqual(seen, [["replacement", { className: "intro", sessionPurpose: "brainstorm", desktopClient }]]);
+  const community = app();
+  assert.equal(markup(community.components.ExtensionReplaceableSlot, props), "<i>default</i>");
+  assert.deepEqual(seen[1], ["default", { className: "intro", sessionPurpose: "brainstorm", desktopClient }]);
+});
+
 test("the sample extension replaces both visuals", () => {
   const sample = createSourceLoader()(SAMPLE_MODULE).webExtensions;
   const { registry, components } = app(sample);
@@ -178,4 +241,27 @@ test("the sample extension replaces both visuals", () => {
     markup(components.ExtensionReplaceableSlot, { name: "agent-activity", fallback: Default, className: "frame" }),
     '<span class="frame"><span data-sample="agent-activity">Sample activity</span></span>',
   );
+});
+
+test("the user menu shows the role and the community feedback entry unless an extension replaces them", () => {
+  const menuFor = (webExtensions) => {
+    const { load } = workspaceLoader({ webExtensions });
+    return markup(load("components/shell/user-menu.tsx").default, { onOpenSettings() {} });
+  };
+  const inlineMenu = new Proxy({}, {
+    get: (_, name) => (name === "__esModule" ? undefined : ({ children }) => createElement("div", null, children)),
+  });
+  const sampleWithInlineMenus = createSourceLoader({
+    overrides: { "@/components/ui/dropdown-menu": inlineMenu, "next/navigation": { usePathname: () => "/", useRouter: () => ({}) } },
+  })(SAMPLE_MODULE).webExtensions;
+  const community = menuFor();
+  const sample = menuFor(sampleWithInlineMenus);
+  assert.equal(sampleOverlay().length, sampleWithInlineMenus.length);
+
+  assert.ok(community.includes('<span class="block truncate text-[0.6875rem] text-muted-foreground">owner</span>'));
+  assert.ok(community.includes('href="https://github.com/SomnaiseResearch/sixsentences/issues" target="_blank" rel="noopener noreferrer"'));
+  assert.ok(community.includes("Ideas on GitHub"));
+  assert.ok(!sample.includes("Ideas on GitHub"));
+  assert.ok(sample.includes('<div><a href="/sample"><span data-sample="user-menu-feedback">Sample ideas</span></a></div>'));
+  assert.ok(sample.includes('<span data-sample="user-menu-role">Sample role</span><span data-sample="user-menu-subtitle"> · sample subtitle</span>'));
 });

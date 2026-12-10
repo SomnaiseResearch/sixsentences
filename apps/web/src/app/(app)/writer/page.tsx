@@ -11,6 +11,7 @@ import {
   FileUp,
   Link2,
   Loader2,
+  Lock,
   PenLine,
   Plus,
   Presentation,
@@ -34,6 +35,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { useFeatureLocks } from "@/extensions/features";
 import { track } from "@/lib/analytics";
 import { api, fileToBase64 } from "@/lib/api";
 import { formatBytes, formatDate } from "@/lib/format";
@@ -289,7 +291,14 @@ export default function WriterListPage() {
     queryKey: ["writer-templates"],
     queryFn: api.writerTemplates,
   });
-  const openImport = (input: HTMLInputElement | null) => input?.click();
+  const importLock = useFeatureLocks()("manuscript-imports");
+  const openImport = (kind: "Word import" | "LaTeX project import", input: HTMLInputElement | null) => {
+    if (importLock) {
+      importLock.request(kind);
+      return;
+    }
+    input?.click();
+  };
 
   const create = useMutation({
     mutationFn: (source: { template?: string; templateId?: number }) =>
@@ -495,9 +504,10 @@ export default function WriterListPage() {
               <button
                 type="button"
                 disabled={importDocument.isPending}
-                onClick={() => openImport(docxFileRef.current)}
+                onClick={() => openImport("Word import", docxFileRef.current)}
                 className={cn(
                   "group cursor-pointer rounded-3xl border border-moss/30 bg-accent/25 p-3.5 text-left transition-all hover:-translate-y-0.5 hover:border-moss/60 hover:shadow-sm disabled:opacity-60",
+                  importLock && "border-border bg-card",
                 )}
               >
                 <div className="grid aspect-[16/10] place-items-center rounded-lg border border-dashed border-moss/35 bg-background transition-colors group-hover:border-moss/60 dark:bg-secondary/60">
@@ -510,6 +520,11 @@ export default function WriterListPage() {
                 <p className="mt-3 text-[0.9375rem] font-medium text-foreground">
                   <span className="flex items-center justify-between gap-2">
                     {isGerman ? "Word importieren (.docx)" : "Import Word (.docx)"}
+                    {importLock ? (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-secondary px-2 py-0.5 font-mono text-[0.5625rem] uppercase tracking-[0.18em] text-muted-foreground">
+                        <Lock className="size-2.5" /> {importLock.badge}
+                      </span>
+                    ) : null}
                   </span>
                 </p>
                 <p className="mt-0.5 text-[0.75rem] leading-relaxed text-muted-foreground">
@@ -520,9 +535,16 @@ export default function WriterListPage() {
               </button>
               <button
                 type="button"
-                onClick={() => setLinkOpen(true)}
+                onClick={() => {
+                  if (importLock) {
+                    importLock.request("Template link import");
+                    return;
+                  }
+                  setLinkOpen(true);
+                }}
                 className={cn(
                   "group cursor-pointer rounded-3xl border border-moss/30 bg-accent/25 p-3.5 text-left transition-all hover:-translate-y-0.5 hover:border-moss/60 hover:shadow-sm",
+                  importLock && "border-border bg-card",
                 )}
               >
                 <div className="grid aspect-[16/10] place-items-center rounded-lg border border-dashed border-moss/35 bg-background transition-colors group-hover:border-moss/60 dark:bg-secondary/60">
@@ -533,6 +555,11 @@ export default function WriterListPage() {
                     {isGerman
                       ? "Vorlage per Link importieren"
                       : "Import template from link"}
+                    {importLock ? (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-secondary px-2 py-0.5 font-mono text-[0.5625rem] uppercase tracking-[0.18em] text-muted-foreground">
+                        <Lock className="size-2.5" /> {importLock.badge}
+                      </span>
+                    ) : null}
                   </span>
                 </p>
                 <p className="mt-0.5 text-[0.75rem] leading-relaxed text-muted-foreground">
@@ -544,9 +571,10 @@ export default function WriterListPage() {
               <button
                 type="button"
                 disabled={importDocument.isPending}
-                onClick={() => openImport(latexFileRef.current)}
+                onClick={() => openImport("LaTeX project import", latexFileRef.current)}
                 className={cn(
                   "group cursor-pointer rounded-3xl border border-moss/30 bg-accent/25 p-3.5 text-left transition-all hover:-translate-y-0.5 hover:border-moss/60 hover:shadow-sm disabled:opacity-60",
+                  importLock && "border-border bg-card",
                 )}
               >
                 <div className="grid aspect-[16/10] place-items-center rounded-lg border border-dashed border-moss/35 bg-background transition-colors group-hover:border-moss/60 dark:bg-secondary/60">
@@ -559,6 +587,11 @@ export default function WriterListPage() {
                 <p className="mt-3 text-[0.9375rem] font-medium text-foreground">
                   <span className="flex items-center justify-between gap-2">
                     {isGerman ? "LaTeX-Projekt importieren" : "Import LaTeX project"}
+                    {importLock ? (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-secondary px-2 py-0.5 font-mono text-[0.5625rem] uppercase tracking-[0.18em] text-muted-foreground">
+                        <Lock className="size-2.5" /> {importLock.badge}
+                      </span>
+                    ) : null}
                   </span>
                 </p>
                 <p className="mt-0.5 text-[0.75rem] leading-relaxed text-muted-foreground">
@@ -959,16 +992,24 @@ export default function WriterListPage() {
                   type="button"
                   className="rounded-full px-5"
                   disabled={importSharedTemplate.isPending}
-                  onClick={() => importSharedTemplate.mutate()}
+                  onClick={() => {
+                    if (importLock) {
+                      importLock.request("Shared template import");
+                      return;
+                    }
+                    importSharedTemplate.mutate();
+                  }}
                 >
                   {importSharedTemplate.isPending ? (
                     <Loader2 className="size-3.5 animate-spin" />
                   ) : (
                     <FileCode2 className="size-3.5" />
                   )}
-                  {isGerman
-                    ? "In meinen Workspace importieren"
-                    : "Import into my workspace"}
+                  {importLock
+                    ? `${isGerman ? "Freischalten" : "Unlock"} · ${importLock.badge}`
+                    : isGerman
+                      ? "In meinen Workspace importieren"
+                      : "Import into my workspace"}
                 </Button>
               </div>
             </div>

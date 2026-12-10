@@ -19,6 +19,7 @@ import {
   Globe,
   ListChecks,
   Loader2,
+  Lock,
   Paperclip,
   Radar,
   Plus,
@@ -67,6 +68,7 @@ import {
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { type FeatureLock, useFeatureLocks } from "@/extensions/features";
 import { claimedByExtension } from "@/extensions/registry";
 import { useModels, useProjects } from "@/hooks/queries";
 import { track } from "@/lib/analytics";
@@ -143,12 +145,14 @@ function WorkflowToggle({
   label,
   description,
   active,
+  locked = false,
   onToggle,
   icon,
 }: {
   label: string;
   description: string;
   active: boolean;
+  locked?: boolean;
   onToggle: () => void;
   icon: React.ReactNode;
 }) {
@@ -159,15 +163,16 @@ function WorkflowToggle({
       aria-pressed={active}
       className={cn(
         "group flex h-full min-h-[4.25rem] min-w-0 w-full cursor-pointer items-start gap-2 overflow-hidden rounded-xl border p-2 text-left transition-all duration-200",
-        active
+        active && !locked
           ? "border-moss/45 bg-accent/70 shadow-[inset_0_0_0_1px_rgba(62,99,89,0.18)]"
           : "border-border/80 bg-background/70 hover:border-moss/30 hover:bg-secondary/45",
+        locked && "opacity-70",
       )}
     >
       <span
         className={cn(
           "grid size-6 shrink-0 place-items-center rounded-lg transition-colors",
-          active
+          active && !locked
             ? "bg-moss-surface text-ivory"
             : "bg-secondary text-muted-foreground group-hover:text-moss",
         )}
@@ -177,6 +182,7 @@ function WorkflowToggle({
       <span className="min-w-0 flex-1">
         <span className="flex min-w-0 items-start gap-1.5 text-[0.75rem] font-semibold text-foreground">
           <span className="min-w-0 break-words">{label}</span>
+          {locked ? <Lock className="size-3 text-muted-foreground" /> : null}
         </span>
         <span className="mt-0.5 block text-[0.625rem] leading-[1.05rem] text-muted-foreground">
           {description}
@@ -185,12 +191,30 @@ function WorkflowToggle({
       <span
         className={cn(
           "mt-1 grid size-4 shrink-0 place-items-center rounded-full border transition-colors",
-          active
+          active && !locked
             ? "border-moss bg-moss-surface text-ivory"
             : "border-border bg-card text-transparent",
         )}
       >
         <Check className="size-3" />
+      </span>
+    </button>
+  );
+}
+
+/** Covers a group of locked settings; a click hands the attempt to the extension that locks them. */
+function SettingsLock({ lock, label }: { lock: FeatureLock | null; label: string }) {
+  if (!lock) return null;
+  return (
+    <button
+      type="button"
+      onClick={() => lock.request(label)}
+      className="absolute inset-2 z-10 grid cursor-pointer place-items-center rounded-xl bg-card/45 backdrop-blur-[1px] transition-colors hover:bg-card/55"
+      aria-label={`Unlock ${label} with ${lock.badge}`}
+    >
+      <span className="inline-flex items-center gap-1.5 rounded-full border border-moss/25 bg-background px-3 py-1.5 text-[0.71875rem] font-medium text-foreground shadow-sm">
+        <Lock className="size-3 text-moss" />
+        {lock.badge}
       </span>
     </button>
   );
@@ -323,6 +347,13 @@ export default function Composer({ autoFocus = true, seed = null }: ComposerProp
     staleTime: 60 * 60 * 1000,
   });
   const { data: modelCatalog, isPending: modelCatalogPending } = useModels();
+  const featureLock = useFeatureLocks();
+  const locks = {
+    discovery: featureLock("live-discovery"),
+    expertSearch: featureLock("expert-search"),
+    fullTextReview: featureLock("full-text-review"),
+    webSearch: featureLock("web-search"),
+  };
 
   useEffect(() => {
     if (autoFocus) textareaRef.current?.focus();
@@ -385,8 +416,10 @@ export default function Composer({ autoFocus = true, seed = null }: ComposerProp
     !filtersActive;
   const quickAnswerWebSearch =
     askMode && webSearchAvailable && explicitWebResearchRequested(question);
+  const webSearchLock =
+    effectiveWebSearch || quickAnswerWebSearch ? locks.webSearch : null;
   const webSearchConfirmationRequired =
-    effectiveWebSearch || quickAnswerWebSearch;
+    !webSearchLock && (effectiveWebSearch || quickAnswerWebSearch);
   const uploadDoc = useMutation({
     mutationFn: async (input: { file?: File; url?: string }) => {
       if (input.file) {
@@ -581,13 +614,21 @@ export default function Composer({ autoFocus = true, seed = null }: ComposerProp
 
   function submit() {
     if (!canSubmit) return;
+    if (webSearchLock) {
+      webSearchLock.request(isGerman ? "Websuche" : "Web search");
+      return;
+    }
     createRun.mutate();
     // Consent is bound to the submitted request. Editing or sending another
     // question always requires a fresh affirmative action.
     setWebSearchPublicDataConfirmed(false);
   }
 
-  function toggle(key: keyof Options) {
+  function toggle(key: keyof Options, lock: FeatureLock | null = null, subject = "") {
+    if (lock) {
+      lock.request(subject);
+      return;
+    }
     if (key === "webSearch" && options.webSearch) {
       setWebSearchPublicDataConfirmed(false);
     }
@@ -817,17 +858,23 @@ export default function Composer({ autoFocus = true, seed = null }: ComposerProp
         )}
 
         {quickAnswerWebSearch && (
-          <div
-            data-testid="quick-answer-web-search-confirmation"
-            className="mx-4 mt-2"
-          >
-            <PublicWebSearchApproval
-              language={isGerman ? "de" : "en"}
-              query={question}
-              confirmed={webSearchPublicDataConfirmed}
-              onConfirmedChange={setWebSearchPublicDataConfirmed}
-            />
-          </div>
+          webSearchLock ? (
+            webSearchLock.notice ? (
+              <p className="px-4 pb-3 text-sm text-muted-foreground">{webSearchLock.notice}</p>
+            ) : null
+          ) : (
+            <div
+              data-testid="quick-answer-web-search-confirmation"
+              className="mx-4 mt-2"
+            >
+              <PublicWebSearchApproval
+                language={isGerman ? "de" : "en"}
+                query={question}
+                confirmed={webSearchPublicDataConfirmed}
+                onConfirmedChange={setWebSearchPublicDataConfirmed}
+              />
+            </div>
+          )
         )}
 
         <div className="flex flex-wrap items-center gap-2 px-3 pb-3 pt-2 sm:px-4 sm:pb-4">
@@ -935,7 +982,8 @@ export default function Composer({ autoFocus = true, seed = null }: ComposerProp
                         label={isGerman ? "Live-Index" : "Live index"}
                         description={isGerman ? "Bezieht aktuelle Paper aus zusätzlichen Quellen ein." : "Includes current papers from additional sources."}
                         active={options.live}
-                        onToggle={() => toggle("live")}
+                        locked={Boolean(locks.discovery)}
+                        onToggle={() => toggle("live", locks.discovery, "Live search")}
                         icon={<Radar className="size-3.5" />}
                       />
                       {pubmedAvailable && (
@@ -947,7 +995,8 @@ export default function Composer({ autoFocus = true, seed = null }: ComposerProp
                               : "Sends the generated scholarly query to the external public PubMed database."
                           }
                           active={options.pubmed}
-                          onToggle={() => toggle("pubmed")}
+                          locked={Boolean(locks.discovery)}
+                          onToggle={() => toggle("pubmed", locks.discovery, "PubMed discovery")}
                           icon={<Database className="size-3.5" />}
                         />
                       )}
@@ -955,14 +1004,16 @@ export default function Composer({ autoFocus = true, seed = null }: ComposerProp
                         label={isGerman ? "Semantische Suche" : "Semantic sweep"}
                         description={isGerman ? "Bedeutungsähnliche Treffer und Synonyme." : "Meaning-level matches and synonyms."}
                         active={options.semantic}
-                        onToggle={() => toggle("semantic")}
+                        locked={Boolean(locks.discovery)}
+                        onToggle={() => toggle("semantic", locks.discovery, "Semantic sweep")}
                         icon={<Brain className="size-3.5" />}
                       />
                       <WorkflowToggle
                         label="Snowballing"
                         description={isGerman ? "Zitierte und zitierende Paper verfolgen." : "Follow cited and citing papers."}
                         active={options.snowball}
-                        onToggle={() => toggle("snowball")}
+                        locked={Boolean(locks.discovery)}
+                        onToggle={() => toggle("snowball", locks.discovery, "Citation snowballing")}
                         icon={<Waypoints className="size-3.5" />}
                       />
                       {webSearchAvailable && (
@@ -970,7 +1021,8 @@ export default function Composer({ autoFocus = true, seed = null }: ComposerProp
                           label={isGerman ? "Webquellen" : "Web sources"}
                           description={isGerman ? "Berichte, Standards und graue Literatur ergänzen." : "Add reports, standards and grey literature."}
                           active={options.webSearch}
-                          onToggle={() => toggle("webSearch")}
+                          locked={Boolean(locks.fullTextReview)}
+                          onToggle={() => toggle("webSearch", locks.fullTextReview, "Grey-literature web search")}
                           icon={<Globe className="size-3.5" />}
                         />
                       )}
@@ -1019,21 +1071,24 @@ export default function Composer({ autoFocus = true, seed = null }: ComposerProp
                         label={isGerman ? "Volltexte beschaffen" : "Acquire full texts"}
                         description={isGerman ? "Legale Open-Access-PDFs abrufen." : "Retrieve legal open-access PDFs."}
                         active={options.acquire}
-                        onToggle={() => toggle("acquire")}
+                        locked={Boolean(locks.fullTextReview)}
+                        onToggle={() => toggle("acquire", locks.fullTextReview, "Full-text acquisition")}
                         icon={<FileText className="size-3.5" />}
                       />
                       <WorkflowToggle
                         label={isGerman ? "Volltext-Screening" : "Deep screen"}
                         description={isGerman ? "Zweite Eignungsprüfung im Volltext." : "Second eligibility pass on full text."}
                         active={options.fullText}
-                        onToggle={() => toggle("fullText")}
+                        locked={Boolean(locks.fullTextReview)}
+                        onToggle={() => toggle("fullText", locks.fullTextReview, "Full-text screening")}
                         icon={<BookOpenCheck className="size-3.5" />}
                       />
                     <WorkflowToggle
                       label={isGerman ? "Protokollfreigabe" : "Protocol gate"}
                       description={isGerman ? "Vor der Suche zur Protokollfreigabe pausieren." : "Pause for protocol approval before retrieval."}
                       active={options.gateProtocol}
-                      onToggle={() => toggle("gateProtocol")}
+                      locked={Boolean(locks.fullTextReview)}
+                      onToggle={() => toggle("gateProtocol", locks.fullTextReview, "Protocol approval gates")}
                       icon={<ShieldCheck className="size-3.5" />}
                     />
                     </div>
@@ -1077,6 +1132,7 @@ export default function Composer({ autoFocus = true, seed = null }: ComposerProp
               <section className="overflow-hidden rounded-2xl border border-border/80 bg-card lg:col-span-6 lg:row-start-2">
                 <div className="grid lg:grid-cols-3 lg:divide-x lg:divide-border/80">
                   <div data-tour="review-scope" className="relative p-4">
+                    <SettingsLock lock={locks.expertSearch} label="Scope controls" />
                     <div className="mb-3 flex items-center gap-2">
                       <span className="grid size-7 place-items-center rounded-lg bg-accent text-moss">
                         <CalendarRange className="size-3.5" />
@@ -1149,6 +1205,7 @@ export default function Composer({ autoFocus = true, seed = null }: ComposerProp
                     data-tour="review-retrieval"
                     className="relative border-t border-border/80 p-4 lg:border-t-0"
                   >
+                    <SettingsLock lock={locks.expertSearch} label="Expert retrieval controls" />
                     <div className="mb-3 flex items-center gap-2">
                       <span className="grid size-7 place-items-center rounded-lg bg-accent text-moss">
                         <Telescope className="size-3.5" />
@@ -1235,6 +1292,7 @@ export default function Composer({ autoFocus = true, seed = null }: ComposerProp
                     data-tour="review-known-sources"
                     className="relative border-t border-border/80 p-4 lg:border-t-0"
                   >
+                    <SettingsLock lock={locks.expertSearch} label="Reference imports and known works" />
                     <div className="mb-3 flex items-center gap-2">
                       <span className="grid size-7 place-items-center rounded-lg bg-accent text-moss">
                         <Database className="size-3.5" />

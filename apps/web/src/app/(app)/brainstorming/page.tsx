@@ -48,6 +48,7 @@ import { ResizableWorkspaceSplit } from "@/components/workspace/resizable-worksp
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { ExtensionSlot } from "@/extensions/components";
 import {
   buildAppendIntent,
   buildSpeechVocabulary,
@@ -1742,6 +1743,11 @@ export default function BrainstormingPage() {
               {starting ? <Loader2 className="size-4 animate-spin" /> : <Plus className="size-4" />}
               {german ? "Im Browser starten" : "Start in browser"}
             </Button>
+            <ExtensionSlot
+              name="desktop-client-start"
+              sessionPurpose="brainstorm"
+              desktopClient={config.data?.desktop ?? null}
+            />
           </EditorialEmptyState>
         </div>
       ) : selected.isLoading ? (

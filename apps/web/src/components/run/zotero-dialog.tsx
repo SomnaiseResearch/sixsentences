@@ -22,6 +22,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
+import { useFeatureLocks } from "@/extensions/features";
 import { api, downloadReferenceConnector } from "@/lib/api";
 
 type ZoteroDialogProps = {
@@ -38,6 +39,7 @@ export default function ZoteroDialog({
   onOpenChange,
   defaultIncludedOnly,
 }: ZoteroDialogProps) {
+  const lock = useFeatureLocks()("reference-manager-publishing");
   const { data: connectors } = useQuery({
     queryKey: ["reference-connectors"],
     queryFn: api.referenceConnectors,
@@ -79,7 +81,11 @@ export default function ZoteroDialog({
           </DialogDescription>
         </DialogHeader>
 
-        {(connectors ?? []).length === 0 ? (
+        {lock?.notice ? (
+          <p className="rounded-xl border border-border bg-secondary/35 p-4 text-sm text-muted-foreground">
+            {lock.notice}
+          </p>
+        ) : (connectors ?? []).length === 0 ? (
           <div className="rounded-xl border border-dashed border-border px-4 py-6 text-center">
             <Database className="mx-auto size-5 text-moss" />
             <p className="mt-2 text-[0.8125rem] font-medium">No library connected yet</p>
@@ -117,11 +123,11 @@ export default function ZoteroDialog({
 
         <DialogFooter>
           <Button
-            onClick={() => publish.mutate()}
-            disabled={publish.isPending || !connectorId}
+            onClick={() => (lock ? lock.request("Reference manager publishing") : publish.mutate())}
+            disabled={publish.isPending || (!lock && !connectorId)}
             className="rounded-full"
           >
-            {publish.isPending ? (
+            {lock ? `${lock.badge} · Reference manager` : publish.isPending ? (
               <><Loader2 className="size-4 animate-spin" /> Syncing…</>
             ) : (
               `Publish to ${selected?.provider === "citavi" ? "Citavi" : "Zotero"}`

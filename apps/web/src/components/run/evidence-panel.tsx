@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { BadgeCheck, CircleAlert, Loader2, Pencil, Plus, RefreshCcw, Table as TableIcon, X } from "lucide-react";
+import { BadgeCheck, CircleAlert, Loader2, Lock, Pencil, Plus, RefreshCcw, Table as TableIcon, X } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -22,6 +22,7 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { Textarea } from "@/components/ui/textarea";
+import { useFeatureLocks } from "@/extensions/features";
 import { api } from "@/lib/api";
 import type { EvidenceCell } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -189,6 +190,7 @@ function CellPopover({
 /** The evidence table: one row per included work, quote-verified cells. */
 export default function EvidencePanel({ runId }: { runId: number }) {
   const queryClient = useQueryClient();
+  const extractionLock = useFeatureLocks()("evidence-extraction");
   const { data: table, isLoading } = useQuery({
     queryKey: ["extraction", runId],
     queryFn: () => api.extraction(runId),
@@ -222,6 +224,10 @@ export default function EvidencePanel({ runId }: { runId: number }) {
   });
   function requestExtraction(reextractAll = false) {
     if (!table || isRunning || start.isPending) return;
+    if (extractionLock) {
+      extractionLock.request("Evidence extraction");
+      return;
+    }
     if (reextractAll) {
       setReextractOpen(true);
       return;
@@ -230,6 +236,10 @@ export default function EvidencePanel({ runId }: { runId: number }) {
   }
   function confirmReextraction() {
     if (!reextractOpen || !table || isRunning || start.isPending) return;
+    if (extractionLock) {
+      extractionLock.request("Evidence extraction");
+      return;
+    }
     start.mutate({ fields, force: true });
   }
 
@@ -260,6 +270,10 @@ export default function EvidencePanel({ runId }: { runId: number }) {
         >
           {start.isPending ? (
             <Loader2 className="size-3.5 animate-spin" />
+          ) : extractionLock ? (
+            <>
+              <Lock className="size-3.5" /> {extractionLock.badge} · Extract evidence
+            </>
           ) : (
             "Extract evidence"
           )}
@@ -296,6 +310,8 @@ export default function EvidencePanel({ runId }: { runId: number }) {
           >
             {start.isPending || isRunning ? (
               <Loader2 className="size-3.5 animate-spin" />
+            ) : extractionLock ? (
+              <Lock className="size-3.5" />
             ) : (
               <TableIcon className="size-3.5" />
             )}
@@ -388,7 +404,7 @@ export default function EvidencePanel({ runId }: { runId: number }) {
           <AlertDialogFooter>
             <AlertDialogCancel>Keep current results</AlertDialogCancel>
             <AlertDialogAction
-              disabled={start.isPending || isRunning}
+              disabled={start.isPending || isRunning || Boolean(extractionLock)}
               onClick={confirmReextraction}
             >
               Re-extract all

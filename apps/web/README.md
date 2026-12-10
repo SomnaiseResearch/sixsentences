@@ -118,9 +118,10 @@ development or hosted infrastructure.
 ## Deployment extensions
 
 A deployment can add pages, navigation entries, settings tabs, components in
-named slots, replacements for named community visuals, overlays, a handler for
-the limit answers of the API and page-view reporting without changing community
-files. An extension is chosen at build time; the community build selects
+named slots, replacements for named community parts, overlays, a handler for
+the limit answers of the API, page-view reporting, feature locks, registration
+checkboxes, product tour steps and copy for its API's error codes without
+changing community files. An extension is chosen at build time; the community build selects
 `src/extensions/none.ts`, which exports an empty list, so nothing changes
 without one.
 
@@ -154,6 +155,17 @@ resolve within that package's own ranges; declare them as well to pin them.
 | `npm run dev`, `npm run build` | apply the overlay, then set `SIX_WEB_EXTENSIONS=./src/extensions/<name>/index.ts` |
 | Dockerfile | `--build-context web-extension=<overlay> --build-arg SIX_WEB_EXTENSIONS=./src/extensions/<name>/index.ts`; the context replaces the empty `web-extension` stage. Pass both: overlay files without a selected module add pages but no contributions |
 
+An extension that needs public build settings, for example the site id of a
+measurement service, reads them as `process.env.NEXT_PUBLIC_EXTENSION_<NAME>`.
+Local builds set them in the environment. The Dockerfile takes them as
+`--build-arg SIX_WEB_EXTENSION_PUBLIC_ENV="NEXT_PUBLIC_EXTENSION_<NAME>=<value> ..."`:
+whitespace-separated pairs whose names start with `NEXT_PUBLIC_EXTENSION_` and
+use upper-case letters, digits and underscores, and whose values use letters,
+digits and `. _ : / @ -`. `scripts/web-extension-public-env.mjs` checks them
+and passes them only to `npm run build`; a malformed or repeated pair stops the
+build. Next.js compiles them into browser code, so they must be public; secrets
+never belong there.
+
 The module exports `webExtensions: readonly WebExtension[]`; the contract is in
 [`src/extensions/types.ts`](src/extensions/types.ts).
 
@@ -162,10 +174,16 @@ The module exports `webExtensions: readonly WebExtension[]`; the contract is in
 | `nav` | `sidebar`: after the workspace destinations; `user-menu`: after Settings. An entry opens either an in-app path (`href`) or the settings dialog at a community or extension tab (`settingsTab`); an entry for an extension tab the account may not see stays hidden. `visible(account)` receives a copy of the `/auth/me` payload, frozen with its nested values, fields of API extensions included |
 | `settingsTabs` | after the community tab named by `after` (`account`, `assistant`, `api-keys`, `integrations`, `team`, `webhooks` or `legal`), or after the last one; tabs placed after the same tab follow their `order`. Ids look like `ext:example`; a tab also opens through `openSettings` and the `six:open-settings` event, and its panel gives way to a short notice when it fails |
 | `slots` | the named places in the table below, in `order` |
-| `replacements` | render instead of a community visual: `auth-artwork` (the artwork panel of the sign-in, registration and password pages; default: the CSS moss field) and `agent-activity` (the indicator while an agent works; default: the CSS activity orb). One replacement per slot; it receives the `className` the default gets, and the default takes its place again when it fails. Without a replacement the default renders as if there were no slot |
+| `replacements` | render instead of a community part: `auth-artwork` (the artwork panel of the sign-in, registration and password pages; default: the CSS moss field), `agent-activity` (the indicator while an agent works; default: the CSS activity orb), `login-signup-closed` (the sentence after "New registrations are currently closed." on the sign-in page; default: "Ask your workspace operator for access."), `user-menu-role` (the role in the user-menu button; default: the role), `user-menu-feedback` (the ideas entry of the user menu, after API documentation; default: the GitHub Issues link; a replacement renders its own `DropdownMenuItem`), `desktop-client-intro` (the explanation of the empty live sessions view; default: the community paragraph), `desktop-client-dialog-header` (title and description of the desktop client dialog; default: the pairing header; a replacement renders `DialogHeader` with `DialogTitle` and `DialogDescription`) and `capture-install-description` (the description of the Browser Capture dialog; default: the build hint). One replacement per slot; it receives the `className` the default gets and the data of its place (see the slot table), and the default takes its place again when it fails. Without a replacement the default renders as if there were no slot |
 | `overlays` | mounted once in the signed-in workspace, for example a dialog that a limit handler opens |
 | `onLimit` | sees the limit answers of the API before the community reacts; see [Limit answers](#limit-answers) |
 | `analytics.pageView` | receives the path of each workspace page, ids of opened items included, without query or fragment; the Legal tab then says that an extension receives page paths |
+| `features` | locks features in the interface; see [Feature locks](#feature-locks). At most one extension provides it |
+| `registrationFields` | checkboxes after the legal confirmations of the registration page, in the style of those confirmations, unticked; each answer joins the registration request as the boolean field `name` (lower-case letters, digits and underscores), after the community fields, so a field may also answer a field the community sends with a default such as `marketing_consent`. Names the request already uses for the account or the legal confirmations are refused |
+| `signOutStorage` | `session` and `local` storage entries removed whenever the signed-in identity changes, with the community's own: exact keys, or prefixes that end in `:` |
+| `modelPicker` | `showLockedModels: true` lists the models the API marks as locked, disabled with a lock and "Locked", instead of hiding them; they are never selected |
+| `tourSteps` | product tour steps, each right after the first community step whose spotlight target is `after` (for example `figures-gallery`), with `chapter`, `title`, `body`, optional `features` and `hint` (texts as for labels), optional `target` (a `data-tour` anchor, which an extension component may render), `route` (`home`, `demo`, `library`, `writer`, `writer-demo`, `figures`, `data`, `interviews`, `brainstorming` or `surveys`), `placement` (`right`, `left`, `below` or `above`), `padding` and `desktopOnly`. A step after an unknown target is left out and logged |
+| `errorMessages` | user-facing text for stable error codes of the deployment's API (`detail.code`), keyed by code. The API client uses it for the error message in place of the community text and of the status fallback, except for 401 and 403, which keep their status text. Components that sanitize an error message again keep the community copy |
 
 | Slot | Place; without a contribution nothing renders there |
 | --- | --- |
@@ -178,6 +196,18 @@ The module exports `webExtensions: readonly WebExtension[]`; the contract is in
 | `account-rights` | account controls of the re-acceptance gate, after the data controls |
 | `legal-documents` | end of the Legal tab |
 | `reacceptance-links` | footer of the re-acceptance gate |
+| `desktop-client-entry` | Interviews, live conversations: the header actions after "Connected devices"; receives `sessionPurpose` |
+| `desktop-client-actions` | live sessions view with sessions: the end of the bar above the session cards; receives `sessionPurpose` and `desktopClient` |
+| `desktop-client-setup` | the desktop client dialog, after the pairing request; receives `sessionPurpose` and `desktopClient` |
+| `desktop-client-start` | Brainstorming without an open brainstorm: after "Start in browser"; receives `sessionPurpose` and `desktopClient` |
+| `capture-install` | the Browser Capture dialog in the Library, above the connected browsers |
+
+`desktopClient` is the `desktop` part of `GET /interviews/live/config`
+(`status`, `platforms`, `download_url`, `minimum_version`), or null while it is
+unknown; `sessionPurpose` is `conversation`, `brainstorm` or null for all live
+sessions. The desktop client dialog opens for a pairing request and, for a
+setup guide, on the window event `six:open-desktop-client-setup`, which no
+community code sends.
 
 An overlay page below `src/app/(app)/` renders inside the signed-in workspace
 shell like the community pages, with the sidebar, the settings dialog and the
@@ -191,6 +221,7 @@ Extension code reaches the workspace through these helpers:
 | `useExtensionAccount()` | `@/extensions/account` | the signed-in `/auth/me` payload, frozen with its nested values and including the fields of API extensions, or null |
 | `accountField(account, name, accepts)` | `@/extensions/account-fields` | one field of that payload, typed by the type guard `accepts`; undefined when the field is missing or `accepts` rejects it. The module has no client directive, so `visible` and server code can use it too |
 | `claimedByExtension(error)` | `@/extensions/registry` | true when a limit handler claimed this error |
+| `useFeatureLocks()` | `@/extensions/features` | the feature locks for the signed-in account, as community components read them; see [Feature locks](#feature-locks) |
 
 Sidebar entries and the `sidebar-footer` slot also render in the mobile
 navigation sheet while it is open. Each contribution renders inside an error
@@ -198,8 +229,10 @@ boundary, so a failing component disappears on its own and is logged.
 Duplicate ids, unknown contribution names, missing labels or components,
 icons that are no components, paths outside the app, entries with both or
 neither of `href` and `settingsTab`, malformed tab ids, unknown community tabs,
-unknown slots, a second replacement for one slot and non-numeric orders fail
-the build. Replacements are often heavier than the
+unknown slots, a second replacement for one slot, non-numeric orders, a second
+provider of feature locks, malformed or reserved registration fields, storage
+keys with spaces, unknown model picker options, malformed tour steps and
+malformed or repeated error codes fail the build. Replacements are often heavier than the
 defaults they replace; load such a component with `next/dynamic` from a
 `"use client"` module, so its code is fetched only where it renders. Extension
 modules are evaluated on the server too, and the API client imports the
@@ -208,6 +241,47 @@ registry and with it the extension module, so extension code may use
 must not touch browser globals at module scope, and nothing but the registry
 should import the extension module itself. The selection is a Turbopack alias
 and applies to Turbopack builds, the default.
+
+### Feature locks
+
+An extension that grants features per workspace may lock them in the
+interface, while its API stays the authority that refuses them. `features`
+holds two functions. `useLocks` is a React hook the community calls while it
+renders a lockable control; it returns a function that maps a feature to its
+lock for the signed-in workspace, `{ badge, notice? }` with texts as for labels,
+or to null while the feature is available. As a hook it must not throw.
+`request(feature, subject)` runs instead of the action of a locked control;
+`subject` names that control, for example for a dialog that explains how to
+unlock it. A malformed answer leaves the feature available and is logged; a
+failing request is logged. Locks are presentation only: a request a locked
+control would have sent can still reach the API in other ways, for example with
+options restored from an earlier run, so the API decides.
+
+| Feature | Controls |
+| --- | --- |
+| `live-discovery` | review setup: live index, PubMed, semantic sweep and snowballing |
+| `expert-search` | review setup: the scope, retrieval and known-source sections |
+| `full-text-review` | review setup: web sources, full-text acquisition and screening, protocol gate |
+| `web-search` | starting a quick answer or review with web search; `notice` replaces the web search confirmation of a quick answer |
+| `evidence-extraction` | extraction in the Extraction Studio and the evidence table |
+| `living-reviews` | the living review switch of a run and the living research monitor |
+| `reference-manager-sync` | Integrations settings: connecting Zotero, creating Citavi projects, syncing and loading exports; `notice` explains the lock there |
+| `reference-manager-publishing` | publishing a search to a reference manager; `notice` explains the lock there |
+| `api-keys` | API key settings: creating keys; `notice` replaces the empty key list |
+| `webhooks` | webhook settings: creating webhooks |
+| `team-members` | team settings: adding members |
+| `figure-rendering` | Visual Lab: rendering |
+| `advanced-figures` | Visual Lab: 4K output and strict review |
+| `data-charts` | Data Hub: exact charts and meta-analysis plots |
+| `manuscript-imports` | Manuscript: Word, LaTeX, link and shared template imports, own sources |
+| `manuscript-projects` | Manuscript: more files in one project |
+| `writing-assistant` | Manuscript: the writing assistant and addressing comments with it; `notice` explains the lock in its panel |
+| `interview-studies` | Interviews: creating AI interview studies, participation links, pilots and the study assistant |
+
+A locked control keeps its place: toggles and inputs show a lock or are
+disabled, actions name the badge (for example "<badge> · Render"), and a click
+calls `request` instead of the API. Without an extension every feature is
+available and no extension code runs.
 
 ### Limit answers
 

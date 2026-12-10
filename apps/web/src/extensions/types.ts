@@ -21,22 +21,61 @@ export const EXTENSION_SLOT_NAMES = [
   "account-rights",
   "legal-documents",
   "reacceptance-links",
+  "desktop-client-entry",
+  "desktop-client-actions",
+  "desktop-client-setup",
+  "desktop-client-start",
+  "capture-install",
 ] as const;
 
 export type ExtensionSlotName = (typeof EXTENSION_SLOT_NAMES)[number];
 
 /**
- * Named community visuals that one extension component may render instead of
+ * Named community parts that one extension component may render instead of
  * the community default: `auth-artwork` fills the artwork panel of the sign-in,
- * registration and password pages, and `agent-activity` is the animated
- * indicator shown while an agent works.
+ * registration and password pages, `agent-activity` is the animated indicator
+ * shown while an agent works, `login-signup-closed` the sentence after "New
+ * registrations are currently closed." on the sign-in page, `user-menu-role`
+ * the role in the user-menu button, `user-menu-feedback` the menu entry for
+ * ideas and feedback, `desktop-client-intro` the explanation of
+ * the empty live sessions view, `desktop-client-dialog-header` the title and
+ * description of the desktop client dialog, and `capture-install-description`
+ * the description of the Browser Capture dialog.
  */
-export const EXTENSION_REPLACEABLE_SLOT_NAMES = ["auth-artwork", "agent-activity"] as const;
+export const EXTENSION_REPLACEABLE_SLOT_NAMES = [
+  "auth-artwork",
+  "agent-activity",
+  "login-signup-closed",
+  "user-menu-role",
+  "user-menu-feedback",
+  "desktop-client-intro",
+  "desktop-client-dialog-header",
+  "capture-install-description",
+] as const;
 
 export type ExtensionReplaceableSlotName = (typeof EXTENSION_REPLACEABLE_SLOT_NAMES)[number];
 
+/** The desktop client the API offers for live sessions, as `GET /interviews/live/config` describes it. */
+export type ExtensionDesktopClient = Readonly<{
+  status: "available" | "unavailable";
+  platforms: readonly string[];
+  download_url: string | null;
+  minimum_version: string | null;
+}>;
+
+/**
+ * What a slot passes to its components and replacements; only the desktop
+ * client places pass anything. `sessionPurpose` names the live sessions a view
+ * shows (null for all of them), `desktopClient` the client the API offers
+ * (null while it is unknown).
+ */
+export interface ExtensionSlotProps {
+  sessionPurpose?: "conversation" | "brainstorm" | null;
+  desktopClient?: ExtensionDesktopClient | null;
+}
+
 /** What a replaceable slot passes to its community default and to a replacement. */
-export type ExtensionReplacementProps = { className?: string };
+export type ExtensionReplacementProps = { className?: string } & ExtensionSlotProps;
 
 /** The `/auth/me` payload as the API sent it, including fields an API extension adds. */
 export type ExtensionAccount = Readonly<Record<string, unknown>>;
@@ -108,7 +147,7 @@ export interface ExtensionSlotComponent {
   id: string;
   slot: ExtensionSlotName;
   order?: number;
-  Component: ComponentType;
+  Component: ComponentType<ExtensionSlotProps>;
 }
 
 /**
@@ -165,6 +204,137 @@ export interface ExtensionAnalytics {
   pageView?: (path: string) => void;
 }
 
+/**
+ * Workspace features an extension may lock in the interface, each named after
+ * the community controls it covers: `live-discovery` (live search, PubMed,
+ * semantic sweep and citation snowballing), `expert-search` (scope, retrieval
+ * and known-work controls of a review), `full-text-review` (grey-literature
+ * web search, full-text acquisition and screening, protocol approval gates),
+ * `web-search` (web search of a quick answer), `evidence-extraction`,
+ * `living-reviews`, `reference-manager-sync` (connecting, syncing and importing
+ * in the Integrations settings), `reference-manager-publishing` (publishing a
+ * search to a reference manager), `api-keys`, `webhooks`, `team-members`,
+ * `figure-rendering`, `advanced-figures` (4K output and strict review),
+ * `data-charts`, `manuscript-imports` (Word, LaTeX, template and source
+ * imports), `manuscript-projects` (more files in one manuscript),
+ * `writing-assistant` and `interview-studies`.
+ */
+export const EXTENSION_FEATURES = [
+  "live-discovery",
+  "expert-search",
+  "full-text-review",
+  "web-search",
+  "evidence-extraction",
+  "living-reviews",
+  "reference-manager-sync",
+  "reference-manager-publishing",
+  "api-keys",
+  "webhooks",
+  "team-members",
+  "figure-rendering",
+  "advanced-figures",
+  "data-charts",
+  "manuscript-imports",
+  "manuscript-projects",
+  "writing-assistant",
+  "interview-studies",
+] as const;
+
+export type ExtensionFeature = (typeof EXTENSION_FEATURES)[number];
+
+/**
+ * How a locked feature presents itself: `badge` names what unlocks it, shown
+ * with a lock icon on its controls, and `notice` explains the lock where the
+ * feature is offered.
+ */
+export interface ExtensionFeatureLock {
+  readonly badge: ExtensionText;
+  readonly notice?: ExtensionText;
+}
+
+/**
+ * Locks features in the interface, while the API stays the authority that
+ * refuses them. `useLocks` is a React hook the community calls while rendering
+ * a control; its result says for each feature whether it is locked for the
+ * signed-in workspace. `request` runs instead of the action of a locked control
+ * and receives the name of that control in the interface language.
+ */
+export interface ExtensionFeatureAccess {
+  useLocks: () => (feature: ExtensionFeature) => ExtensionFeatureLock | null;
+  request: (feature: ExtensionFeature, subject: string) => void;
+}
+
+/**
+ * A checkbox on the registration page, after the legal confirmations. Its
+ * answer joins the registration request as the boolean field `name`.
+ */
+export interface ExtensionRegistrationField {
+  id: string;
+  name: string;
+  label: ExtensionText;
+}
+
+/**
+ * Browser storage removed whenever the signed-in identity changes, together
+ * with the community's own keys: exact keys, or prefixes that end in ":".
+ */
+export interface ExtensionSignOutStorage {
+  session?: readonly string[];
+  local?: readonly string[];
+}
+
+/**
+ * User-facing text for stable error codes of the deployment's API, keyed by
+ * code. It takes the place of the community text and of the status fallback
+ * for that code, except in answers with status 401 or 403.
+ */
+export type ExtensionErrorMessages = Readonly<Record<string, string>>;
+
+/** How the model picker presents the catalog; `showLockedModels` lists locked models, disabled, instead of hiding them. */
+export interface ExtensionModelPicker {
+  showLockedModels?: boolean;
+}
+
+/** The pages the product tour can open for a step. */
+export const EXTENSION_TOUR_ROUTES = [
+  "home",
+  "demo",
+  "library",
+  "writer",
+  "writer-demo",
+  "figures",
+  "data",
+  "interviews",
+  "brainstorming",
+  "surveys",
+] as const;
+
+export type ExtensionTourRoute = (typeof EXTENSION_TOUR_ROUTES)[number];
+
+/** Where the card of a tour step sits next to its target. */
+export const EXTENSION_TOUR_PLACEMENTS = ["right", "left", "below", "above"] as const;
+
+/**
+ * A step of the product tour, shown right after the community step whose
+ * spotlight target is `after`. `target` names the `data-tour` anchor it
+ * highlights, which an extension component may render, and `route` the page
+ * the tour opens for it.
+ */
+export interface ExtensionTourStep {
+  id: string;
+  after: string;
+  target?: string;
+  route?: ExtensionTourRoute;
+  chapter: ExtensionText;
+  title: ExtensionText;
+  body: ExtensionText;
+  features?: readonly ExtensionText[];
+  hint?: ExtensionText;
+  placement?: (typeof EXTENSION_TOUR_PLACEMENTS)[number];
+  padding?: number;
+  desktopOnly?: boolean;
+}
+
 /** One extension; ids must be unique per kind of contribution. */
 export interface WebExtension {
   id: string;
@@ -175,4 +345,10 @@ export interface WebExtension {
   overlays?: readonly ExtensionOverlay[];
   onLimit?: ExtensionLimitHandler;
   analytics?: ExtensionAnalytics;
+  features?: ExtensionFeatureAccess;
+  registrationFields?: readonly ExtensionRegistrationField[];
+  signOutStorage?: ExtensionSignOutStorage;
+  modelPicker?: ExtensionModelPicker;
+  tourSteps?: readonly ExtensionTourStep[];
+  errorMessages?: ExtensionErrorMessages;
 }

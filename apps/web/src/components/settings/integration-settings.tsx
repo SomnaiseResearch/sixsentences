@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { useFeatureLocks } from "@/extensions/features";
 import { api, downloadReferenceConnector } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { formatDate, formatNumber } from "@/lib/format";
@@ -57,6 +58,9 @@ export default function IntegrationSettings() {
     provider: ReferenceConnector["provider"];
   } | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const lock = useFeatureLocks()("reference-manager-sync");
+  const lockedSubject = isGerman ? "Referenzmanager-Integrationen" : "Reference manager integrations";
+  const lockPrefix = lock ? `${lock.badge} · ` : null;
 
   const refresh = () => void queryClient.invalidateQueries({ queryKey: ["reference-connectors"] });
 
@@ -139,6 +143,9 @@ export default function IntegrationSettings() {
           ? "Verbinde genau die Bibliotheken, die der Research Agent verwenden darf. Zugangsdaten werden direkt an deinen konfigurierten API-Server übertragen."
           : "Connect only the libraries the research agent may use. Credentials are sent directly to your configured API server."}
       </p>
+      {lock?.notice ? (
+        <p className="rounded-xl border border-border bg-secondary/35 p-3 text-sm text-muted-foreground">{lock.notice}</p>
+      ) : null}
 
       <div className="grid gap-3 lg:grid-cols-2">
         <SettingsSection title="Zotero" icon={<Database className="size-3.5" />}>
@@ -147,7 +154,8 @@ export default function IntegrationSettings() {
             className="space-y-2.5"
             onSubmit={(event) => {
               event.preventDefault();
-              if (zoteroReady && !connectZotero.isPending) connectZotero.mutate();
+              if (lock) lock.request(lockedSubject);
+              else if (zoteroReady && !connectZotero.isPending) connectZotero.mutate();
             }}
           >
             <p className="text-[0.75rem] leading-relaxed text-muted-foreground">
@@ -213,9 +221,14 @@ export default function IntegrationSettings() {
                 />
               </div>
             </div>
-            <Button type="submit" size="sm" className="rounded-full" disabled={!zoteroReady || connectZotero.isPending}>
+            <Button
+              type="submit"
+              size="sm"
+              className="rounded-full"
+              disabled={connectZotero.isPending || (!lock && !zoteroReady)}
+            >
               {connectZotero.isPending ? <Loader2 className="size-3.5 animate-spin" /> : <Plus className="size-3.5" />}
-              {isGerman ? "Zotero verbinden" : "Connect Zotero"}
+              {lockPrefix}{isGerman ? "Zotero verbinden" : "Connect Zotero"}
             </Button>
           </form>
         </SettingsSection>
@@ -226,7 +239,8 @@ export default function IntegrationSettings() {
             className="space-y-2.5"
             onSubmit={(event) => {
               event.preventDefault();
-              if (citaviName.trim() && !createCitavi.isPending) createCitavi.mutate();
+              if (lock) lock.request(lockedSubject);
+              else if (citaviName.trim() && !createCitavi.isPending) createCitavi.mutate();
             }}
           >
             <p className="text-[0.75rem] leading-relaxed text-muted-foreground">
@@ -249,10 +263,10 @@ export default function IntegrationSettings() {
               size="sm"
               variant="outline"
               className="rounded-full"
-              disabled={!citaviName.trim() || createCitavi.isPending}
+              disabled={createCitavi.isPending || (!lock && !citaviName.trim())}
             >
               {createCitavi.isPending ? <Loader2 className="size-3.5 animate-spin" /> : <Plus className="size-3.5" />}
-              {isGerman ? "Citavi-Projekt anlegen" : "Create Citavi project"}
+              {lockPrefix}{isGerman ? "Citavi-Projekt anlegen" : "Create Citavi project"}
             </Button>
           </form>
         </SettingsSection>
@@ -267,7 +281,10 @@ export default function IntegrationSettings() {
         tabIndex={-1}
         onChange={(event) => {
           const file = event.target.files?.[0];
-          if (file && citaviTarget) importCitavi.mutate({ id: citaviTarget, file });
+          if (file && citaviTarget) {
+            if (lock) lock.request(lockedSubject);
+            else importCitavi.mutate({ id: citaviTarget, file });
+          }
           event.target.value = "";
         }}
       />
@@ -330,12 +347,12 @@ export default function IntegrationSettings() {
                       variant="outline"
                       className="h-7 rounded-full px-2.5 text-[0.6875rem]"
                       disabled={sync.isPending}
-                      onClick={() => sync.mutate(connector.id)}
+                      onClick={() => (lock ? lock.request(lockedSubject) : sync.mutate(connector.id))}
                     >
                       {sync.isPending && sync.variables === connector.id
                         ? <Loader2 className="size-3 animate-spin" />
                         : <RefreshCw className="size-3" />}
-                      {isGerman ? "Jetzt synchronisieren" : "Sync now"}
+                      {lockPrefix}{isGerman ? "Jetzt synchronisieren" : "Sync now"}
                     </Button>
                   ) : (
                     <>
@@ -346,6 +363,10 @@ export default function IntegrationSettings() {
                         className="h-7 rounded-full px-2.5 text-[0.6875rem]"
                         disabled={importCitavi.isPending}
                         onClick={() => {
+                          if (lock) {
+                            lock.request(lockedSubject);
+                            return;
+                          }
                           setCitaviTarget(connector.id);
                           fileRef.current?.click();
                         }}
@@ -353,7 +374,7 @@ export default function IntegrationSettings() {
                         {importCitavi.isPending && importCitavi.variables?.id === connector.id
                           ? <Loader2 className="size-3 animate-spin" />
                           : <FileUp className="size-3" />}
-                        {isGerman ? "Neuen Export laden" : "Load new export"}
+                        {lockPrefix}{isGerman ? "Neuen Export laden" : "Load new export"}
                       </Button>
                       <div className="flex gap-0.5">
                       {EXPORT_FORMATS.map((format) => (

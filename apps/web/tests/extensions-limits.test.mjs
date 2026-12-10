@@ -221,7 +221,7 @@ test("the chat stream, the specialist turn and the citation download offer limit
 
 test("every request path offers limit answers through the same check", () => {
   const api = read("src/lib/api.ts");
-  assert.match(api, /^import \{ claimLimit, isLimitStatus \} from "@\/extensions\/registry";$/m);
+  assert.match(api, /^import \{ claimLimit, extensionErrorMessage, isLimitStatus \} from "@\/extensions\/registry";$/m);
   assert.match(
     api,
     /function announceAvailabilityError\(error: ApiError, sentToken: string \| null\) \{\s*if \(getToken\(\) !== sentToken \|\| \(sentToken !== null && claimLimit\(error\)\)\) return;/,
