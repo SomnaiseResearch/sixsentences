@@ -259,10 +259,10 @@
       "sha256": "a51576a18c8f87affa9bc4caa0180d10cff1454dbeb81c8ae230b9af512cbe51"
     },
     {
-      "bytes": 14430,
+      "bytes": 15227,
       "mode": "0644",
       "path": "src/sixsentences_server/agent/ledger.py",
-      "sha256": "7d99a9cec36db1afa0a62da77f2d51631cd8f04cc9873533949eb65e895a6e3c"
+      "sha256": "7796878280ca2c62d5070ec1f6e09ba105baa614a515b8c9787144e18abd1f1a"
     },
     {
       "bytes": 39454,
@@ -349,10 +349,10 @@
       "sha256": "e9544d0982f77f670230da20794710bb0e3d534c379fb184abd5a309db5435f9"
     },
     {
-      "bytes": 8087,
+      "bytes": 8271,
       "mode": "0644",
       "path": "src/sixsentences_server/api/assistant/mcp.py",
-      "sha256": "15dc6a717c7324b46701ba51f6cf4b8717c86d9c3ff970302367531e47e1e2f6"
+      "sha256": "e75e1a36a8732b0e78a0d94d58e3a76e1fcc1e1ee069bc626a6bed5c01af4918"
     },
     {
       "bytes": 1842,
@@ -619,16 +619,16 @@
       "sha256": "670436e13b337d2fc618e553665dd023b8b9ce4a1aa6c434a28938c7a202f41f"
     },
     {
-      "bytes": 21706,
+      "bytes": 21750,
       "mode": "0644",
       "path": "src/sixsentences_server/api/review/extraction.py",
-      "sha256": "ef35a1a23040c183492c56fc5a6a35b13feb4355cb4cb189ba9d18651d023f31"
+      "sha256": "5b06f1a10b4914d7443bb3287e474d5cdbb1112caa1341543c86cbfb43127859"
     },
     {
-      "bytes": 37775,
+      "bytes": 37893,
       "mode": "0644",
       "path": "src/sixsentences_server/api/review/helpers.py",
-      "sha256": "e61ab6c9ab290767fa9af7a4d13077643a5ceaf28932d9def7ef2500bf178168"
+      "sha256": "f633db810d10507d6ee70a8c979310a4ab1b6478aa6cd34c6a0abd1901058ef1"
     },
     {
       "bytes": 15785,
@@ -763,16 +763,16 @@
       "sha256": "6bb4955c2a3d8148c87354f011960ca94bad9acbc2aecea92509aff99ce58b0e"
     },
     {
-      "bytes": 40261,
+      "bytes": 40313,
       "mode": "0644",
       "path": "src/sixsentences_server/api/studies/helpers.py",
-      "sha256": "18c53faae7058067c9990ee66af8846e3c432f2e4eede5df0634ced619042887"
+      "sha256": "66727fed64e1f19eb70bac13e170c6b2f58c9c216d40e5cf6e85735e9b663869"
     },
     {
-      "bytes": 43704,
+      "bytes": 43738,
       "mode": "0644",
       "path": "src/sixsentences_server/api/studies/interviews.py",
-      "sha256": "4c4d62c807be0fdeff1be2f87b900152d301c39ee3007b199e3ff038d24a17a9"
+      "sha256": "fcc34f4e81b0ed19c4b4fb76b088f31f18a4c7c8168b8b4272fc88ab73269857"
     },
     {
       "bytes": 16332,
@@ -787,10 +787,10 @@
       "sha256": "a514a8e3729c8c5019972ff4806a8101b9e8da264fa4f86e62ffad22d3708ecd"
     },
     {
-      "bytes": 39085,
+      "bytes": 39137,
       "mode": "0644",
       "path": "src/sixsentences_server/api/studies/public.py",
-      "sha256": "ac1be1b3eef8f5d063042f3f4c78556998a082538d0a4682eeaf38684fd76c37"
+      "sha256": "53941ddb2d370648cc87c3c69164b3e1820d30a9778aa8545054c101734ea7fb"
     },
     {
       "bytes": 34591,
@@ -823,10 +823,10 @@
       "sha256": "39f95e830e2b991a662a5f2426923d458e1d0261d1562bd826321a57d0a908db"
     },
     {
-      "bytes": 48734,
+      "bytes": 48768,
       "mode": "0644",
       "path": "src/sixsentences_server/api/writing/chat.py",
-      "sha256": "2589d870c8555d550ff0f75f780e4b2e76b2cdee1274895b50e6046b7a3388a5"
+      "sha256": "bbe05f24e59a8acd22396867c2c89a5bb2a3c0c6e2567f32f3e4a5ee095d163e"
     },
     {
       "bytes": 14624,
@@ -931,10 +931,10 @@
       "sha256": "fa17f370813aacacc16e58af3f01168c05ed2397fd18299ccacd04013bdf6ace"
     },
     {
-      "bytes": 18059,
+      "bytes": 18108,
       "mode": "0644",
       "path": "src/sixsentences_server/config.py",
-      "sha256": "58354f38721d0aca0fd1ab93bc8c516b326791d37906e05e71131196811e3a86"
+      "sha256": "b3a098354e41e1f451d4f02c1a34d5df3a7a43c6f11705c2710d13456dbff183"
     },
     {
       "bytes": 0,
@@ -1033,16 +1033,16 @@
       "sha256": "48c240fd7da8f3c53b253bc1d4cc27cb7bce286f3e6d5f34a20fbad5d9a862f0"
     },
     {
-      "bytes": 127029,
+      "bytes": 128379,
       "mode": "0644",
       "path": "src/sixsentences_server/core/db.py",
-      "sha256": "a22c7cd5051a5b5e54ef6a4d1a583bb4f56265098ef5307fb267dba02b8ab097"
+      "sha256": "4535c9cb67eb440f4fdde543b911762fb1acb2dc3c3766e17f5be08ca43e03cc"
     },
     {
-      "bytes": 71516,
+      "bytes": 71628,
       "mode": "0644",
       "path": "src/sixsentences_server/core/entitlements.py",
-      "sha256": "b13192e15e652b1e5144de72289ec48c3917cc0f27397cc8bfacea99a2c9ce59"
+      "sha256": "10bacae2ba24c9cb3ad718738eff96e7a50ec39af9aea7adb4442f097ed2ec6c"
     },
     {
       "bytes": 5216,
@@ -1417,10 +1417,10 @@
       "sha256": "cb335c38c85571e8eae7cf22a1d2c2a072a4dee5684f59a271d43ff1e2bbeb04"
     },
     {
-      "bytes": 53482,
+      "bytes": 53526,
       "mode": "0644",
       "path": "src/sixsentences_server/jobs.py",
-      "sha256": "6a7d6fc9304373d95da63c62ab2b0d6306c298efc74cdee5d5512014661a2346"
+      "sha256": "0704104b9bafdf58d15d766b4f6c44cecd55421d1bf379ac860570a607c800c1"
     },
     {
       "bytes": 50,
@@ -1531,10 +1531,10 @@
       "sha256": "d290f5ba6702a8aa5d752e6d116f7e8661cda3f8b53df71939192f9a5320a3f0"
     },
     {
-      "bytes": 7737,
+      "bytes": 7946,
       "mode": "0644",
       "path": "src/sixsentences_server/mcp/server.py",
-      "sha256": "b6a881f0f281aa6992a812655218931eb25c8e25b98bacea1213a164419a0448"
+      "sha256": "0a02ec151d82a7ccfa57fa9628333eaa017235aceb3e82669085e9b0bfe4c81b"
     },
     {
       "bytes": 3399,
@@ -2059,10 +2059,10 @@
       "sha256": "8bcfc94dfa2022aa71381f9535c27f77722f5a7cce9812b3a3118975e55150be"
     },
     {
-      "bytes": 11214,
+      "bytes": 12166,
       "mode": "0644",
       "path": "tests/conftest.py",
-      "sha256": "313a3ea330decfb31165a41ca0719cb769533f49fa4f9f845b66869182fc995d"
+      "sha256": "ef32d6a9251f99b826c3654f77f8a628112599eac0f2d428c75d7992b10c5581"
     },
     {
       "bytes": 3099,
@@ -2497,10 +2497,10 @@
       "sha256": "4f31a0178a0bd843942f6f38703d096f1a4745482897f7df36d1f0aa43ef84e0"
     },
     {
-      "bytes": 83986,
+      "bytes": 87213,
       "mode": "0644",
       "path": "tests/test_documents.py",
-      "sha256": "221bdc9c92a66dbbbdd75130831fdd6be3317b5dceb25db71b3ac12442e0a8db"
+      "sha256": "4646e5faed041e9bbfee4c04d7319fa52c1a297dfd5ff51a2bdb0623385230b0"
     },
     {
       "bytes": 6086,
@@ -2653,10 +2653,10 @@
       "sha256": "652f33fb9d37c457cbc597203a962bbd82a7380377d93db684120945de7ea2d1"
     },
     {
-      "bytes": 45346,
+      "bytes": 47762,
       "mode": "0644",
       "path": "tests/test_interviews.py",
-      "sha256": "9a014d67ca2c3b10a3ddeb63c66b7c35d61db3f1007aa00efe7253dbff31c826"
+      "sha256": "b2f33f5095483b381cc722deeb19ada8f4b24e31c0e1c4220e3b9af6ea973fdd"
     },
     {
       "bytes": 15084,
@@ -2749,10 +2749,10 @@
       "sha256": "30aece2e2893245555dc87869d2a19896b8ea3356a5957707cea7e0e66c48ec0"
     },
     {
-      "bytes": 2418,
+      "bytes": 2923,
       "mode": "0644",
       "path": "tests/test_mcp.py",
-      "sha256": "8ac4b47c08c236b406e37cd64e2e50ccaec11782fc0376a8c84aeb720f46bb78"
+      "sha256": "975a9ebaf844d2df75d364db0923279f1603cb9f3254b3b0ddff6d27a4ed5c74"
     },
     {
       "bytes": 6624,
@@ -3247,6 +3247,12 @@
       "sha256": "a0fa9ed9678aaee8702c9d13c09f58aab0a38fbd4d16ef06930858026bd87c61"
     },
     {
+      "bytes": 4022,
+      "mode": "0644",
+      "path": "tests/test_workspace_locks.py",
+      "sha256": "ca3b67a0a1258b4a5d67b9e2450fb21b4f9fdcfb8855028a6a954155d0781659"
+    },
+    {
       "bytes": 124297,
       "mode": "0644",
       "path": "tests/test_writer_agent_loop.py",
@@ -3277,10 +3283,10 @@
       "sha256": "1db9dd99ae0a8072497481a5e56f65f8be4fa0e7ad544111a794f77f611a0019"
     },
     {
-      "bytes": 21938,
+      "bytes": 24754,
       "mode": "0644",
       "path": "tests/test_writer_interview_context.py",
-      "sha256": "71fb46a5547f8eba0c6ba5d2332eb60c995994d65029acc5d836b51d0392053e"
+      "sha256": "a82bc71a47045eccb10fa4d9f4054b3b20bf9d3142b58018127f8df27f7bf22c"
     },
     {
       "bytes": 17802,

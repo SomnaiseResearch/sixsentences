@@ -512,7 +512,9 @@ def terminalize_extraction_action(
             run = session.get(Run, run_id)
             if run is None or (expected_org_id is not None and run.org_id != expected_org_id):
                 return
-            session.scalar(select(Org.id).where(Org.id == run.org_id).with_for_update())
+            session.scalar(
+                select(Org.id).where(Org.id == run.org_id).with_for_update(key_share=True)
+            )
             action = session.scalar(
                 select(CapacityReservationRow)
                 .where(

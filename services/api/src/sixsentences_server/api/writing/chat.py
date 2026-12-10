@@ -24,6 +24,7 @@ from sixsentences_server.agent.events import (
 )
 from sixsentences_server.agent.ledger import (
     agent_turn_action_id,
+    check_agent_turn_lease,
     current_agent_turn_row_id,
     fence_agent_turn,
 )
@@ -1131,7 +1132,7 @@ def _fence_writer_interview_provider_egress(
     _lock_and_validate_writer_voice_scopes(
         session, org_id=org_id, interviews=list(interviews_by_id.values())
     )
-    fence_agent_turn(session)
+    check_agent_turn_lease(session)
 
 
 def build_router(ctx: AppContext) -> APIRouter:

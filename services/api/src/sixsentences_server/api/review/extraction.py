@@ -228,7 +228,9 @@ def build_router(ctx: AppContext) -> APIRouter:
 
         with db_session() as session:
             _begin_specialist_chat_start(session)
-            session.scalar(select(Org.id).where(Org.id == ctx.org_id).with_for_update())
+            session.scalar(
+                select(Org.id).where(Org.id == ctx.org_id).with_for_update(key_share=True)
+            )
             run = _owned_run(session, run_id, ctx)
             if run.status != "completed":
                 raise HTTPException(409, "the run must be completed first")

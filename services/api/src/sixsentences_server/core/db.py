@@ -10,6 +10,7 @@ import secrets
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
+from functools import partial
 from typing import Any
 
 from psycopg.abc import Buffer
@@ -67,6 +68,15 @@ def new_capability_token() -> str:
 
 
 class Org(Base):
+    """A workspace; its row serializes plan, capacity and storage accounting.
+
+    Accounting locks it with ``with_for_update(key_share=True)``, PostgreSQL's
+    FOR NO KEY UPDATE. A request records model usage from a second session while
+    it holds that lock, and the foreign key check of that insert needs FOR KEY
+    SHARE, which FOR UPDATE blocks until the request ends. Only erasure and the
+    orphan workspace cleanup take FOR UPDATE, to keep new references out.
+    """
+
     __tablename__ = "orgs"
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(200), unique=True)
@@ -2549,6 +2559,19 @@ def _drop_nul_from_text(dbapi_connection: Any, _record: Any) -> None:
     dbapi_connection.adapters.register_dumper(str, _NulFreeStrDumper)
 
 
+def _bound_lock_waits(milliseconds: int, dbapi_connection: Any, _record: Any) -> None:
+    """Fail a lock wait of this PostgreSQL connection after ``milliseconds``.
+
+    PostgreSQL detects a deadlock between sessions, but not a request that waits
+    in one session for a row its other session holds; such a request kept its
+    connection and its locks forever. SQLite bounds every wait with its busy
+    timeout. ``SIX_DATABASE_LOCK_TIMEOUT_SECONDS`` sets the limit, 0 removes it.
+    """
+    with dbapi_connection.cursor() as cursor:
+        cursor.execute(f"SET lock_timeout = {int(milliseconds)}")
+    dbapi_connection.commit()
+
+
 def fit_to_column(column: InstrumentedAttribute[Any], value: str, *, suffix: str = "") -> str:
     """Cut ``value`` so that it and ``suffix`` fit the String column that stores them.
 
@@ -2589,6 +2612,9 @@ def get_engine() -> Engine:
             )
             if _engine.dialect.driver == "psycopg":
                 event.listen(_engine, "connect", _drop_nul_from_text)
+            lock_timeout = round(settings.database_lock_timeout_seconds * 1000)
+            if lock_timeout > 0:
+                event.listen(_engine, "connect", partial(_bound_lock_waits, lock_timeout))
         _session_factory = sessionmaker(bind=_engine, expire_on_commit=False)
     return _engine
 

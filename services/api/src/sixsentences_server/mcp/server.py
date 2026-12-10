@@ -148,6 +148,11 @@ def _error(rpc_id: Any, code: int, message: str) -> dict[str, Any]:
     return {"jsonrpc": "2.0", "id": rpc_id, "error": {"code": code, "message": message}}
 
 
+def parse_error() -> tuple[int, dict[str, Any]]:
+    """The JSON-RPC 2.0 answer to a request body that is not JSON."""
+    return 400, _error(None, -32700, "parse error: the request body is not valid JSON")
+
+
 def handle_rpc(
     payload: Any, call_tool: Callable[[str, dict[str, Any]], Any]
 ) -> tuple[int, dict[str, Any] | None]:

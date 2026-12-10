@@ -26,6 +26,7 @@ from sixsentences_server.mcp.server import (
     McpToolError,
     handle_rpc,
     invalid_query_text,
+    parse_error,
     unknown_tool_text,
 )
 from sixsentences_server.querylang.parser import QueryParseError, parse_query
@@ -169,10 +170,15 @@ def build_router(ctx: AppContext) -> APIRouter:
                 check_capability(org, Capability.AUTOMATION)
             except EntitlementError as exc:
                 raise _http_402(exc) from exc
-            payload = await request.json()
-            status, body = handle_rpc(
-                payload, lambda name, args: _call_mcp_tool(session, ctx, name, args)
-            )
+            body: dict[str, Any] | None
+            try:
+                payload = await request.json()
+            except ValueError:
+                status, body = parse_error()
+            else:
+                status, body = handle_rpc(
+                    payload, lambda name, args: _call_mcp_tool(session, ctx, name, args)
+                )
         if body is None:
             return Response(status_code=status)
         return JSONResponse(body, status_code=status)

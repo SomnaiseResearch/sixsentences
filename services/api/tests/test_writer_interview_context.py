@@ -275,6 +275,82 @@ def test_writer_links_multiple_interviews_with_explicit_access(
     assert "Participant Beta" not in prompts[-1]
 
 
+def test_streamed_writer_chat_on_interview_evidence_reports_progress(
+    corpus: DuckDBCorpus, monkeypatch: pytest.MonkeyPatch, bounded_lock_waits: None
+) -> None:
+    """Linked interview evidence fences the turn while its agent reports progress.
+
+    Each progress event updates the turn's row from a second session, so a fence
+    that held that row across the provider call made the first event wait for its
+    own turn on PostgreSQL.
+    """
+    client = _authed(create_app())
+    org_id = _grant_scholar(client)
+    interview = _interview(
+        org_id,
+        "Participant Beta",
+        "Beta relied on mentoring during onboarding.",
+        [
+            "What helped you during onboarding?",
+            "Weekly mentoring reduced my workload and uncertainty.",
+        ],
+    )
+    doc = client.post("/writer", json={"title": "Findings", "template": "blank"}).json()
+    linked = client.put(
+        f"/writer/{doc['public_id']}/interview-contexts",
+        json={"sources": [{"interview_id": interview, "mode": "transcript"}]},
+    )
+    assert linked.status_code == 200, linked.text
+    handle = f"interview:{interview}"
+
+    class FakePool:
+        def __init__(self) -> None:
+            self.read = False
+
+        def has_strong(self) -> bool:
+            return True
+
+        def pinned(self, ref: object) -> "FakePool":
+            return self
+
+        def complete(
+            self, task: object, *, system: str, prompt: str, max_tokens: int
+        ) -> SimpleNamespace:
+            if f"- {handle}:" in prompt and not self.read:
+                self.read = True
+                step = {
+                    "action": "tool",
+                    "update": "I am reading the linked interview evidence.",
+                    "tool": "read_source",
+                    "arguments": {"handle": handle},
+                }
+            else:
+                step = {
+                    "action": "finish",
+                    "update": "I compared the inspected interview evidence.",
+                    "final": {
+                        "reply": "Mentoring reduced the onboarding workload.",
+                        "edits": [],
+                        "visual_request": None,
+                        "workspace_actions": [],
+                    },
+                }
+            return SimpleNamespace(text=json.dumps(step), provider="fake", model="fake")
+
+    patch_api(monkeypatch, "_build_pool", lambda settings: FakePool())
+
+    streamed = client.post(
+        f"/writer/{doc['public_id']}/chat/stream",
+        json={
+            "turn_id": "writer_evidence_stream_0001",
+            "message": "Compare how mentoring affected onboarding workload.",
+        },
+    )
+
+    assert streamed.status_code == 200, streamed.text
+    assert "event: turn.completed" in streamed.text, streamed.text
+
+
 def test_writer_rejects_linking_voice_evidence_after_scope_revocation(corpus: DuckDBCorpus) -> None:
     client = _authed(create_app())
     org_id = _grant_scholar(client)

@@ -53,6 +53,7 @@ class Settings(BaseSettings):
     database_pool_size: int = 3
     database_max_overflow: int = 2
     database_pool_recycle_seconds: int = 1800
+    database_lock_timeout_seconds: float = 120.0
     # Public abuse counters must be shared once more than one API process can
     # receive traffic. Development and isolated unit tests keep the lightweight
     # memory backend; deployment and the PostgreSQL RC explicitly use database.

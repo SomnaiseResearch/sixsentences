@@ -856,7 +856,9 @@ def _execute_extraction_batch(
             completed = sum(row.status == "done" for row in rows)
             row = next((item for item in rows if item.status == "pending"), None)
             if row is None:
-                session.scalar(select(Org.id).where(Org.id == org.id).with_for_update())
+                session.scalar(
+                    select(Org.id).where(Org.id == org.id).with_for_update(key_share=True)
+                )
                 finish_ai_action(session, action_id)
                 session.add(
                     RunEvent(
@@ -923,7 +925,9 @@ def _execute_extraction_batch(
                         },
                     )
                 )
-                session.scalar(select(Org.id).where(Org.id == org.id).with_for_update())
+                session.scalar(
+                    select(Org.id).where(Org.id == org.id).with_for_update(key_share=True)
+                )
                 finish_ai_action(session, action_id, status="paused")
                 session.commit()
                 return
@@ -934,7 +938,7 @@ def _execute_extraction_batch(
                 row.status = "failed"
                 session.commit()
                 continue
-            session.scalar(select(Org.id).where(Org.id == org.id).with_for_update())
+            session.scalar(select(Org.id).where(Org.id == org.id).with_for_update(key_share=True))
             reservation = session.scalar(
                 reservation_query.with_for_update().execution_options(populate_existing=True)
             )

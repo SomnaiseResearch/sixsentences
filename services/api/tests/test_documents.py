@@ -33,7 +33,7 @@ from sixsentences_server.acquisition.upload import (
 )
 from sixsentences_server.api.app import create_app
 from sixsentences_server.chat.service import answer_question
-from sixsentences_server.config import Settings
+from sixsentences_server.config import Settings, get_settings
 from sixsentences_server.core.db import (
     DocumentRow,
     Run,
@@ -1930,6 +1930,83 @@ def test_new_arxiv_discovery_becomes_an_open_highlighted_reader(
     assert "find_papers" in answer.tools_used
     assert "show_paper" in answer.tools_used
     assert panels and panels[-1]["highlights"][0]["page"] == 1
+
+
+def test_chat_that_opens_a_paper_records_model_usage_while_it_holds_the_paper(
+    corpus: DuckDBCorpus, monkeypatch: pytest.MonkeyPatch, bounded_lock_waits: None
+) -> None:
+    """The turn's storage check locks the workspace row until the turn commits.
+
+    The usage of every later model call is written from a second session, whose
+    foreign key check needs that same row. With FOR UPDATE the non-streamed
+    chat waited for itself on PostgreSQL once it stored a paper.
+    """
+    from sixsentences_server.chat.service import ToolStep
+
+    discovered = WorkRecord(
+        id="W-OPENED-IN-CHAT",
+        title="Attention Is All You Need",
+        year=2017,
+        oa_status="green",
+        oa_url="https://arxiv.org/abs/1706.03762",
+        pdf_url="https://export.arxiv.org/pdf/1706.03762",
+    )
+    pdf = _mini_pdf(
+        "The Transformer relies entirely on attention mechanisms and dispenses with recurrence."
+    )
+
+    class StoredAcquire:
+        def acquire(self, work: WorkRecord) -> AcquisitionResult:
+            checksum, storage_path = LocalDocumentStore(get_settings().documents_dir).put(pdf)
+            return AcquisitionResult(
+                work_id=work.id,
+                status=AcquisitionStatus.RETRIEVED,
+                url=work.pdf_url,
+                content_type="application/pdf",
+                checksum=checksum,
+                byte_size=len(pdf),
+                storage_path=storage_path,
+                text_status=TextStatus.PARSED,
+            )
+
+    router_calls = {"count": 0}
+
+    def handler(model: str, prompt: str) -> str:
+        if "User request:" in prompt:
+            router_calls["count"] += 1
+            if router_calls["count"] == 1:
+                return '{"action":"tool","tool":"find_papers","query":"Attention Is All You Need","reason":"locate the paper"}'
+            return '{"action":"answer"}'
+        if "Reader's focus:" in prompt:
+            return '{"highlights":[{"page":1,"quote":"The Transformer relies entirely on attention mechanisms","note":"Core idea"}]}'
+        if prompt.startswith("CLAIM:"):
+            return '{"label":"supported","reason":"ok"}'
+        return "The paper is open in the reader with its key passage highlighted."
+
+    patch_api(monkeypatch, "_build_pool", lambda settings: mock_pool(handler))
+    monkeypatch.setattr(
+        "sixsentences_server.chat.service._execute_tool",
+        lambda tool, query, reason: (
+            ToolStep(tool=tool, query=query, reason=reason, results=[{"id": discovered.id}]),
+            [discovered],
+        ),
+    )
+    monkeypatch.setattr(
+        "sixsentences_server.chat.service.default_acquisition_service", StoredAcquire
+    )
+    client = _authed(create_app())
+    project = client.post("/projects", json={"name": "reader"}).json()
+    run_id = client.post(
+        f"/projects/{project['id']}/runs", json={"question": "transformers", "query": "transformer"}
+    ).json()["id"]
+
+    answered = client.post(
+        f"/runs/{run_id}/chat",
+        json={"question": "Find Attention Is All You Need, open it and highlight the key passage"},
+    )
+
+    assert answered.status_code == 200, answered.text
+    assert "show_paper" in answered.json()["tools_used"]
 
 
 def test_read_arxiv_page_repairs_oa_metadata_without_provider_hit(settings: Settings) -> None:

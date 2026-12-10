@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 from participant_fixtures import PARTICIPANT_INFORMATION
 from sqlalchemy import select
 
+from sixsentences_server.agent.events import emit_agent_event
 from sixsentences_server.api.app import create_app
 from sixsentences_server.api.shared.models import _scoped_action_pool
 from sixsentences_server.config import get_settings
@@ -773,6 +774,72 @@ def test_an_interview_named_after_a_long_file_name_is_uploaded(
 
     assert created.status_code == 202, created.text
     assert stem.startswith(created.json()["title"])
+
+
+def test_streamed_interview_chat_answers_while_its_agent_reports_progress(
+    corpus: DuckDBCorpus, monkeypatch: pytest.MonkeyPatch, bounded_lock_waits: None
+) -> None:
+    """The streamed turn records its agent's progress while the provider works.
+
+    Every progress event updates the turn's row from a second session. The egress
+    fence held that row from the provider call until the answer was stored, so on
+    PostgreSQL the first event waited for its own turn.
+    """
+    client = _authed(create_app())
+    _configure_provider(monkeypatch)
+    _fake_audio_layer(monkeypatch)
+    _fake_transcription(monkeypatch, {})
+    _fake_analysis(monkeypatch, {})
+    created = client.post(
+        "/interviews", json={"filename": "stream.mp3", "content_base64": _AUDIO}
+    ).json()
+
+    class FakePool:
+        clients = {"fake": object()}
+
+        def pinned(self, ref):
+            return self
+
+    def run_agent(pool, **kwargs):
+        del pool, kwargs
+        emit_agent_event(
+            "tool.started", tool="interview.search_transcript", label="Search the transcript"
+        )
+        return InterviewAgentTurn(
+            answer="Mentors helped.",
+            quotes=[
+                {
+                    "segment": 2,
+                    "text": "The mentors made the difference",
+                    "verified": True,
+                    "timestamp": "00:04",
+                    "speaker": "S2",
+                }
+            ],
+            outcome="completed",
+        )
+
+    def review(pool, **kwargs):
+        del pool
+        emit_agent_event(
+            "checkpoint.completed",
+            tool="interview.inspect_results",
+            label="Keep the verified transcript evidence",
+        )
+        return SimpleNamespace(answer=kwargs["initial_answer"], complete=True, summary="Verified.")
+
+    patch_api(monkeypatch, "_build_pool", lambda settings: FakePool())
+    patch_api(monkeypatch, "run_interview_agent", run_agent)
+    patch_api(monkeypatch, "review_execution_results", review)
+
+    streamed = client.post(
+        f"/interviews/{created['id']}/chat/stream",
+        json={"turn_id": "interview_stream_0001", "question": "What helped?"},
+    )
+
+    assert streamed.status_code == 200, streamed.text
+    assert "event: tool.started" in streamed.text
+    assert "event: turn.completed" in streamed.text, streamed.text
 
 
 @pytest.mark.parametrize("moment", ["before_egress", "during_review"])
