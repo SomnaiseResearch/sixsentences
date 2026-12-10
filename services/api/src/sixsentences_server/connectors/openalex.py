@@ -219,16 +219,25 @@ def _parse_work(data: dict[str, Any]) -> WorkRecord:
 
 
 class OpenAlexClient:
+    """OpenAlex works API with bounded retries.
+
+    ``timeout`` and ``max_attempts`` default to the patient values a corpus
+    ingest needs; an interactive caller can pass tighter ones.
+    """
+
     def __init__(
         self,
         *,
         mailto: str = "",
         api_key: str = "",
         http: httpx.Client | None = None,
+        timeout: float = 60,
+        max_attempts: int = _MAX_RETRIES,
     ) -> None:
         self.mailto = mailto
         self.api_key = api_key
-        self.http = http or httpx.Client(base_url=BASE_URL, timeout=60)
+        self.max_attempts = max(1, max_attempts)
+        self.http = http or httpx.Client(base_url=BASE_URL, timeout=timeout)
 
     def _params(self, **extra: str | int) -> dict[str, str | int]:
         params: dict[str, str | int] = dict(extra)
@@ -244,7 +253,7 @@ class OpenAlexClient:
         Auth failures (401/403) fail fast — retrying won't help.
         """
         last_error: Exception | None = None
-        for attempt in range(_MAX_RETRIES):
+        for attempt in range(self.max_attempts):
             try:
                 response = self.http.get("/works", params=params)
                 if response.status_code in (401, 403):
@@ -265,9 +274,11 @@ class OpenAlexClient:
                     return response.json()  # type: ignore[no-any-return]
             except httpx.TransportError as exc:  # timeouts, connection resets, ...
                 last_error = exc
-            if attempt < _MAX_RETRIES - 1:
+            if attempt < self.max_attempts - 1:
                 time.sleep(min(2**attempt, 10))
-        raise OpenAlexError(f"OpenAlex request failed after {_MAX_RETRIES} attempts: {last_error}")
+        raise OpenAlexError(
+            f"OpenAlex request failed after {self.max_attempts} attempts: {last_error}"
+        )
 
     def iter_works(
         self,

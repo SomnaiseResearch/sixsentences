@@ -13,6 +13,7 @@ from sixsentences_server.research_data import dataset_context, parse_dataset
 from sixsentences_server.writer.assistant import run_assistant_turn
 from sixsentences_server.writer.context_scope import resolve_writer_evidence_scope
 from sixsentences_server.writer.dataset_context import (
+    _profile_response_language,
     exact_dataset_profile_answer,
     requests_dataset_evidence,
 )
@@ -598,3 +599,19 @@ def test_unread_failure_discards_staged_candidate_without_claiming_it_was_applie
     assert compile_calls and project == {"main.tex": original}
     assert not turn.edits and not turn.workspace_actions and turn.visual_request is None
     assert "Manuskript ist unverändert" in turn.reply and "77" not in turn.reply
+
+
+@pytest.mark.parametrize(
+    ("message", "history", "expected"),
+    [
+        ("Wie hoch ist der Mittelwert von score?", None, "de"),
+        ("Wat is het gemiddelde van score?", None, "en"),
+        ("score?", [{"role": "user", "content": "Wie viele Zeilen hat das Dataset?"}], "de"),
+        ("Fasse diese Werte zusammen: the mean of score is the average of all values", None, "de"),
+    ],
+)
+def test_profile_answers_follow_the_question_language(
+    message: str, history: list[dict[str, str]] | None, expected: str
+) -> None:
+    """German questions win over an English interface; Dutch and pasted English do not flip."""
+    assert _profile_response_language(message, "en", history) == expected

@@ -27,6 +27,7 @@ from sixsentences_server.core.db import (
     init_db,
 )
 from sixsentences_server.core.entitlements import attach_action_usage_sink
+from sixsentences_server.core.locale import response_language_instruction
 from sixsentences_server.core.models import PrismaCounts, ReviewProtocol, WorkRecord
 from sixsentences_server.llm.base import BudgetGovernor, LLMCancelledError, ModelRef, cost_usd
 from sixsentences_server.llm.gemini_client import GeminiClient
@@ -394,3 +395,29 @@ def test_browser_five_provisional_five_excluded_two_unsure_counts_remain_explici
     assert "Records screened: 12. Confirmed inclusions: 0." in rows[0].content
     assert "Provisional title/abstract matches: 5. Awaiting review: 2." in rows[0].content
     assert "does not mean that no relevant research exists" in rows[0].content
+
+
+@pytest.mark.parametrize(
+    ("question", "expected"),
+    [
+        ("Warum wirken Transformer so gut?", "de"),
+        ("Wie is de uitvinder van transformers?", "en"),
+        ("Qu'est-ce que des transformers font du texte?", "en"),
+    ],
+)
+def test_completed_summary_follows_the_question_language(
+    summary_context: Context, question: str, expected: str
+) -> None:
+    """The summary language follows the run question, not a Dutch or French false friend."""
+    _session, run, _ranked = summary_context
+    run.question = question
+    systems: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        systems.append(body["systemInstruction"]["parts"][0]["text"])
+        return httpx.Response(200, json=_payload(json.dumps({"summary": _FINAL, "complete": True})))
+
+    with _http(handler) as http:
+        _summarize(summary_context, _pool(http))
+    assert response_language_instruction(expected) in systems[0]
