@@ -138,6 +138,9 @@ class Settings(BaseSettings):
     require_email_verification: bool = True
     # Operators can require their own published Terms and Privacy Notice.
     enforce_legal_acceptance: bool = False
+    terms_version: str = ""
+    privacy_version: str = ""
+    dpa_version: str = ""
     # Public OAuth web client id used to verify Google Identity Services ID
     # tokens. No client secret is required for this credential flow.
     google_oauth_client_id: str = ""
@@ -174,6 +177,21 @@ class Settings(BaseSettings):
             or parsed.fragment
         ):
             raise ValueError("openrouter_base_url must be one credential-free HTTPS base URL")
+        return normalized
+
+    @field_validator("terms_version", "privacy_version", "dpa_version")
+    @classmethod
+    def _validate_legal_version(cls, value: str) -> str:
+        """Read a document version as the web build shows it; empty keeps the default.
+
+        The account columns store at most 32 printable characters, so a longer
+        value stops the process instead of failing every acceptance.
+        """
+        normalized = str(value or "").strip()
+        if len(normalized) > 32 or any(
+            ord(character) < 32 or ord(character) == 127 for character in normalized
+        ):
+            raise ValueError("legal document versions have at most 32 printable characters")
         return normalized
 
     @field_validator("latex_service_url")

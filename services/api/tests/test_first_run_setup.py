@@ -22,9 +22,9 @@ def _user_count() -> int:
 
 def test_signup_status_reports_the_registration_setting(settings: Settings) -> None:
     client = TestClient(create_app())
-    assert client.get("/auth/signup-status").json() == {"enabled": True}
+    assert client.get("/auth/signup-status").json()["enabled"] is True
     settings.self_signup = False
-    assert client.get("/auth/signup-status").json() == {"enabled": False}
+    assert client.get("/auth/signup-status").json()["enabled"] is False
 
 
 def test_local_workspace_creates_its_first_owner_and_signs_it_in(settings: Settings) -> None:

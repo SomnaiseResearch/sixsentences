@@ -1,4 +1,4 @@
-"""Routes of the sample extension: notes on its own deployable, a greeting on identity."""
+"""Sample routes: notes and contacts on the sample deployable, a greeting on identity."""
 
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
@@ -6,7 +6,7 @@ from sqlalchemy import insert, select
 
 from sixsentences_server.extension_api import AppContext, AuthContext, db_session, require_session
 
-from .models import notes
+from .models import contacts, notes
 
 
 class NoteIn(BaseModel):
@@ -16,7 +16,7 @@ class NoteIn(BaseModel):
 
 
 def build_notes_router(ctx: AppContext) -> APIRouter:
-    """Workspace notes, kept in the extension's own table."""
+    """Workspace notes and the contact list, kept in the extension's own tables."""
     router = APIRouter(dependency_overrides_provider=ctx.app)
 
     @router.get("/sample/notes")
@@ -32,6 +32,13 @@ def build_notes_router(ctx: AppContext) -> APIRouter:
         with db_session() as session:
             session.execute(insert(notes).values(org_id=auth.org_id, body=note.body))
         return {"body": note.body}
+
+    @router.post("/sample/contacts", status_code=201)
+    def add_contact(auth: AuthContext = Depends(require_session)) -> dict[str, str]:
+        """Put the caller's address on the contact list."""
+        with db_session() as session:
+            session.execute(insert(contacts).values(email=auth.email, user_id=auth.user_id))
+        return {"email": auth.email}
 
     return router
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import importlib.util
 import json
 import subprocess
@@ -39,6 +40,28 @@ DRIVER_SPEC = importlib.util.spec_from_file_location(
 assert DRIVER_SPEC is not None and DRIVER_SPEC.loader is not None
 DRIVER = importlib.util.module_from_spec(DRIVER_SPEC)
 DRIVER_SPEC.loader.exec_module(DRIVER)
+RELEASED_BASELINE_IMPORTS = {
+    ("sixsentences_server.core.auth", "provision_owner"),
+    ("sixsentences_server.core.db", "User"),
+    ("sixsentences_server.core.db", "db_session"),
+}
+
+
+def test_the_fixture_loads_in_the_released_baseline_image() -> None:
+    """The rehearsal pipes this file into the released alpha.1 image before it upgrades.
+
+    Module-level imports run there first, so they may only name what that release
+    provides; anything newer belongs inside the functions of the candidate phases.
+    """
+    source = (ROOT / "deploy/community/rehearsal_fixture.py").read_text(encoding="utf-8")
+    imported = {
+        (node.module, alias.name)
+        for node in ast.parse(source).body
+        if isinstance(node, ast.ImportFrom) and (node.module or "").startswith("sixsentences_")
+        for alias in node.names
+    }
+
+    assert imported <= RELEASED_BASELINE_IMPORTS
 
 
 def test_fixture_refuses_missing_disposable_confirmation(monkeypatch: pytest.MonkeyPatch) -> None:

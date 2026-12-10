@@ -3,18 +3,14 @@
 from fastapi import Depends, HTTPException, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
+from sixsentences_server import extensions
 from sixsentences_server.api.shared.entitlements import _http_402
 from sixsentences_server.api.shared.http import _rate_limit_allowed
 from sixsentences_server.config import get_settings
 from sixsentences_server.core.auth import AuthContext, api_key_scope_for, resolve_token
 from sixsentences_server.core.db import Org, User, db_session
 from sixsentences_server.core.entitlements import EntitlementError, check_feature
-from sixsentences_server.core.legal import (
-    CURRENT_DPA_VERSION,
-    CURRENT_PRIVACY_VERSION,
-    CURRENT_TERMS_VERSION,
-    legal_reaccept_required,
-)
+from sixsentences_server.core.legal import legal_reaccept_required, legal_versions
 from sixsentences_server.core.ratelimit import build_rate_limiter
 
 _security = HTTPBearer(auto_error=False)
@@ -120,22 +116,26 @@ def _enforce_current_user_legal_acceptance(user: User, method: str, route_path: 
 
     The narrow exception list preserves the user's ability to inspect the
     requirement, accept it, sign out, export their data or delete the account.
+    Enabled extensions can add their own operations to it, never community ones.
     Existing API-key scope and session-only rules still run independently.
     """
+    operation = (method.upper(), route_path)
     if (
         not get_settings().enforce_legal_acceptance
-        or (method.upper(), route_path) in _LEGAL_REACCEPT_EXEMPT_OPERATIONS
+        or operation in _LEGAL_REACCEPT_EXEMPT_OPERATIONS
+        or operation in extensions.legal_gate_exempt()
         or (not legal_reaccept_required(user))
     ):
         return
+    versions = legal_versions()
     raise HTTPException(
         428,
         {
             "code": "legal_reaccept_required",
             "message": "Accept the current legal documents before using the product.",
-            "current_terms_version": CURRENT_TERMS_VERSION,
-            "current_privacy_version": CURRENT_PRIVACY_VERSION,
-            "current_dpa_version": CURRENT_DPA_VERSION,
+            "current_terms_version": versions.terms,
+            "current_privacy_version": versions.privacy,
+            "current_dpa_version": versions.agreement,
         },
     )
 

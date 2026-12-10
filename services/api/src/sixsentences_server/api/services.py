@@ -27,6 +27,7 @@ from sixsentences_server.api import (
 from sixsentences_server.api.context import AppContext, build_context
 from sixsentences_server.api.gateway import all_deployables, all_rules, deployable_for
 from sixsentences_server.api.http import create_base_app
+from sixsentences_server.core.legal import legal_versions
 from sixsentences_server.extensions import ExtensionError, RouterSpec
 
 RouterFactory = Callable[[AppContext], APIRouter]
@@ -182,9 +183,12 @@ def _extension_routers(deployable: str | None) -> tuple[ExtensionRouter, ...]:
 
     Every extension router and gateway rule is checked, not only the selected
     ones, so a contribution that no deployable or gateway could use stops each
-    process instead of going missing.
+    process instead of going missing. So are the legal gate exemptions and the
+    legal documents an extension provides.
     """
     all_rules()
+    _check_legal_gate_exemptions()
+    _check_legal_documents()
     known = all_deployables()
     selected: list[ExtensionRouter] = []
     for extension in extensions.loaded():
@@ -199,6 +203,40 @@ def _extension_routers(deployable: str | None) -> tuple[ExtensionRouter, ...]:
             if deployable is None or spec.deployable == deployable:
                 selected.append((extension.name, spec))
     return tuple(selected)
+
+
+def _check_legal_gate_exemptions() -> None:
+    """Fail if an extension exempts a community operation from the legal gate."""
+    exempting = [extension for extension in extensions.loaded() if extension.legal_gate_exempt]
+    if not exempting:
+        return
+    community = {
+        (method, route.path)
+        for route in _community_routes()
+        if isinstance(route, Route)
+        for method in route.methods or ()
+    }
+    for extension in exempting:
+        for method, path in sorted(extension.legal_gate_exempt):
+            if (method, path) in community:
+                raise ExtensionError(
+                    f"extension {extension.name!r} exempts {method} {path} from the legal "
+                    "gate, but that is a community operation; an extension exempts only "
+                    "its own routes"
+                )
+
+
+def _check_legal_documents() -> None:
+    """Fail at startup if the legal documents of an extension cannot name their versions."""
+    providers = [e.name for e in extensions.loaded() if e.legal_documents is not None]
+    if not providers:
+        return
+    try:
+        legal_versions()
+    except Exception as exc:
+        raise ExtensionError(
+            f"the legal documents of extension {providers[0]!r} cannot name their versions: {exc}"
+        ) from exc
 
 
 def _extension_routes(ctx: AppContext, routers: Sequence[ExtensionRouter]) -> list[BaseRoute]:

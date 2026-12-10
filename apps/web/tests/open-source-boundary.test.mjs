@@ -47,7 +47,7 @@ test("registration legal versions belong to the deployment and fail closed", () 
   }
   assert.doesNotMatch(legal, /2026-09-12|1\.11|CheckoutLegalDeclaration|WITHDRAWAL/);
   assert.match(register, /Registration is unavailable until the deployment operator configures its legal documents/);
-  assert.match(register, /SIGNUP_LEGAL_VERSIONS\.terms/);
+  assert.match(register, /signup\.versions \?\? SIGNUP_LEGAL_VERSIONS/);
 });
 
 test("missing legal configuration never invents localhost document routes", () => {

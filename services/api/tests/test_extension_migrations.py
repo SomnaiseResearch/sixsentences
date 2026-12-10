@@ -63,9 +63,9 @@ def test_an_extension_branch_joins_the_community_head(extension_site: ExtensionS
     script = ScriptDirectory.from_config(alembic_config(INI))
     branch = script.get_revision("sample_0001")
 
-    assert sorted(script.get_heads()) == [COMMUNITY_HEAD, "sample_0001"]
+    assert sorted(script.get_heads()) == [COMMUNITY_HEAD, "sample_0002"]
     assert branch is not None and branch.branch_labels == {"sample"}
-    assert "sample_notes" in Base.metadata.tables
+    assert {"sample_notes", "sample_contacts"} <= set(Base.metadata.tables)
 
 
 def test_db_upgrade_without_extensions_matches_alembic_upgrade_head(
@@ -105,23 +105,27 @@ def test_db_upgrade_migrates_every_extension_branch(
     counted = _python([*UPGRADE, "sample", "count-notes"], environment)
 
     assert first.returncode == 0, first.stderr
-    assert first.stdout == f"database schema at {COMMUNITY_HEAD}, sample_0001\n"
+    assert first.stdout == f"database schema at {COMMUNITY_HEAD}, sample_0002\n"
     assert again.returncode == 0, again.stderr
     assert again.stdout == first.stdout
     assert counted.returncode == 0, counted.stderr
     assert counted.stdout == "0\n"
-    assert _versions(settings.database_url) == {COMMUNITY_HEAD, "sample_0001"}
+    assert _versions(settings.database_url) == {COMMUNITY_HEAD, "sample_0002"}
     engine = create_engine(settings.database_url)
     try:
         inspector = inspect(engine)
         tables = set(inspector.get_table_names())
-        foreign_keys = inspector.get_foreign_keys("sample_notes")
+        foreign_keys = {
+            table: inspector.get_foreign_keys(table)
+            for table in ("sample_notes", "sample_contacts")
+        }
     finally:
         engine.dispose()
-    assert tables == {*Base.metadata.tables, "alembic_version", "sample_notes"}
-    assert [(key["referred_table"], key["referred_columns"]) for key in foreign_keys] == [
-        ("orgs", ["id"])
-    ]
+    assert tables == {*Base.metadata.tables, "alembic_version", "sample_notes", "sample_contacts"}
+    assert {
+        table: [(key["referred_table"], key["referred_columns"]) for key in keys]
+        for table, keys in foreign_keys.items()
+    } == {"sample_notes": [("orgs", ["id"])], "sample_contacts": [("users", ["id"])]}
 
 
 def test_db_upgrade_adopts_a_table_init_db_created_before_its_revision(
@@ -134,7 +138,7 @@ def test_db_upgrade_adopts_a_table_init_db_created_before_its_revision(
 
     for result in (community, created, upgraded):
         assert result.returncode == 0, result.stderr
-    assert _versions(settings.database_url) == {COMMUNITY_HEAD, "sample_0001"}
+    assert _versions(settings.database_url) == {COMMUNITY_HEAD, "sample_0002"}
 
 
 def test_extension_branches_need_a_path_separator_alembic_can_split(

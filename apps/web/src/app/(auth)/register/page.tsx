@@ -49,17 +49,18 @@ export default function RegisterPage() {
   const privacyUrl = publicLegalUrl("privacy");
   const dpaUrl = publicLegalUrl("dpa");
   const legalDocumentsConfigured = Boolean(termsUrl && privacyUrl && dpaUrl);
+  const legalVersions = signup.versions ?? SIGNUP_LEGAL_VERSIONS;
 
   function legalAcceptance(): SignupLegalAcceptance | null {
-    if (!SIGNUP_LEGAL_VERSIONS || !legalDocumentsConfigured) return null;
+    if (!legalVersions || !legalDocumentsConfigured) return null;
     return {
       age_requirement_confirmed: ageRequirementConfirmed,
       terms_accepted: termsAccepted,
-      terms_version: SIGNUP_LEGAL_VERSIONS.terms,
+      terms_version: legalVersions.terms,
       privacy_acknowledged: false,
-      privacy_version: SIGNUP_LEGAL_VERSIONS.privacy,
+      privacy_version: legalVersions.privacy,
       dpa_accepted: false,
-      dpa_version: SIGNUP_LEGAL_VERSIONS.dpa,
+      dpa_version: legalVersions.dpa,
       // Compatibility default for APIs that still accept the former hosted field.
       marketing_consent: false,
     };
@@ -172,7 +173,7 @@ export default function RegisterPage() {
   }
 
   const legalConfigurationMissing = signup.enabled
-    && (!SIGNUP_LEGAL_VERSIONS || !legalDocumentsConfigured);
+    && (!legalVersions || !legalDocumentsConfigured);
 
   if (!verification && (!signup.enabled || legalConfigurationMissing)) return (
     <AuthShell>

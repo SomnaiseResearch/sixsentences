@@ -11,29 +11,61 @@ rules for its paths, command groups under ``six-community``, and tables with an
 Alembic branch of their own. The modules that consume a contribution check it
 there: ``api/gateway.py`` the deployables and rules, ``api/services.py`` the
 routers, ``cli.py`` the command groups and ``migrations.py`` the branches.
-Extensions import community internals only through ``extension_api``.
+
+It can also take part in signup, ``/auth/me``, the legal gate, the legal
+documents, account export, account erasure and the erasure journal through
+hooks. This module checks their shape when the extension loads;
+``extension_hooks`` runs the ones that need a database session and applies
+their failure rules. Extensions import community internals only through
+``extension_api``.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+import inspect
+import re
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field
+from enum import StrEnum
 from functools import lru_cache
 from importlib import import_module
 from importlib.metadata import EntryPoint, entry_points
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, Literal
 
 from sixsentences_server.config import ExtensionSettings
 
 if TYPE_CHECKING:
     import typer
     from fastapi import APIRouter
+    from sqlalchemy.orm import Session
 
     from sixsentences_server.api.context import AppContext
     from sixsentences_server.api.gateway import GatewayRule
+    from sixsentences_server.config import Settings
+    from sixsentences_server.core.db import Org, User
+    from sixsentences_server.core.legal import LegalDocuments
+    from sixsentences_server.ops.erasure_ledger import ErasureEvent
 
 ENTRY_POINT_GROUP = "sixsentences.extensions"
+
+_WORD = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
+_METHODS = frozenset({"GET", "POST", "PUT", "PATCH", "DELETE"})
+_CALLABLE_HOOKS = (
+    "signup_open",
+    "signup_gate",
+    "account_fields",
+    "erasure_blockers",
+    "before_erasure",
+    "export_tables",
+)
+_LEGAL_DOCUMENT_METHODS = (
+    "versions",
+    "acceptance",
+    "privacy_notice",
+    "age_declaration",
+    "marketing_declaration",
+)
 
 
 class ExtensionError(RuntimeError):
@@ -53,6 +85,68 @@ class RouterSpec:
     build: Callable[[AppContext], APIRouter]
 
 
+class SignupDecision(StrEnum):
+    """What a signup gate decides about one attempt to create an account.
+
+    ``ALLOW`` admits the attempt even while public signup is closed, ``DENY``
+    refuses it, and ``DEFER`` leaves the decision to the community.
+    """
+
+    ALLOW = "allow"
+    DENY = "deny"
+    DEFER = "defer"
+
+
+@dataclass(frozen=True)
+class SignupAttempt:
+    """One attempt to create an account, as a signup gate sees it.
+
+    ``email`` is the normalized address the account would get; for Google it is
+    the address Google verified. ``headers`` holds the request headers under
+    lower-case names, every value of a repeated header joined with ", ", and
+    without credentials (authorization, cookie, proxy-authorization,
+    set-cookie). ``payload`` is the validated request body without the password
+    and without the Google credential. Only ``method`` appears in the repr, so a
+    traceback or log line never shows the rest.
+    """
+
+    method: Literal["password", "google"]
+    email: str = field(repr=False)
+    headers: Mapping[str, str] = field(repr=False)
+    payload: Mapping[str, Any] = field(repr=False)
+
+
+@dataclass(frozen=True)
+class ErasureBlocker:
+    """A reason to refuse an account deletion for now; nothing is journaled or erased.
+
+    ``status`` is 409 when the account holder can resolve the reason and 503 when
+    the check could not run. The response detail is ``{"code": code}``.
+    """
+
+    status: int
+    code: str
+
+    def __post_init__(self) -> None:
+        if self.status not in (409, 503):
+            raise ValueError(f"an erasure blocker answers 409 or 503, not {self.status!r}")
+        if not isinstance(self.code, str) or not _WORD.fullmatch(self.code):
+            raise ValueError(f"an erasure blocker code is a lower-case word, not {self.code!r}")
+
+
+@dataclass(frozen=True)
+class ErasureSubject:
+    """A kind of erasure an extension records in the erasure journal.
+
+    ``name`` is stored as the subject of the journal events. After a restore,
+    ``replay`` erases the subject of one event again and returns True, or returns
+    False when the restored data no longer holds it.
+    """
+
+    name: str
+    replay: Callable[[Session, ErasureEvent, Settings], bool]
+
+
 @dataclass(frozen=True)
 class Extension:
     """Everything one extension contributes; only ``name`` is required.
@@ -64,6 +158,18 @@ class Extension:
     ``models_module`` is imported when the extension loads, which adds its
     tables to the community metadata. ``migrations`` is the version directory
     of its Alembic branch.
+
+    The hooks below default to the community behaviour. ``signup_open`` can
+    close public signup and ``signup_gate`` decides single attempts.
+    ``account_fields`` adds fields to ``/auth/me``. ``legal_gate_exempt`` names
+    extension operations that stay usable while account notices wait for
+    acceptance. ``legal_documents`` provides the versions, declarations and
+    texts of those notices. ``erasure_blockers`` can refuse an account deletion,
+    ``before_erasure`` removes the extension's rows before the community erases
+    an account or workspace, and ``export_tables`` adds tables to the account
+    export. ``erasure_subjects`` and ``erasure_reasons`` extend the vocabulary
+    of the erasure journal. docs/EXTENSIONS.md describes when each one runs and
+    what happens when it fails.
     """
 
     name: str
@@ -73,6 +179,18 @@ class Extension:
     cli: Callable[[], Mapping[str, typer.Typer]] | None = None
     models_module: str | None = None
     migrations: Path | None = None
+    signup_open: Callable[[Session], bool] | None = None
+    signup_gate: Callable[[Session, SignupAttempt], SignupDecision] | None = None
+    account_fields: Callable[[Session, User], Mapping[str, Any]] | None = None
+    legal_gate_exempt: frozenset[tuple[str, str]] = frozenset()
+    legal_documents: LegalDocuments | None = None
+    erasure_blockers: Callable[[Session, User, Org | None], Sequence[ErasureBlocker]] | None = None
+    before_erasure: Callable[[Session, Literal["workspace", "member"], int], None] | None = None
+    export_tables: Callable[[Session, User], Mapping[str, Sequence[Mapping[str, Any]]]] | None = (
+        None
+    )
+    erasure_subjects: tuple[ErasureSubject, ...] = ()
+    erasure_reasons: frozenset[str] = frozenset()
 
 
 @lru_cache(maxsize=1)
@@ -85,7 +203,36 @@ def loaded() -> tuple[Extension, ...]:
     if not names:
         return ()
     registered = _registered()
-    return tuple(_load(name, registered.get(name, ())) for name in names)
+    found = tuple(_load(name, registered.get(name, ())) for name in names)
+    _check_together(found)
+    return found
+
+
+def legal_gate_exempt() -> frozenset[tuple[str, str]]:
+    """The operations enabled extensions exempt from the legal gate, as (METHOD, path)."""
+    return frozenset().union(*(extension.legal_gate_exempt for extension in loaded()))
+
+
+def legal_documents() -> LegalDocuments | None:
+    """The legal documents an enabled extension provides, if one does."""
+    for extension in loaded():
+        if extension.legal_documents is not None:
+            return extension.legal_documents
+    return None
+
+
+def erasure_subjects() -> dict[str, tuple[str, ErasureSubject]]:
+    """The journal subjects of enabled extensions by name, with the extension declaring each."""
+    return {
+        subject.name: (extension.name, subject)
+        for extension in loaded()
+        for subject in extension.erasure_subjects
+    }
+
+
+def erasure_reasons() -> frozenset[str]:
+    """The journal reasons enabled extensions add to the community's."""
+    return frozenset().union(*(extension.erasure_reasons for extension in loaded()))
 
 
 def _enabled_names(setting: str) -> tuple[str, ...]:
@@ -123,6 +270,7 @@ def _load(name: str, candidates: tuple[EntryPoint, ...]) -> Extension:
             f"extension {name!r} names {extension.migrations} as its migrations, "
             "which is not a directory"
         )
+    _check_hooks(extension)
     if extension.models_module is not None:
         _import_models(name, extension.models_module)
     return extension
@@ -147,6 +295,143 @@ def _create(name: str, entry: EntryPoint) -> Extension:
             "the registered and the declared name must match"
         )
     return extension
+
+
+def _check_hooks(extension: Extension) -> None:
+    """Refuse hooks of the wrong shape before anything calls them."""
+    name = extension.name
+    for hook in _CALLABLE_HOOKS:
+        value = getattr(extension, hook)
+        if value is not None and not callable(value):
+            raise ExtensionError(f"extension {name!r} sets {hook} to {value!r}, not a callable")
+        if value is not None:
+            _check_synchronous(name, hook, value)
+    if not isinstance(extension.legal_gate_exempt, frozenset):
+        raise ExtensionError(
+            f"extension {name!r} lists its legal gate exemptions as "
+            f"{type(extension.legal_gate_exempt).__name__}, not a frozenset"
+        )
+    for operation in sorted(extension.legal_gate_exempt, key=repr):
+        if not _is_operation(operation):
+            raise ExtensionError(
+                f"extension {name!r} exempts {operation!r} from the legal gate; "
+                "name each operation as (METHOD, '/path')"
+            )
+    if extension.legal_documents is not None:
+        from sixsentences_server.core.legal import LegalDocuments
+
+        if not isinstance(extension.legal_documents, LegalDocuments):
+            raise ExtensionError(
+                f"extension {name!r} provides {type(extension.legal_documents).__name__} "
+                "as its legal documents, which lacks methods of LegalDocuments"
+            )
+        for method in _LEGAL_DOCUMENT_METHODS:
+            _check_synchronous(
+                name, f"legal_documents.{method}", getattr(extension.legal_documents, method)
+            )
+    _check_erasure_vocabulary(extension)
+
+
+def _check_synchronous(name: str, hook: str, value: object) -> None:
+    """Refuse a hook that a plain call would not run to its end.
+
+    Calling an async function or a generator function only creates a coroutine
+    or a generator; the community calls hooks synchronously and would go on as
+    if the hook had done its work.
+    """
+    candidates = [value]
+    if not inspect.isroutine(value) and not inspect.isclass(value):
+        candidates.extend(
+            vars(klass)["__call__"] for klass in type(value).__mro__ if "__call__" in vars(klass)
+        )
+    for candidate in candidates:
+        if (
+            inspect.iscoroutinefunction(candidate)
+            or inspect.isasyncgenfunction(candidate)
+            or inspect.isgeneratorfunction(candidate)
+        ):
+            raise ExtensionError(
+                f"extension {name!r} sets {hook} to an async or generator function; the "
+                "community calls hooks synchronously, so it has to return its answer"
+            )
+
+
+def _is_operation(operation: object) -> bool:
+    """Whether ``operation`` is a (METHOD, '/path') pair the legal gate can compare."""
+    if not isinstance(operation, tuple) or len(operation) != 2:
+        return False
+    method, path = operation
+    return (
+        method in _METHODS
+        and isinstance(path, str)
+        and path.startswith("/")
+        and not any(character.isspace() for character in path)
+    )
+
+
+def _check_erasure_vocabulary(extension: Extension) -> None:
+    """Refuse journal subjects and reasons the journal could not store or tell apart."""
+    from sixsentences_server.ops.erasure_ledger import COMMUNITY_SUBJECTS
+
+    name = extension.name
+    if not isinstance(extension.erasure_subjects, tuple):
+        raise ExtensionError(
+            f"extension {name!r} lists its erasure subjects as "
+            f"{type(extension.erasure_subjects).__name__}, not a tuple"
+        )
+    seen: set[str] = set()
+    for subject in extension.erasure_subjects:
+        if not isinstance(subject, ErasureSubject) or not callable(subject.replay):
+            raise ExtensionError(
+                f"extension {name!r} lists {subject!r} as an erasure subject, "
+                "not an ErasureSubject with a replay callable"
+            )
+        _check_synchronous(name, f"the replay of erasure subject {subject.name!r}", subject.replay)
+        if not isinstance(subject.name, str) or not _WORD.fullmatch(subject.name):
+            raise ExtensionError(
+                f"extension {name!r} names an erasure subject {subject.name!r}; "
+                "use a lower-case word of letters, digits and underscores"
+            )
+        if subject.name in COMMUNITY_SUBJECTS:
+            raise ExtensionError(
+                f"extension {name!r} declares the erasure subject {subject.name!r}, "
+                "which the community already uses"
+            )
+        if subject.name in seen:
+            raise ExtensionError(
+                f"extension {name!r} declares the erasure subject {subject.name!r} twice"
+            )
+        seen.add(subject.name)
+    if not isinstance(extension.erasure_reasons, frozenset):
+        raise ExtensionError(
+            f"extension {name!r} lists its erasure reasons as "
+            f"{type(extension.erasure_reasons).__name__}, not a frozenset"
+        )
+    for reason in sorted(extension.erasure_reasons, key=repr):
+        if not isinstance(reason, str) or not _WORD.fullmatch(reason):
+            raise ExtensionError(
+                f"extension {name!r} names an erasure reason {reason!r}; "
+                "use a lower-case word of letters, digits and underscores"
+            )
+
+
+def _check_together(found: tuple[Extension, ...]) -> None:
+    """Refuse a second provider of the legal documents and a journal subject taken twice."""
+    providers = [extension.name for extension in found if extension.legal_documents is not None]
+    if len(providers) > 1:
+        raise ExtensionError(
+            f"extensions {', '.join(repr(name) for name in providers)} all provide the "
+            "legal documents; enable only one of them"
+        )
+    owners: dict[str, str] = {}
+    for extension in found:
+        for subject in extension.erasure_subjects:
+            if subject.name in owners:
+                raise ExtensionError(
+                    f"extension {extension.name!r} declares the erasure subject "
+                    f"{subject.name!r}, which extension {owners[subject.name]!r} already declares"
+                )
+            owners[subject.name] = extension.name
 
 
 def _import_models(name: str, module: str) -> None:

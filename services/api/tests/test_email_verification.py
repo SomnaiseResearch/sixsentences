@@ -13,7 +13,7 @@ from sixsentences_server.api.platform.privacy import _cleanup_expired_unverified
 from sixsentences_server.config import Settings
 from sixsentences_server.core.auth import provision_owner
 from sixsentences_server.core.db import User, db_session
-from sixsentences_server.core.legal import CURRENT_PRIVACY_VERSION, CURRENT_TERMS_VERSION
+from sixsentences_server.core.legal import DEFAULT_PRIVACY_VERSION, DEFAULT_TERMS_VERSION
 from sixsentences_server.mail.templates import RenderedEmail
 
 
@@ -216,9 +216,9 @@ def test_recorded_acceptance_keeps_the_versions_the_account_agreed_to(
         "name": "Ada",
         "age_requirement_confirmed": True,
         "terms_accepted": True,
-        "terms_version": CURRENT_TERMS_VERSION,
+        "terms_version": DEFAULT_TERMS_VERSION,
         "privacy_acknowledged": True,
-        "privacy_version": CURRENT_PRIVACY_VERSION,
+        "privacy_version": DEFAULT_PRIVACY_VERSION,
     }
 
     created = client.post("/auth/register", json=acceptance)
@@ -227,8 +227,8 @@ def test_recorded_acceptance_keeps_the_versions_the_account_agreed_to(
     with db_session() as session:
         user = session.scalar(select(User).where(User.email == "consenting@example.org"))
     assert user is not None
-    assert user.terms_version == CURRENT_TERMS_VERSION
-    assert user.privacy_version == CURRENT_PRIVACY_VERSION
+    assert user.terms_version == DEFAULT_TERMS_VERSION
+    assert user.privacy_version == DEFAULT_PRIVACY_VERSION
     assert user.terms_accepted_at is not None
 
     stale = client.post(

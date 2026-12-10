@@ -15,7 +15,11 @@ from sixsentences_server.api.gateway import DEPLOYABLES, all_deployables
 from sixsentences_server.api.services import create_deployable_app
 from sixsentences_server.extensions import ExtensionError
 
-NOTES = {("GET", "/sample/notes"), ("POST", "/sample/notes")}
+SAMPLE_ROUTES = {
+    ("GET", "/sample/notes"),
+    ("POST", "/sample/notes"),
+    ("POST", "/sample/contacts"),
+}
 GREETING = ("GET", "/auth/sample-greeting")
 HEALTH = {("GET", "/health"), ("GET", "/health/ready")}
 
@@ -69,11 +73,11 @@ def test_extension_routes_are_served_only_by_the_deployable_they_name(sample: ob
     served = {name: _operations(create_deployable_app(name)) for name in all_deployables()}
 
     assert set(served) == {*DEPLOYABLES, "sample"}
-    assert served["sample"] == HEALTH | NOTES
+    assert served["sample"] == HEALTH | SAMPLE_ROUTES
     assert GREETING in served["identity"]
     for name, operations in served.items():
         if name != "sample":
-            assert not operations & NOTES, name
+            assert not operations & SAMPLE_ROUTES, name
         if name != "identity":
             assert GREETING not in operations, name
 

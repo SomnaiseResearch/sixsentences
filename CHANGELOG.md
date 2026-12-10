@@ -116,6 +116,29 @@ equivalents for Python package metadata.
   loaded: routes, gateway table and migrations are unchanged, and the CLI only gains
   `db upgrade`. `docs/EXTENSIONS.md` explains how to write, register, enable and
   test an extension.
+- Identity and privacy hooks for extensions. `signup_open` can close public signup
+  and `signup_gate` refuses or admits single password and Google signups;
+  `account_fields` adds fields to `/auth/me`; `legal_gate_exempt` keeps extension
+  operations usable while account notices wait for acceptance; `legal_documents`
+  provides the notice versions, the agreement's document id, the declarations and
+  the full document content stored with each acceptance, and an optional marketing
+  consent; `erasure_blockers` can refuse an account deletion with 409 or 503 before
+  anything is journaled; `before_erasure` erases an extension's rows in the same
+  transaction as the account or workspace, before the erasure is journaled;
+  `export_tables` adds tables to the account export; `erasure_subjects` and
+  `erasure_reasons` extend the erasure journal, whose extension records are signed
+  and chained like community records and replayed after a restore. Hooks run
+  synchronously in the order of `SIX_EXTENSIONS`, and an async or generator hook
+  stops startup. Gates fail closed and log only the extension and the exception
+  type; hooks that add or remove data stop the request with an error that names
+  the extension instead of losing data. A journal record of an extension that is
+  no longer enabled keeps erasures and verification working and is named in a
+  startup warning; only a replay refuses it, before it changes anything.
+  `extension_api` exports the new types and the journal functions, and its
+  contract test pins them. Without `SIX_EXTENSIONS` every response, status code and
+  stored row stays the same apart from the versions `GET /auth/signup-status` now
+  names, and a test pins that for signup, sign-in, `/auth/me`, the legal gate,
+  export, erasure and replay.
 
 ### Changed
 
@@ -213,6 +236,21 @@ equivalents for Python package metadata.
 - Behind another reverse proxy the API rate limited all clients as one, because the gateway
   replaced the forwarded client address with the proxy's. `SIX_TRUSTED_PROXIES` names the
   proxies whose forwarded address the gateway keeps; unset, client-sent headers stay ignored.
+- The API checks account notices against `SIX_TERMS_VERSION`, `SIX_PRIVACY_VERSION`
+  and `SIX_DPA_VERSION` instead of the fixed `community-operator-v1`, and
+  `GET /auth/signup-status` names the versions in use, which the web client now
+  sends at signup instead of the values built into its image; a deployment that
+  published other versions could not register anyone while acceptance was enforced.
+  Compose passes the three values to every API service, and unset values keep
+  `community-operator-v1`. A version has at most 32 characters, the length the
+  account columns store: the API refuses to start with a longer one, and the
+  preflight and the web image build now say so before that. Upgrading: accounts
+  recorded `community-operator-v1` whatever these variables said, so a deployment
+  that set them to other values asks every account to accept again (HTTP 428 while
+  `SIX_ENFORCE_LEGAL_ACCEPTANCE` is on, for the agreement until each workspace's
+  owner accepts). Set them to `community-operator-v1` to keep the recorded
+  acceptances; API processes log a warning at startup while most accounts hold
+  another version than the one in use.
 - The web test suite passes on machines with a German or other non-English locale; the
   writer selection test expected the English thousands separator.
 - Point the self-hosting commands at the services topology. The guides still ran
