@@ -12,6 +12,7 @@ import {
   CircleDot,
   FileText,
   Loader2,
+  Lock,
   Radio,
   RefreshCcw,
   Route,
@@ -29,6 +30,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
+import { LockedFeatureError, useFeatureLocks } from "@/extensions/features";
 import { claimedByExtension } from "@/extensions/registry";
 import { useModels } from "@/hooks/queries";
 import { api } from "@/lib/api";
@@ -60,6 +62,7 @@ export default function LivingResearchPanel({ runId }: { runId: number }) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const { data: modelCatalog, isPending: modelCatalogPending } = useModels();
+  const lock = useFeatureLocks()("living-reviews");
   const { data, isLoading } = useQuery({
     queryKey: ["living-workspace", runId],
     queryFn: () => api.livingWorkspace(runId),
@@ -99,6 +102,10 @@ export default function LivingResearchPanel({ runId }: { runId: number }) {
             : "PubMed is not available on this deployment.",
         );
       }
+      if (lock && settings.enabled) {
+        lock.request("Living research");
+        throw new LockedFeatureError("living-reviews");
+      }
       return api.updateLivingSettings(runId, {
         enabled: settings.enabled,
         cadence: settings.cadence,
@@ -126,18 +133,26 @@ export default function LivingResearchPanel({ runId }: { runId: number }) {
       void queryClient.invalidateQueries({ queryKey: ["run", String(runId)] });
     },
     onError: (error) => {
+      if (error instanceof LockedFeatureError) return;
       if (claimedByExtension(error)) return;
       toast.error(error instanceof Error ? error.message : "Settings could not be saved.");
     },
   });
   const refresh = useMutation({
-    mutationFn: (scope: "delta" | "full") => api.refreshLiving(runId, scope),
+    mutationFn: (scope: "delta" | "full") => {
+      if (lock) {
+        lock.request("Living research");
+        throw new LockedFeatureError("living-reviews");
+      }
+      return api.refreshLiving(runId, scope);
+    },
     onSuccess: (result) => {
       toast.success("A versioned evidence refresh has started.");
       void invalidate();
       router.push(`/r/${result.public_id}`);
     },
     onError: (error) => {
+      if (error instanceof LockedFeatureError) return;
       if (claimedByExtension(error)) return;
       toast.error(error instanceof Error ? error.message : "Refresh could not start.");
     },
@@ -209,12 +224,23 @@ export default function LivingResearchPanel({ runId }: { runId: number }) {
             </div>
           </div>
           <div className="flex items-center gap-3">
+            {lock ? (
+              <span className="hidden items-center gap-1.5 text-[0.65625rem] text-muted-foreground sm:flex">
+                <Lock className="size-3" /> {lock.badge} feature
+              </span>
+            ) : null}
             <span className="text-[0.6875rem] font-medium">
               {settings.enabled ? "Enabled" : "Disabled"}
             </span>
             <Switch
               checked={settings.enabled}
-              onCheckedChange={(enabled) => update({ enabled })}
+              onCheckedChange={(enabled) => {
+                if (enabled && lock) {
+                  lock.request("Living research");
+                  return;
+                }
+                update({ enabled });
+              }}
             />
           </div>
         </div>

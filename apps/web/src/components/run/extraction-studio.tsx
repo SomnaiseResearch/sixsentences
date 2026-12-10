@@ -10,6 +10,7 @@ import {
   ChevronRight,
   FileDown,
   Loader2,
+  Lock,
   PencilLine,
   Plus,
   RefreshCcw,
@@ -51,6 +52,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { useFeatureLocks } from "@/extensions/features";
 import { api, downloadRunAsset } from "@/lib/api";
 import type { EvidenceCell, EvidenceRow, EvidenceTable } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -132,6 +134,7 @@ function cellTone(cell: EvidenceCell | undefined): string {
 
 export default function ExtractionStudio({ runId }: { runId: number }) {
   const queryClient = useQueryClient();
+  const extractionLock = useFeatureLocks()("evidence-extraction");
   const { data: table, isLoading } = useQuery({
     queryKey: ["extraction", runId],
     queryFn: () => api.extraction(runId),
@@ -211,6 +214,10 @@ export default function ExtractionStudio({ runId }: { runId: number }) {
   });
   function requestExtraction(reextractAll = false) {
     if (!table || isRunning || extract.isPending) return;
+    if (extractionLock) {
+      extractionLock.request("Evidence extraction");
+      return;
+    }
     if (reextractAll) {
       setReextractOpen(true);
       return;
@@ -219,6 +226,10 @@ export default function ExtractionStudio({ runId }: { runId: number }) {
   }
   function confirmReextraction() {
     if (!reextractOpen || !table || isRunning || extract.isPending) return;
+    if (extractionLock) {
+      extractionLock.request("Evidence extraction");
+      return;
+    }
     extract.mutate(true);
   }
   const review = useMutation({
@@ -357,6 +368,8 @@ export default function ExtractionStudio({ runId }: { runId: number }) {
           >
             {extract.isPending || isRunning ? (
               <Loader2 className="size-3.5 animate-spin" />
+            ) : extractionLock ? (
+              <Lock className="size-3.5" />
             ) : table.status === "none" ? (
               <Table2 className="size-3.5" />
             ) : (
@@ -716,7 +729,7 @@ export default function ExtractionStudio({ runId }: { runId: number }) {
           <AlertDialogFooter>
             <AlertDialogCancel>Keep current results</AlertDialogCancel>
             <AlertDialogAction
-              disabled={extract.isPending || isRunning}
+              disabled={extract.isPending || isRunning || Boolean(extractionLock)}
               onClick={confirmReextraction}
             >
               Re-extract all

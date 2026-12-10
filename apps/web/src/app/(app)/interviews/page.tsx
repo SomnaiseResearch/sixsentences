@@ -64,6 +64,8 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { ExtensionSlot } from "@/extensions/components";
+import { LockedFeatureError, useFeatureLocks } from "@/extensions/features";
 import { useProjects } from "@/hooks/queries";
 import { track } from "@/lib/analytics";
 import { api, fileToBase64 } from "@/lib/api";
@@ -379,7 +381,14 @@ export default function InterviewsPage() {
   const [studyLanguage, setStudyLanguage] = useState<"de" | "en">("de");
 
   const { data: projects } = useProjects();
-  const openStudyCreator = () => setStudyOpen(true);
+  const studiesLock = useFeatureLocks()("interview-studies");
+  const openStudyCreator = () => {
+    if (studiesLock) {
+      studiesLock.request("AI interview studies");
+      return;
+    }
+    setStudyOpen(true);
+  };
   const [projectFilter, setProjectFilter] = useState<ProjectFilter>("all");
   useEffect(() => {
     const stored = localStorage.getItem(PROJECT_FILTER_KEY);
@@ -501,12 +510,17 @@ export default function InterviewsPage() {
     queryFn: api.voiceStudies,
   });
   const createStudy = useMutation({
-    mutationFn: () =>
-      api.voiceStudyCreate(
+    mutationFn: () => {
+      if (studiesLock) {
+        studiesLock.request("AI interview studies");
+        throw new LockedFeatureError("interview-studies");
+      }
+      return api.voiceStudyCreate(
         studyTitle.trim(),
         studyLanguage,
         activeProjectId ?? undefined,
-      ),
+      );
+    },
     onSuccess: (created: VoiceStudy) => {
       track("study_created", { language: studyLanguage });
       setStudyOpen(false);
@@ -514,8 +528,10 @@ export default function InterviewsPage() {
       void queryClient.invalidateQueries({ queryKey: ["voice-studies"] });
       router.push(`/interviews/studies/${created.id}`);
     },
-    onError: (error) =>
-      toast.error(error instanceof Error ? error.message : "Could not create the study."),
+    onError: (error) => {
+      if (error instanceof LockedFeatureError) return;
+      toast.error(error instanceof Error ? error.message : "Could not create the study.");
+    },
   });
   const removeStudy = useMutation({
     mutationFn: (id: string) => api.voiceStudyDelete(id),
@@ -709,6 +725,7 @@ export default function InterviewsPage() {
                 <Laptop className="size-4" />
                 {german ? "Verbundene Geräte" : "Connected devices"}
               </Button>
+              <ExtensionSlot name="desktop-client-entry" sessionPurpose="conversation" />
             </div>
           )}
         </header>
@@ -1135,6 +1152,10 @@ export default function InterviewsPage() {
       <Dialog
         open={studyOpen}
         onOpenChange={(open) => {
+          if (open && studiesLock) {
+            studiesLock.request("AI interview studies");
+            return;
+          }
           setStudyOpen(open);
           if (!open) setStudyTitle("");
         }}
@@ -1171,7 +1192,7 @@ export default function InterviewsPage() {
           </div>
           <Button
             className="rounded-full"
-            disabled={!studyTitle.trim() || createStudy.isPending}
+            disabled={Boolean(studiesLock) || !studyTitle.trim() || createStudy.isPending}
             onClick={() => createStudy.mutate()}
           >
             {createStudy.isPending ? (

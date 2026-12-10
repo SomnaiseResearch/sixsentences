@@ -12,6 +12,7 @@ import {
 import { useRouter } from "next/navigation";
 import type { QueryClient } from "@tanstack/react-query";
 
+import { signOutStorage } from "@/extensions/registry";
 import {
   ApiError,
   api,
@@ -70,6 +71,25 @@ function clearMatchingStorageEntries(
   }
 }
 
+/**
+ * Removes the storage entries extensions name for the auth boundary. The
+ * registry is read when an identity changes, after every module has loaded,
+ * because extension modules may import this one.
+ */
+function clearExtensionStorage(): void {
+  for (const [storage, entries] of [
+    [() => window.sessionStorage, signOutStorage.session],
+    [() => window.localStorage, signOutStorage.local],
+  ] as const) {
+    if (entries.keys.length === 0 && entries.prefixes.length === 0) continue;
+    try {
+      clearMatchingStorageEntries(storage(), new Set(entries.keys), entries.prefixes);
+    } catch {
+      continue;
+    }
+  }
+}
+
 export function AuthProvider({
   children,
   queryClient,
@@ -107,6 +127,7 @@ export function AuthProvider({
         // Some hardened browser contexts disable local storage; the Query
         // cache and mounted components are still cleared below.
       }
+      clearExtensionStorage();
       window.dispatchEvent(new Event("six:auth-boundary"));
     }
     queryClient.clear();

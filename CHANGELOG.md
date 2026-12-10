@@ -10,6 +10,31 @@ equivalents for Python package metadata.
 
 ### Added
 
+- Web extension points for deployments that grant or distribute more than the
+  community app: `features` locks named features in the interface (18 neutral
+  feature names cover the review setup, extraction, living reviews, reference
+  managers, API keys, webhooks, team members, Visual Lab, Data Hub charts,
+  manuscript imports, projects and the writing assistant, and interview
+  studies); locked controls show the extension's badge and call its `request`
+  instead of the API, and `useFeatureLocks` from `@/extensions/features` reads
+  the locks. `registrationFields` adds checkboxes to the registration page whose
+  answers join the request, `signOutStorage` names browser storage cleared at
+  the auth boundary, `modelPicker.showLockedModels` lists locked models
+  disabled, `tourSteps` adds product tour steps after a community step, and
+  `errorMessages` gives user-facing text for stable error codes of the
+  deployment's API (never for 401 and 403). New replaceable slots:
+  `login-signup-closed`, `user-menu-role`, `user-menu-feedback`,
+  `desktop-client-intro`, `desktop-client-dialog-header` and
+  `capture-install-description`; new slots: `desktop-client-entry`,
+  `desktop-client-actions`, `desktop-client-setup`, `desktop-client-start` and
+  `capture-install`. Slots and replacements at the desktop client places
+  receive the client the API offers and the session purpose, and the desktop
+  client dialog also opens on the event `six:open-desktop-client-setup`. The web
+  Dockerfile takes public build settings of an extension in
+  `SIX_WEB_EXTENSION_PUBLIC_ENV` (`NEXT_PUBLIC_EXTENSION_<NAME>=<value>` pairs,
+  validated by `scripts/web-extension-public-env.mjs` and passed only to the
+  build). Without an extension every page renders as before; the sample overlay
+  uses every new contribution.
 - `six-community doctor` reports `stored files`: document files, manuscript files and the
   folders of interviews, figures, datasets and templates that no record owns any more,
   and erasures that could not remove their files. It counts them without opening or

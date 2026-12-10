@@ -15,9 +15,22 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
+import { ExtensionReplaceableSlot, ExtensionSlot } from "@/extensions/components";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { formatDate } from "@/lib/format";
+
+/** How a community deployment gets Browser Capture; a deployment that publishes it may describe the dialog instead. */
+function CaptureBuildHint() {
+  const { me } = useAuth();
+  return (
+    <>
+      {me?.language === "de"
+        ? "Verwalte die widerrufbaren Zugänge von Browser Capture. Baue die Erweiterung deployment-spezifisch aus apps/browser-extension."
+        : "Manage revocable Browser Capture access. Build the deployment-specific extension from apps/browser-extension."}
+    </>
+  );
+}
 
 export function BrowserCaptureDevices() {
   const { me } = useAuth();
@@ -58,12 +71,11 @@ export function BrowserCaptureDevices() {
         <DialogHeader>
           <DialogTitle>{german ? "Verbundene Browser" : "Connected browsers"}</DialogTitle>
           <DialogDescription>
-            {german
-              ? "Verwalte die widerrufbaren Zugänge von Browser Capture. Baue die Erweiterung deployment-spezifisch aus apps/browser-extension."
-              : "Manage revocable Browser Capture access. Build the deployment-specific extension from apps/browser-extension."}
+            <ExtensionReplaceableSlot name="capture-install-description" fallback={CaptureBuildHint} />
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-2">
+          <ExtensionSlot name="capture-install" />
           {devices.isLoading ? (
             <div className="grid min-h-24 place-items-center"><Loader2 className="size-4 animate-spin text-moss" /></div>
           ) : (devices.data?.devices.length ?? 0) === 0 ? (

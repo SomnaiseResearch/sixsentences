@@ -46,6 +46,8 @@ import {
   ListPlus,
   ListTree,
   Loader2,
+  Lock,
+  LockKeyhole,
   Mic2,
   Pencil,
   PanelLeftClose,
@@ -132,6 +134,7 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { Textarea } from "@/components/ui/textarea";
+import { type FeatureLock, useFeatureLocks } from "@/extensions/features";
 import { useRuns } from "@/hooks/queries";
 import { useDurableSpecialistTurn } from "@/hooks/use-durable-specialist-turn";
 import {
@@ -339,6 +342,7 @@ function SourceList({ docId, onInsert }: { docId: string; onInsert: (key: string
     deleteInFlightRef.current = false;
     setDeleteTarget(null);
   }, [docId]);
+  const sourceImportLock = useFeatureLocks()("manuscript-imports");
   const inputRef = useRef<HTMLInputElement>(null);
   const { data: sources } = useQuery({
     queryKey: ["writer-sources", docId],
@@ -386,13 +390,19 @@ function SourceList({ docId, onInsert }: { docId: string; onInsert: (key: string
       />
       <button
         type="button"
-        onClick={() => inputRef.current?.click()}
+        onClick={() =>
+          sourceImportLock
+            ? sourceImportLock.request("Manuscript source uploads")
+            : inputRef.current?.click()
+        }
         disabled={upload.isPending}
         className="flex w-full cursor-pointer items-center gap-3 rounded-2xl border border-dashed border-border bg-secondary/35 p-3 text-left transition-colors hover:border-moss/50 disabled:cursor-wait"
       >
         <div className="grid size-9 shrink-0 place-items-center rounded-xl bg-card">
           {upload.isPending ? (
             <Loader2 className="size-4 animate-spin text-moss" />
+          ) : sourceImportLock ? (
+            <Lock className="size-4 text-moss" />
           ) : (
             <FilePlus2 className="size-4 text-moss" />
           )}
@@ -400,6 +410,11 @@ function SourceList({ docId, onInsert }: { docId: string; onInsert: (key: string
         <div>
           <p className="text-[0.78125rem] font-medium text-foreground">
             Add your own sources
+            {sourceImportLock ? (
+              <span className="ml-2 font-mono text-[0.5625rem] uppercase tracking-[0.18em] text-muted-foreground">
+                {sourceImportLock.badge}
+              </span>
+            ) : null}
           </p>
           <p className="mt-0.5 text-[0.65625rem] text-muted-foreground">PDF, BibTeX or RIS</p>
         </div>
@@ -2984,6 +2999,33 @@ function WriterChat({
 
 /* ---------- the page ---------- */
 
+/** Takes the place of the writing assistant while an extension locks it. */
+function WriterChatLocked({ lock }: { lock: FeatureLock }) {
+  return (
+    <div className="flex min-h-0 flex-1 items-center justify-center p-8">
+      <div className="max-w-sm rounded-3xl border border-moss/20 bg-accent/30 p-6 text-center">
+        <span className="mx-auto grid size-10 place-items-center rounded-2xl bg-card text-moss shadow-sm">
+          <LockKeyhole className="size-4.5" />
+        </span>
+        <h2 className="font-display mt-4 text-[1.35rem] font-normal text-foreground">
+          Research aware writing assistant
+        </h2>
+        {lock.notice ? (
+          <p className="mt-2 text-[0.78125rem] leading-relaxed text-muted-foreground">{lock.notice}</p>
+        ) : null}
+        <Button
+          type="button"
+          variant="outline"
+          onClick={() => lock.request("The manuscript writing assistant")}
+          className="mt-4 rounded-full"
+        >
+          <Lock className="size-3.5" /> Unlock with {lock.badge}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 function WriterChatReadOnly({ role }: { role: string }) {
   return (
     <div className="flex min-h-0 flex-1 items-center justify-center p-8">
@@ -3374,6 +3416,9 @@ export default function WriterEditorPage() {
   const docId = params.id;
   const queryClient = useQueryClient();
   const { setActiveProjectId } = useActiveProject();
+  const featureLock = useFeatureLocks();
+  const projectFilesLock = featureLock("manuscript-projects");
+  const assistantLock = featureLock("writing-assistant");
   const editorRef = useRef<ReactCodeMirrorRef>(null);
   const { open: sidebarOpen } = useSidebarUi();
 
@@ -3800,6 +3845,10 @@ export default function WriterEditorPage() {
   }, []);
   const askAiAboutComment = useCallback(
     (comment: WriterComment) => {
+      if (assistantLock) {
+        assistantLock.request("Addressing manuscript comments with AI");
+        return;
+      }
       const quoteContext = comment.quote
         ? ` It is anchored to this PDF passage: "${comment.quote}".`
         : "";
@@ -3816,7 +3865,7 @@ export default function WriterEditorPage() {
       });
       setMobilePane("agent");
     },
-    [],
+    [assistantLock],
   );
 
   // auto compile: every settled autosave triggers a build, so the preview
@@ -4534,6 +4583,10 @@ export default function WriterEditorPage() {
       toast.error(error instanceof Error ? error.message : "Could not create file."),
   });
   const createExtraFile = () => {
+    if (projectFilesLock) {
+      projectFilesLock.request("Multi-file manuscript projects");
+      return;
+    }
     createProjectFile.mutate();
   };
   const deleteProjectFile = useMutation({
@@ -5486,7 +5539,9 @@ export default function WriterEditorPage() {
               : mobilePane === "agent" ? "flex" : "hidden",
           )}
         >
-          {!canEdit ? (
+          {assistantLock ? (
+            <WriterChatLocked lock={assistantLock} />
+          ) : !canEdit ? (
             <WriterChatReadOnly role={accessRole} />
           ) : (
             <WriterChat

@@ -13,6 +13,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { ExtensionReplaceableSlot } from "@/extensions/components";
 import { api, ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useFirstRunSetup } from "@/lib/first-run-setup";
@@ -25,6 +26,11 @@ function postLoginDestination(): string {
   const requested = new URLSearchParams(window.location.search).get("next");
   const safe = safeAgentArtifactHref(requested);
   return safe.startsWith("/") ? safe : "/";
+}
+
+/** How a visitor gets an account while registration is closed; a deployment may say this differently. */
+function OperatorAccessHint() {
+  return <>Ask your workspace operator for access.</>;
 }
 
 export default function LoginPage() {
@@ -285,8 +291,8 @@ export default function LoginPage() {
         </p>
       ) : !challenge ? (
         <p className="rise rise-3 mt-8 text-center text-[0.875rem] text-muted-foreground">
-          New registrations are currently closed. Ask your workspace operator for
-          access.
+          New registrations are currently closed.{" "}
+          <ExtensionReplaceableSlot name="login-signup-closed" fallback={OperatorAccessHint} />
         </p>
       ) : null}
     </AuthShell>

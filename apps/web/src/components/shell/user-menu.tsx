@@ -22,8 +22,31 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { ExtensionSlot } from "@/extensions/components";
+import { ExtensionReplaceableSlot, ExtensionSlot } from "@/extensions/components";
 import { useAuth } from "@/lib/auth";
+
+/** Where the community collects ideas and feedback; a deployment may offer its own place instead. */
+function FeedbackLink() {
+  const { me } = useAuth();
+  const isGerman = me?.language === "de";
+  return (
+    <DropdownMenuItem asChild>
+      <a
+        href="https://github.com/SomnaiseResearch/sixsentences/issues"
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        <Lightbulb className="size-4" /> {isGerman ? "Ideen auf GitHub" : "Ideas on GitHub"}
+      </a>
+    </DropdownMenuItem>
+  );
+}
+
+/** The role of the signed-in account, as the user-menu button shows it. */
+function AccountRole() {
+  const { me } = useAuth();
+  return <>{me?.role}</>;
+}
 
 export default function UserMenu({
   onOpenSettings,
@@ -47,7 +70,7 @@ export default function UserMenu({
             {me.email}
           </span>
           <span className="block truncate text-[0.6875rem] text-muted-foreground">
-            {me.role}
+            <ExtensionReplaceableSlot name="user-menu-role" fallback={AccountRole} />
             <ExtensionSlot name="user-menu-subtitle" />
           </span>
         </span>
@@ -79,15 +102,7 @@ export default function UserMenu({
             <BookOpen className="size-4" /> {isGerman ? "API-Dokumentation" : "API documentation"}
           </Link>
         </DropdownMenuItem>
-        <DropdownMenuItem asChild>
-          <a
-            href="https://github.com/SomnaiseResearch/sixsentences/issues"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Lightbulb className="size-4" /> {isGerman ? "Ideen auf GitHub" : "Ideas on GitHub"}
-          </a>
-        </DropdownMenuItem>
+        <ExtensionReplaceableSlot name="user-menu-feedback" fallback={FeedbackLink} />
         <DropdownMenuSeparator />
         <DropdownMenuItem variant="destructive" onSelect={signOut}>
           <LogOut className="size-4" /> {isGerman ? "Abmelden" : "Sign out"}

@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Loader2, Plus, Trash2, Webhook } from "lucide-react";
+import { Loader2, Lock, Plus, Trash2, Webhook } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
@@ -10,6 +10,7 @@ import { SecretReveal, SettingsSection } from "@/components/settings/settings-se
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { useFeatureLocks } from "@/extensions/features";
 import { useWebhooks } from "@/hooks/queries";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
@@ -44,6 +45,7 @@ export default function WebhookSettings() {
   const [selectedEvents, setSelectedEvents] = useState<string[]>([]);
   const [revealed, setRevealed] = useState<string | null>(null);
   const [removeWebhookTarget, setRemoveWebhookTarget] = useState<{ id: number; url: string } | null>(null);
+  const lock = useFeatureLocks()("webhooks");
   const create = useMutation({
     mutationFn: () => api.createWebhook(url.trim(), selectedEvents),
     onSuccess: (result) => {
@@ -109,7 +111,8 @@ export default function WebhookSettings() {
           className="space-y-2.5"
           onSubmit={(event) => {
             event.preventDefault();
-            if (ready) create.mutate();
+            if (lock) lock.request("Webhooks");
+            else if (ready) create.mutate();
           }}
         >
           <div className="space-y-1.5">
@@ -121,6 +124,7 @@ export default function WebhookSettings() {
               placeholder="https://example.org/hooks/sixsentences"
               className="h-9 rounded-lg font-mono text-[0.78125rem]"
               value={url}
+              disabled={Boolean(lock)}
               onChange={(event) => setUrl(event.target.value)}
             />
           </div>
@@ -133,6 +137,7 @@ export default function WebhookSettings() {
                   type="button"
                   title={isGerman ? event.hint.de : event.hint.en}
                   aria-pressed={active}
+                  disabled={Boolean(lock)}
                   onClick={() =>
                     setSelectedEvents((current) =>
                       active ? current.filter((name) => name !== event.name) : [...current, event.name])}
@@ -151,9 +156,17 @@ export default function WebhookSettings() {
           <p className="text-[0.6875rem] text-muted-foreground">
             {isGerman ? "Ohne Auswahl werden alle Ereignisse gesendet." : "With no event selected, every event is sent."}
           </p>
-          <Button type="submit" size="sm" className="rounded-full" disabled={!ready}>
-            {create.isPending ? <Loader2 className="size-3.5 animate-spin" /> : <Webhook className="size-3.5" />}
-            {isGerman ? "Webhook erstellen" : "Create webhook"}
+          <Button type="submit" size="sm" className="rounded-full" disabled={lock ? false : !ready}>
+            {create.isPending ? (
+              <Loader2 className="size-3.5 animate-spin" />
+            ) : lock ? (
+              <Lock className="size-3.5" />
+            ) : (
+              <Webhook className="size-3.5" />
+            )}
+            {lock
+              ? `${lock.badge} · ${isGerman ? "Webhook erstellen" : "Create webhook"}`
+              : isGerman ? "Webhook erstellen" : "Create webhook"}
           </Button>
         </form>
       </SettingsSection>

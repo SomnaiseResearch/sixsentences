@@ -3,22 +3,32 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
+import { DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
+import { useExtensionAccount } from "@/extensions/account";
 import { closeSettings, openSettings } from "@/extensions/actions";
-import type { ExtensionReplacementProps } from "@/extensions/types";
+import type {
+  ExtensionFeature,
+  ExtensionFeatureLock,
+  ExtensionReplacementProps,
+  ExtensionSlotProps,
+} from "@/extensions/types";
 import { apiRequest } from "@/lib/api";
 
-import { useSampleLog } from "./log";
+import { isSampleRestricted } from "./account";
+import { recordSample, useSampleLog } from "./log";
 
 /** Marks one contribution so end-to-end checks can find it in its slot. */
 function Marker({ name, children }: { name: string; children: string }) {
   return <span data-sample={name}>{children}</span>;
 }
 
-/** A sidebar footer entry that opens the sample usage tab, like a meter would. */
+/** A sidebar footer entry that opens the sample usage tab, like a meter would; the sample tour step points at it. */
 export function SampleFooter() {
   return (
     <button
       type="button"
+      data-tour="sample-meter"
       onClick={() => openSettings("ext:sample-usage")}
       className="block w-full px-2 pb-1 text-left text-[0.6875rem] text-muted-foreground"
     >
@@ -104,6 +114,112 @@ export function SampleActivity({ className }: ExtensionReplacementProps) {
   );
 }
 
+/** Takes the place of the sign-in hint while registration is closed. */
+export function SampleSignupHelp({ className }: ExtensionReplacementProps) {
+  return (
+    <a href="/sample" className={className}>
+      <Marker name="login-signup-closed">Request sample access</Marker>
+    </a>
+  );
+}
+
+/** Takes the place of the role in the user-menu button. */
+export function SampleRole() {
+  return <Marker name="user-menu-role">Sample role</Marker>;
+}
+
+/** Takes the place of the community feedback entry in the user menu. */
+export function SampleFeedback() {
+  return (
+    <DropdownMenuItem asChild>
+      <a href="/sample">
+        <Marker name="user-menu-feedback">Sample ideas</Marker>
+      </a>
+    </DropdownMenuItem>
+  );
+}
+
+/** Explains the empty live sessions view with the desktop client the API offers. */
+export function SampleDesktopIntro({ className, sessionPurpose, desktopClient }: ExtensionReplacementProps) {
+  return (
+    <p className={className}>
+      <Marker name="desktop-client-intro">Sample desktop client</Marker>{" "}
+      <span data-sample="desktop-client-purpose">{sessionPurpose ?? "all"}</span>{" "}
+      <span data-sample="desktop-client-download">{desktopClient?.download_url ?? "none"}</span>
+    </p>
+  );
+}
+
+/** Opens the desktop client dialog for its setup guide. */
+export function SampleDesktopEntry() {
+  return (
+    <button
+      type="button"
+      className="underline underline-offset-4"
+      onClick={() => window.dispatchEvent(new CustomEvent("six:open-desktop-client-setup"))}
+    >
+      <Marker name="desktop-client-entry">Set up the sample client</Marker>
+    </button>
+  );
+}
+
+export function SampleDesktopActions({ desktopClient }: ExtensionSlotProps) {
+  return <Marker name="desktop-client-actions">{desktopClient?.status === "available" ? "Sample download" : "Sample client unavailable"}</Marker>;
+}
+
+export function SampleDesktopDialogHeader() {
+  return (
+    <DialogHeader>
+      <DialogTitle>
+        <Marker name="desktop-client-dialog-header">Set up the sample client</Marker>
+      </DialogTitle>
+      <DialogDescription>Install it, then connect this computer.</DialogDescription>
+    </DialogHeader>
+  );
+}
+
+export function SampleDesktopSetup() {
+  return (
+    <ol className="list-inside list-decimal text-sm">
+      <li>
+        <Marker name="desktop-client-setup">Sample setup step</Marker>
+      </li>
+    </ol>
+  );
+}
+
+export function SampleDesktopStart({ desktopClient }: ExtensionSlotProps) {
+  return <Marker name="desktop-client-start">{desktopClient ? "Sample client for brainstorms" : "Sample client unknown"}</Marker>;
+}
+
+export function SampleCaptureDescription() {
+  return <Marker name="capture-install-description">Sample browsers connected here</Marker>;
+}
+
+export function SampleCaptureInstall() {
+  return (
+    <div className="rounded-2xl border border-border p-4 text-sm">
+      <Marker name="capture-install">Install the sample capture</Marker>
+    </div>
+  );
+}
+
+const SAMPLE_LOCK: ExtensionFeatureLock = {
+  badge: { en: "Sample tier", de: "Beispielstufe" },
+  notice: { en: "Sample features unlock on the sample tier.", de: "Beispielfunktionen gibt es in der Beispielstufe." },
+};
+
+/** Locks every feature for accounts the API marks as restricted. */
+export function useSampleLocks(): (feature: ExtensionFeature) => ExtensionFeatureLock | null {
+  const restricted = isSampleRestricted(useExtensionAccount());
+  return () => (restricted ? SAMPLE_LOCK : null);
+}
+
+/** Records which locked feature someone tried, as an upgrade dialog would show it. */
+export function requestSampleFeature(feature: ExtensionFeature, subject: string): void {
+  recordSample((log) => ({ ...log, requestedFeatures: [...log.requestedFeatures, `${feature}: ${subject}`] }));
+}
+
 export function SampleLegal() {
   return (
     <section className="rounded-2xl border border-border p-4 text-sm">
@@ -156,7 +272,7 @@ export function SampleUsage() {
 
 /** Lists what the sample extension observed and offers its usage tab, like a limit dialog would. */
 export function SampleOverlay() {
-  const { claimedLimits, pageViews } = useSampleLog();
+  const { claimedLimits, pageViews, requestedFeatures } = useSampleLog();
   return (
     <aside
       data-sample="overlay"
@@ -165,6 +281,7 @@ export function SampleOverlay() {
       <p>Sample overlay</p>
       <p data-sample="claimed-limits">{claimedLimits.join(" | ") || "none"}</p>
       <p data-sample="page-views">{pageViews.join(" ")}</p>
+      <p data-sample="requested-features">{requestedFeatures.join(" | ")}</p>
       {claimedLimits.length > 0 ? (
         <button
           type="button"

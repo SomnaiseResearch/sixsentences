@@ -53,6 +53,7 @@ import {
 import { ResizableWorkspaceSplit } from "@/components/workspace/resizable-workspace-split";
 
 import ModelPicker from "@/components/search/model-picker";
+import { useFeatureLocks } from "@/extensions/features";
 import { usePrivateModelPreference } from "@/hooks/use-private-model-preference";
 import { Button } from "@/components/ui/button";
 import {
@@ -247,6 +248,7 @@ export default function DatasetWorkspacePage() {
   const { me } = useAuth();
   const isGerman = me?.language === "de";
   const t = (de: string, en: string) => (isGerman ? de : en);
+  const chartLock = useFeatureLocks()("data-charts");
 
   const [chatInput, setChatInput] = useState("");
   const [mobilePane, setMobilePane] = useState<MobileWorkspacePane>("workspace");
@@ -610,14 +612,16 @@ export default function DatasetWorkspacePage() {
                     className="h-7 rounded-full px-3 text-[0.6875rem]"
                     disabled={metaChart.isPending}
                     onClick={() =>
-                      metaChart.mutate({
-                        kind: plotKind,
-                        definition: action.definition ?? {},
-                      })
+                      chartLock
+                        ? chartLock.request(t("Meta-Analyse-Diagramme", "Meta-analysis charts"))
+                        : metaChart.mutate({
+                            kind: plotKind,
+                            definition: action.definition ?? {},
+                          })
                     }
                   >
                     {metaChart.isPending ? <Loader2 className="size-3 animate-spin" /> : <BarChart3 className="size-3" />}
-                    {plotKind === "forest" ? "Forest plot" : "Funnel plot"}
+                    {chartLock ? `${chartLock.badge} · ` : null}{plotKind === "forest" ? "Forest plot" : "Funnel plot"}
                   </Button>
                 ))}
                 {action.analysis_id && (
@@ -1265,16 +1269,18 @@ export default function DatasetWorkspacePage() {
                       className="rounded-full sm:min-w-40"
                       disabled={!chartX || !chartY || chartX === chartY || chart.isPending}
                       onClick={() =>
-                        chart.mutate({
-                          x: chartX,
-                          y: chartY,
-                          kind: chartKind,
-                          title: chartTitle.trim() || `${chartY} by ${chartX}`,
-                        })
+                        chartLock
+                          ? chartLock.request(t("Exakte Charts", "Exact charts"))
+                          : chart.mutate({
+                              x: chartX,
+                              y: chartY,
+                              kind: chartKind,
+                              title: chartTitle.trim() || `${chartY} by ${chartX}`,
+                            })
                       }
                     >
                       {chart.isPending ? <Loader2 className="size-4 animate-spin" /> : <BarChart3 className="size-4" />}
-                      {t("Chart erstellen", "Create chart")}
+                      {chartLock ? `${chartLock.badge} · ` : null}{t("Chart erstellen", "Create chart")}
                     </Button>
                   </div>
                   {chartX && chartY && chartX === chartY && (

@@ -27,6 +27,7 @@ import {
   ImagePlus,
   Lightbulb,
   Loader2,
+  Lock,
   PenLine,
   Pencil,
   RefreshCcw,
@@ -63,6 +64,7 @@ import {
   DropdownMenuLabel,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { useFeatureLocks } from "@/extensions/features";
 import { claimedByExtension } from "@/extensions/registry";
 import { useRuns } from "@/hooks/queries";
 import { track } from "@/lib/analytics";
@@ -521,6 +523,9 @@ export default function FiguresPage() {
   const [resolution, setResolution] = useState<"1k" | "2k" | "4k">("2k");
   const [aspectRatio, setAspectRatio] = useState<(typeof ASPECT_RATIOS)[number]>("4:3");
   const [reviewPasses, setReviewPasses] = useState(1);
+  const featureLock = useFeatureLocks();
+  const renderLock = featureLock("figure-rendering");
+  const advancedLock = featureLock("advanced-figures");
   const [groundRun, setGroundRun] = useState<{
     id: number;
     label: string;
@@ -779,6 +784,14 @@ export default function FiguresPage() {
     }
     if (promptTooLong) {
       toast.error("Shorten the complete brief to 16,000 characters.");
+      return;
+    }
+    if (renderLock) {
+      renderLock.request("Visual Lab rendering");
+      return;
+    }
+    if ((resolution === "4k" || reviewPasses > 1) && advancedLock) {
+      advancedLock.request("4K and strict figure review");
       return;
     }
     create.mutate();
@@ -1150,7 +1163,13 @@ export default function FiguresPage() {
                     key={entry.id}
                     type="button"
                     title={entry.hint}
-                    onClick={() => setResolution(entry.id)}
+                    onClick={() => {
+                      if (entry.id === "4k" && advancedLock) {
+                        advancedLock.request("4K figure output");
+                        return;
+                      }
+                      setResolution(entry.id);
+                    }}
                     className={cn(
                       "flex-1 cursor-pointer rounded-lg border px-2 py-1.5 text-[0.6875rem] font-medium transition-colors",
                       resolution === entry.id
@@ -1158,7 +1177,10 @@ export default function FiguresPage() {
                         : "border-border bg-card text-muted-foreground hover:border-moss/50",
                     )}
                   >
-                    <span className="inline-flex items-center gap-1">{entry.label}</span>
+                    <span className="inline-flex items-center gap-1">
+                      {entry.label}
+                      {entry.id === "4k" && advancedLock ? <Lock className="size-2.5" /> : null}
+                    </span>
                   </button>
                 ))}
               </div>
@@ -1190,7 +1212,13 @@ export default function FiguresPage() {
                   <button
                     key={passes}
                     type="button"
-                    onClick={() => setReviewPasses(passes)}
+                    onClick={() => {
+                      if (passes > 1 && advancedLock) {
+                        advancedLock.request("Strict figure review");
+                        return;
+                      }
+                      setReviewPasses(passes);
+                    }}
                     className={cn(
                       "flex-1 cursor-pointer rounded-lg border px-2 py-1.5 text-[0.6875rem] transition-colors",
                       reviewPasses === passes
@@ -1200,6 +1228,7 @@ export default function FiguresPage() {
                   >
                     <span className="inline-flex items-center gap-1">
                       {passes === 0 ? "Fast" : passes === 1 ? "Checked" : "Strict"}
+                      {passes > 1 && advancedLock ? <Lock className="size-2.5" /> : null}
                     </span>
                   </button>
                 ))}
@@ -1442,6 +1471,11 @@ export default function FiguresPage() {
               >
                 {create.isPending ? (
                   <Loader2 className="size-4 animate-spin" />
+                ) : renderLock ? (
+                  <>
+                    <Lock className="size-4" />
+                    {renderLock.badge} · Render
+                  </>
                 ) : (
                   <>
                     Render

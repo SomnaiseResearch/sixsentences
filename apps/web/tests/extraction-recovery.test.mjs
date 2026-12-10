@@ -28,6 +28,7 @@ function harness(path, mutationName, overrides = {}) {
     isRunning: false,
     reextractOpen: false,
     fields: ["method", "outcomes"],
+    extractionLock: null,
     [mutationName]: { isPending: false, mutate: (value) => calls.push(value) },
     setReextractOpen: (value) => { context.reextractOpen = value; },
     ...overrides,
@@ -93,6 +94,21 @@ for (const [name, path, mutationName] of surfaces) {
       run.context.confirmReextraction();
       assert.equal(run.calls.length, 0);
     }
+  });
+
+  test(`${name}: a locked extraction hands every attempt to the extension and starts nothing`, () => {
+    const requests = [];
+    const run = harness(path, mutationName, {
+      extractionLock: { badge: "Tier", notice: null, request: (subject) => requests.push(subject) },
+    });
+    run.context.requestExtraction();
+    run.context.requestExtraction(true);
+    run.context.reextractOpen = true;
+    run.context.confirmReextraction();
+    assert.deepEqual(requests, ["Evidence extraction", "Evidence extraction", "Evidence extraction"]);
+    assert.equal(run.calls.length, 0);
+    assert.match(run.source, /const extractionLock = useFeatureLocks\(\)\("evidence-extraction"\);/);
+    assert.match(run.source, /disabled=\{[^}]*Boolean\(extractionLock\)\}\s*onClick=\{confirmReextraction\}/);
   });
 
   test(`${name}: polling and active locks use the server activity flag, not unfinished rows`, () => {

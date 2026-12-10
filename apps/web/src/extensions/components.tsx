@@ -20,6 +20,7 @@ import type {
   ExtensionReplaceableSlotName,
   ExtensionReplacementProps,
   ExtensionSlotName,
+  ExtensionSlotProps,
 } from "@/extensions/types";
 import { cn } from "@/lib/utils";
 
@@ -50,11 +51,14 @@ export class ExtensionBoundary extends Component<ExtensionBoundaryProps, { faile
   }
 }
 
-/** Renders the components extensions contribute to one named place, or nothing. */
-export function ExtensionSlot({ name }: { name: ExtensionSlotName }) {
+/**
+ * Renders the components extensions contribute to one named place, or nothing;
+ * the desktop client places pass their data on to the components.
+ */
+export function ExtensionSlot({ name, ...props }: { name: ExtensionSlotName } & ExtensionSlotProps) {
   return slotComponents(name).map(({ id, Component: Contribution }) => (
     <ExtensionBoundary key={id} contribution={id}>
-      <Contribution />
+      <Contribution {...props} />
     </ExtensionBoundary>
   ));
 }
@@ -68,18 +72,18 @@ export function ExtensionReplaceableSlot({
   name,
   fallback: Fallback,
   className,
+  ...props
 }: {
   name: ExtensionReplaceableSlotName;
   fallback: ComponentType<ExtensionReplacementProps>;
-  className?: string;
-}) {
-  const communityDefault = <Fallback className={className} />;
+} & ExtensionReplacementProps) {
+  const communityDefault = <Fallback className={className} {...props} />;
   const replacement = slotReplacement(name);
   if (!replacement) return communityDefault;
   const { id, Component: Replacement } = replacement;
   return (
     <ExtensionBoundary contribution={id} fallback={communityDefault}>
-      <Replacement className={className} />
+      <Replacement className={className} {...props} />
     </ExtensionBoundary>
   );
 }

@@ -99,6 +99,17 @@ test("without an extension every registry helper is empty and renders nothing", 
     assert.equal(registry.claimedByExtension(error), false);
   }
   assert.doesNotThrow(() => registry.reportPageView("/library"));
+  assert.equal(registry.featureAccess(), null);
+  assert.deepEqual(registry.registrationFields(), []);
+  assert.deepEqual(registry.extensionTourSteps(), []);
+  assert.deepEqual(registry.signOutStorage, {
+    session: { keys: [], prefixes: [] },
+    local: { keys: [], prefixes: [] },
+  });
+  assert.equal(registry.showsLockedModels, false);
+  for (const status of [400, 402, 404, 409, 422, 503]) {
+    assert.equal(registry.extensionErrorMessage(status, { code: "capacity_exhausted" }), null);
+  }
   for (const name of EXTENSION_SLOT_NAMES) {
     assert.deepEqual(registry.slotComponents(name), []);
     assert.equal(renderToStaticMarkup(createElement(components.ExtensionSlot, { name })), "");
@@ -138,6 +149,25 @@ test("the sample extension contributes in order, per account and in the interfac
   assert.equal(registry.claimLimit({ status: 429, message: "", detail: { code: "sample_quota" } }), true);
   assert.equal(registry.claimLimit({ status: 402, message: "", detail: { code: "capacity_exhausted" } }), false);
   assert.equal(registry.claimLimit({ status: 404, message: "", detail: { code: "sample_limit" } }), false);
+  assert.equal(typeof registry.featureAccess()?.useLocks, "function");
+  assert.deepEqual(registry.registrationFields().map((field) => field.name), ["sample_updates"]);
+  assert.deepEqual(registry.extensionTourSteps().map((step) => [step.id, step.after, step.target]), [
+    ["sample-tour-step", "figures-gallery", "sample-meter"],
+  ]);
+  assert.deepEqual(registry.signOutStorage, {
+    session: { keys: [], prefixes: ["six:sample:"] },
+    local: { keys: ["six:sample-draft"], prefixes: [] },
+  });
+  assert.equal(registry.showsLockedModels, true);
+  assert.deepEqual(ids(registry.slotComponents("desktop-client-actions")), ["sample-desktop-actions"]);
+  assert.deepEqual(ids(registry.slotComponents("capture-install")), ["sample-capture-install"]);
+  assert.equal(registry.slotReplacement("login-signup-closed").id, "sample-signup-help");
+  assert.equal(registry.slotReplacement("desktop-client-dialog-header").id, "sample-desktop-dialog-header");
+  assert.equal(
+    registry.extensionErrorMessage(409, { code: "sample_refused" }),
+    "The sample deployment refused this request.",
+  );
+  assert.equal(registry.extensionErrorMessage(403, { code: "sample_refused" }), null);
 });
 
 test("slots render every contribution in order, each inside its own boundary", () => {
@@ -324,6 +354,47 @@ test("a malformed extension module stops the build when the registry loads", () 
       [{ id: "a", overlays: [{ id: "o", Component: component }] }, { id: "b", overlays: [{ id: "o", Component: component }] }],
       /The web extension overlay id "o" is used more than once/,
     ],
+    [[{ id: "a", features: [] }], /The features of the web extension "a" must be an object/],
+    [[{ id: "a", features: { useLocks: () => () => null } }], /The features of the web extension "a" need the functions useLocks and request/],
+    [
+      [
+        { id: "a", features: { useLocks: () => () => null, request: () => {} } },
+        { id: "b", features: { useLocks: () => () => null, request: () => {} } },
+      ],
+      /Only one web extension may lock features, but "a", "b" all do/,
+    ],
+    [[{ id: "a", registrationFields: { id: "f" } }], /The registrationFields of the web extension "a" must be a list of objects/],
+    [[{ id: "a", registrationFields: [{ name: "news", label: "News" }] }], /Every web extension registration field needs a non-empty id/],
+    [[{ id: "a", registrationFields: [{ id: "f", name: "news" }] }], /"f" needs a label/],
+    [[{ id: "a", registrationFields: [{ id: "f", name: "News", label: "News" }] }], /registration field "f" needs a field name/],
+    [[{ id: "a", registrationFields: [{ id: "f", name: "terms_accepted", label: "Terms" }] }], /registration field "f" needs a field name/],
+    [[{ id: "a", registrationFields: [{ id: "f", name: "email", label: "Email" }] }], /registration field "f" needs a field name/],
+    [
+      [{ id: "a", registrationFields: [{ id: "f", name: "news", label: "News" }, { id: "g", name: "news", label: "More news" }] }],
+      /The registration field name "news" is used more than once/,
+    ],
+    [[{ id: "a", signOutStorage: ["key"] }], /The signOutStorage of the web extension "a" must be an object/],
+    [[{ id: "a", signOutStorage: { cookies: ["key"] } }], /signOutStorage of the web extension "a" names unknown storages: cookies/],
+    [[{ id: "a", signOutStorage: { session: ["two words"] } }], /needs lists of storage keys without spaces/],
+    [[{ id: "a", signOutStorage: { local: "key" } }], /needs lists of storage keys without spaces/],
+    [[{ id: "a", modelPicker: { showLockedModels: "yes" } }], /modelPicker of the web extension "a" may only set showLockedModels/],
+    [[{ id: "a", modelPicker: { hideAll: true } }], /modelPicker of the web extension "a" may only set showLockedModels/],
+    [[{ id: "a", tourSteps: [{ id: "t", chapter: "C", title: "T", body: "B" }] }], /tour step "t" needs the tour target of the community step it follows/],
+    [[{ id: "a", tourSteps: [{ id: "t", after: "figures-gallery", target: "Bad Target", chapter: "C", title: "T", body: "B" }] }], /tour step "t" needs a target/],
+    [[{ id: "a", tourSteps: [{ id: "t", after: "figures-gallery", route: "nowhere", chapter: "C", title: "T", body: "B" }] }], /tour step "t" names the unknown tour route "nowhere"/],
+    [[{ id: "a", tourSteps: [{ id: "t", after: "figures-gallery", chapter: "C", title: "T" }] }], /tour step "t" needs a chapter, a title and a body/],
+    [[{ id: "a", tourSteps: [{ id: "t", after: "figures-gallery", chapter: "C", title: "T", body: "B", features: ["F", 1] }] }], /tour step "t" needs its features as a list of texts/],
+    [[{ id: "a", tourSteps: [{ id: "t", after: "figures-gallery", chapter: "C", title: "T", body: "B", placement: "center" }] }], /tour step "t" names the unknown placement "center"/],
+    [[{ id: "a", tourSteps: [{ id: "t", after: "figures-gallery", chapter: "C", title: "T", body: "B", padding: -1 }] }], /tour step "t" needs a padding of zero or more/],
+    [[{ id: "a", tourSteps: [{ id: "t", after: "figures-gallery", chapter: "C", title: "T", body: "B", desktopOnly: "yes" }] }], /tour step "t" needs desktopOnly as true or false/],
+    [[{ id: "a", errorMessages: "text" }], /The errorMessages of the web extension "a" must be an object/],
+    [[{ id: "a", errorMessages: { "Bad-Code": "Text." } }], /The error message "Bad-Code" of the web extension "a" needs a stable code/],
+    [[{ id: "a", errorMessages: { example_code: " " } }], /The error message "example_code" of the web extension "a" needs non-empty text/],
+    [[{ id: "a", errorMessages: { example_code: "Line\nbreak." } }], /needs non-empty text without control characters/],
+    [
+      [{ id: "a", errorMessages: { example_code: "One." } }, { id: "b", errorMessages: { example_code: "Two." } }],
+      /The error code "example_code" has a message in more than one web extension/,
+    ],
   ];
   for (const [webExtensions, message] of cases) {
     assert.throws(() => withExtensions(webExtensions), message);
@@ -400,7 +471,8 @@ test("every slot and contribution kind has one insertion point in the community 
   assert.match(sidebar, /<ExtensionSlot name="sidebar-footer" \/>\s*<UserMenu onOpenSettings=\{onOpenSettings\} \/>/);
 
   const menu = read("src/components/shell/user-menu.tsx");
-  assert.match(menu, /\{me\.role\}\s*<ExtensionSlot name="user-menu-subtitle" \/>/);
+  assert.match(menu, /<ExtensionReplaceableSlot name="user-menu-role" fallback=\{AccountRole\} \/>\s*<ExtensionSlot name="user-menu-subtitle" \/>/);
+  assert.match(menu, /function AccountRole\(\) \{\s*const \{ me \} = useAuth\(\);\s*return <>\{me\?\.role\}<\/>;/);
   assert.match(
     menu,
     /onOpenSettings\("account"\)\}>[\s\S]*?<\/DropdownMenuItem>\s*<UserMenuExtensionLinks onOpenSettings=\{onOpenSettings\} \/>\s*<DropdownMenuItem onSelect=\{\(\) => onOpenSettings\("api-keys"\)\}>/,
@@ -437,10 +509,20 @@ test("every slot and contribution kind has one insertion point in the community 
   const gate = read("src/components/legal-reacceptance.tsx");
   assert.match(gate, /<LegalInformationLinks german=\{german\} \/><ExtensionSlot name="reacceptance-links" \/>/);
 
+  const live = read("src/components/interviews/live-sessions-panel.tsx");
+  assert.match(live, /Start capture in the Companion; the session appears in its matching workspace\."\}\s*<\/p>\s*<ExtensionSlot\s+name="desktop-client-actions"/);
+  assert.match(live, /\{german \? "Diesen Mac verbinden" : "Connect this Mac"\}[\s\S]*?\)\}\s*<ExtensionSlot\s+name="desktop-client-setup"[\s\S]*?\/>\s*<\/DialogContent>/);
+  const interviews = read("src/app/(app)/interviews/page.tsx");
+  assert.match(interviews, /\{german \? "Verbundene Geräte" : "Connected devices"\}\s*<\/Button>\s*<ExtensionSlot name="desktop-client-entry" sessionPurpose="conversation" \/>/);
+  const brainstorming = read("src/app/(app)/brainstorming/page.tsx");
+  assert.match(brainstorming, /\{german \? "Im Browser starten" : "Start in browser"\}\s*<\/Button>\s*<ExtensionSlot\s+name="desktop-client-start"/);
+  const capture = read("src/components/library/browser-capture-devices.tsx");
+  assert.match(capture, /<div className="space-y-2">\s*<ExtensionSlot name="capture-install" \/>\s*\{devices\.isLoading/);
+
   const { EXTENSION_SLOT_NAMES } = createSourceLoader()("extensions/types.ts");
   const source = sourceFiles("src").map(read).join("\n");
   for (const name of EXTENSION_SLOT_NAMES) {
-    assert.equal(source.split(`<ExtensionSlot name="${name}" />`).length - 1, 1, name);
+    assert.equal(source.match(new RegExp(`<ExtensionSlot\\s+name="${name}"[\\s/]`, "g"))?.length, 1, name);
   }
 });
 
@@ -460,7 +542,9 @@ test("the Docker build adds an overlay only through the web-extension build cont
     /COPY \. \.\nCOPY --from=web-extension \/ \/tmp\/web-extension\/\nRUN node scripts\/apply-web-extension\.mjs \/tmp\/web-extension && rm -rf \/tmp\/web-extension\n/,
   );
   assert.match(dockerfile, /^ARG SIX_WEB_EXTENSIONS=""$/m);
-  assert.match(dockerfile, /SIX_WEB_EXTENSIONS=\$SIX_WEB_EXTENSIONS\nRUN npm run build/);
+  assert.match(dockerfile, /^ARG SIX_WEB_EXTENSION_PUBLIC_ENV=""$/m);
+  assert.match(dockerfile, /SIX_WEB_EXTENSIONS=\$SIX_WEB_EXTENSIONS\nRUN node scripts\/web-extension-public-env\.mjs npm run build\n/);
+  assert.doesNotMatch(dockerfile, /^ENV[^\n]*SIX_WEB_EXTENSION_PUBLIC_ENV/m);
   assert.doesNotMatch(read(".dockerignore"), /^scripts$/m);
 });
 

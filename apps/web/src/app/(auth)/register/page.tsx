@@ -13,6 +13,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { extensionText, registrationFields } from "@/extensions/registry";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { publicLegalUrl } from "@/lib/public-links";
@@ -37,6 +38,8 @@ export default function RegisterPage() {
   const [passwordConfirmation, setPasswordConfirmation] = useState("");
   const [ageRequirementConfirmed, setAgeRequirementConfirmed] = useState(false);
   const [termsAccepted, setTermsAccepted] = useState(false);
+  const [extensionAnswers, setExtensionAnswers] = useState<Readonly<Record<string, boolean>>>({});
+  const extensionFields = registrationFields();
   const [verification, setVerification] = useState<{
     email: string;
     sent: boolean;
@@ -63,6 +66,7 @@ export default function RegisterPage() {
       dpa_version: legalVersions.dpa,
       // Compatibility default for APIs that still accept the former hosted field.
       marketing_consent: false,
+      ...Object.fromEntries(extensionFields.map((field) => [field.name, extensionAnswers[field.name] === true])),
     };
   }
 
@@ -315,6 +319,23 @@ export default function RegisterPage() {
           <a href={dpaUrl!} target="_blank" rel="noreferrer" className="text-moss underline underline-offset-4">Data Processing Agreement</a>
           {" "}for the responsible person or organisation.
         </p>
+        {extensionFields.map((field) => (
+          <label
+            key={field.id}
+            className="flex cursor-pointer items-start gap-3 text-[0.75rem] leading-relaxed text-muted-foreground"
+          >
+            <input
+              type="checkbox"
+              checked={extensionAnswers[field.name] === true}
+              onChange={(event) => {
+                const checked = event.target.checked;
+                setExtensionAnswers((answers) => ({ ...answers, [field.name]: checked }));
+              }}
+              className="mt-0.5 size-4 shrink-0 accent-moss"
+            />
+            <span>{extensionText(field.label, "en")}</span>
+          </label>
+        ))}
       </div>
 
       <div className="mt-5 space-y-4">

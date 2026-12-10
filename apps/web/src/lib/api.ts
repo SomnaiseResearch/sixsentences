@@ -6,7 +6,7 @@
  * Legacy 402 responses use stable codes to distinguish deployment resource limits.
  */
 
-import { claimLimit, isLimitStatus } from "@/extensions/registry";
+import { claimLimit, extensionErrorMessage, isLimitStatus } from "@/extensions/registry";
 import type { WriterSelection } from "@/lib/writer-selection";
 import type { PinboardState } from "@/lib/pinboard";
 import { apiBaseUrl } from "@/lib/deployment-urls";
@@ -372,7 +372,7 @@ async function toApiError(res: Response): Promise<ApiError> {
   }
   return new ApiError(
     res.status,
-    userFacingApiErrorMessage(res.status, payload),
+    extensionErrorMessage(res.status, payload) ?? userFacingApiErrorMessage(res.status, payload),
     payload,
   );
 }

@@ -14,6 +14,7 @@ import {
   Info,
   Library,
   ListTodo,
+  Lock,
   MessageSquareText,
   MoreHorizontal,
   Quote,
@@ -49,6 +50,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useFeatureLocks } from "@/extensions/features";
 import { claimedByExtension } from "@/extensions/registry";
 import { useQueue, useWorks } from "@/hooks/queries";
 import { api } from "@/lib/api";
@@ -283,6 +285,7 @@ export default function ResultsPanel({
   const prisma = run.prisma;
 
   const living = Boolean(run.config?.living);
+  const livingLock = useFeatureLocks()("living-reviews");
   const screened = Boolean(run.config?.screen);
   const completed = run.status === "completed";
   // the library shows acquired full texts AND user uploads — always offered
@@ -409,10 +412,19 @@ export default function ResultsPanel({
                 checked={living}
                 onCheckedChange={(checked) => {
                   const enabled = checked === true;
+                  if (enabled && livingLock) {
+                    livingLock.request("Living reviews");
+                    return;
+                  }
                   setLiving.mutate(enabled);
                 }}
               >
                 <Radio className="size-4" /> Living review
+                {livingLock && !living ? (
+                  <span className="ml-auto inline-flex items-center gap-1 font-mono text-[0.5625rem] uppercase tracking-[0.18em] text-muted-foreground">
+                    <Lock className="size-2.5" /> {livingLock.badge}
+                  </span>
+                ) : null}
               </DropdownMenuCheckboxItem>
               <DropdownMenuItem onSelect={() => recheck.mutate()}>
                 <RefreshCcw className="size-4" /> Re-check retractions now

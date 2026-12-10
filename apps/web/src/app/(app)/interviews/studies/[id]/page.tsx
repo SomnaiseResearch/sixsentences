@@ -84,6 +84,7 @@ import {
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
+import { useFeatureLocks } from "@/extensions/features";
 import { useProjects } from "@/hooks/queries";
 import {
   SpecialistStreamError,
@@ -172,6 +173,7 @@ export default function VoiceStudyBuilderPage() {
     queryKey: ["voice-study-chat", studyId],
     queryFn: () => api.voiceStudyChatHistory(studyId),
   });
+  const studiesLock = useFeatureLocks()("interview-studies");
 
   const [view, setView] = useState<"guide" | "setup">("guide");
   const [mobilePane, setMobilePane] = useState<MobileWorkspacePane>("workspace");
@@ -434,9 +436,19 @@ export default function VoiceStudyBuilderPage() {
       toast.error(error instanceof Error ? error.message : "Updating the link failed."),
   });
 
-  const createParticipationLink = () => createInvite.mutate();
+  const createParticipationLink = () => {
+    if (studiesLock) {
+      studiesLock.request("AI interview studies");
+      return;
+    }
+    createInvite.mutate();
+  };
 
   const setInviteActive = (id: string, active: boolean) => {
+    if (active && studiesLock) {
+      studiesLock.request("AI interview studies");
+      return;
+    }
     toggleInvite.mutate({ id, active });
   };
 
@@ -449,6 +461,10 @@ export default function VoiceStudyBuilderPage() {
   const startPilot = useCallback(async () => {
     // Block repeated activation before React commits the disabled button.
     if (pilotStartInFlight.current || session || settlingSession || pendingPilotFinalize) return;
+    if (studiesLock) {
+      studiesLock.request("AI interview studies");
+      return;
+    }
     if (!study || !voiceStudyLimitsAreValid(study, minLiveSessionMinutes)) {
       toast.error("Raise the fieldwork limit to at least the session cap first.");
       return;
@@ -480,6 +496,7 @@ export default function VoiceStudyBuilderPage() {
     settlingSession,
     study,
     studyId,
+    studiesLock,
   ]);
 
   const finalizePilot = useCallback(
@@ -591,9 +608,19 @@ export default function VoiceStudyBuilderPage() {
     || recoveringAgentTurn;
   const queuedChat = useAgentTurnQueue<string>({
     working: specialistBusy,
-    run: (question) => chat.mutate(question),
+    run: (question) => {
+      if (studiesLock) {
+        studiesLock.request("AI interview studies");
+        return;
+      }
+      chat.mutate(question);
+    },
   });
   const submitStudyChat = (question: string) => {
+    if (studiesLock) {
+      studiesLock.request("AI interview studies");
+      return false;
+    }
     queuedChat.submit(question, question);
     return true;
   };

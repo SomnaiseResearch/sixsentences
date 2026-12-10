@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { ArrowUpRight, Check, KeyRound, Loader2, Plus, ShieldCheck, Trash2 } from "lucide-react";
+import { ArrowUpRight, Check, KeyRound, Loader2, Lock, Plus, ShieldCheck, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { useFeatureLocks } from "@/extensions/features";
 import { claimedByExtension } from "@/extensions/registry";
 import { useApiKeyScopes, useApiKeys } from "@/hooks/queries";
 import { api } from "@/lib/api";
@@ -115,6 +116,7 @@ export default function ApiKeySettings({ revocationOnly = false }: { revocationO
   const [expiresInDays, setExpiresInDays] = useState("90");
   const [revealed, setRevealed] = useState<string | null>(null);
   const [revokeTarget, setRevokeTarget] = useState<{ id: number; name: string; prefix: string } | null>(null);
+  const lock = useFeatureLocks()("api-keys");
 
   const create = useMutation({
     mutationFn: () => api.createApiKey(name.trim(), scopes, Number(expiresInDays)),
@@ -188,12 +190,13 @@ export default function ApiKeySettings({ revocationOnly = false }: { revocationO
                   maxLength={80}
                   placeholder={isGerman ? "z. B. thesis-pipeline" : "e.g. thesis-pipeline"}
                   className="h-9 rounded-xl"
+                  disabled={Boolean(lock)}
                   onChange={(event) => setName(event.target.value)}
                 />
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="api-key-expiry">{isGerman ? "Gültigkeit" : "Expires"}</Label>
-                <Select value={expiresInDays} onValueChange={setExpiresInDays}>
+                <Select value={expiresInDays} onValueChange={setExpiresInDays} disabled={Boolean(lock)}>
                   <SelectTrigger id="api-key-expiry" className="h-9 w-full rounded-xl"><SelectValue /></SelectTrigger>
                   <SelectContent>
                     {EXPIRY_DAYS.map((days) => (
@@ -216,10 +219,12 @@ export default function ApiKeySettings({ revocationOnly = false }: { revocationO
                       key={scope.id}
                       type="button"
                       aria-pressed={selected}
+                      disabled={Boolean(lock)}
                       onClick={() => setScopes((current) => toggleScope(current, scope.id, !selected))}
                       className={cn(
                         "flex min-h-20 items-start gap-3 rounded-xl border p-3 text-left transition-colors",
                         selected ? "border-moss/55 bg-accent/70" : "border-border bg-background hover:bg-muted/40",
+                        lock && "cursor-not-allowed opacity-60",
                       )}
                     >
                       <span
@@ -252,11 +257,19 @@ export default function ApiKeySettings({ revocationOnly = false }: { revocationO
               type="button"
               size="sm"
               className="h-9 w-full rounded-xl sm:w-auto"
-              disabled={!name.trim() || scopes.length === 0 || create.isPending}
-              onClick={() => create.mutate()}
+              disabled={lock ? false : !name.trim() || scopes.length === 0 || create.isPending}
+              onClick={() => (lock ? lock.request(isGerman ? "API-Zugang" : "API access") : create.mutate())}
             >
-              {create.isPending ? <Loader2 className="size-3.5 animate-spin" /> : <Plus className="size-3.5" />}
-              {isGerman ? "Eingeschränkten Schlüssel erstellen" : "Create restricted key"}
+              {create.isPending ? (
+                <Loader2 className="size-3.5 animate-spin" />
+              ) : lock ? (
+                <Lock className="size-3.5" />
+              ) : (
+                <Plus className="size-3.5" />
+              )}
+              {lock
+                ? `${lock.badge} · ${isGerman ? "Schlüssel erstellen" : "Create key"}`
+                : isGerman ? "Eingeschränkten Schlüssel erstellen" : "Create restricted key"}
             </Button>
           </div>
         </SettingsSection>
@@ -272,6 +285,8 @@ export default function ApiKeySettings({ revocationOnly = false }: { revocationO
       <SettingsSection title={isGerman ? "API-Schlüssel" : "API keys"} icon={<KeyRound className="size-3.5" />}>
         {isLoading ? (
           <Loader2 className="size-4 animate-spin text-muted-foreground" />
+        ) : !revocationOnly && lock?.notice && !keys?.length ? (
+          <p className={emptyNote}>{lock.notice}</p>
         ) : isError ? (
           <p className={emptyNote}>
             {isGerman ? "API-Schlüssel konnten nicht geladen werden." : "API keys could not be loaded."}

@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Loader2, UserPlus, Users } from "lucide-react";
+import { Loader2, Lock, UserPlus, Users } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { useFeatureLocks } from "@/extensions/features";
 import { claimedByExtension } from "@/extensions/registry";
 import { useMembers } from "@/hooks/queries";
 import { api } from "@/lib/api";
@@ -25,6 +26,7 @@ export default function TeamSettings() {
   const [email, setEmail] = useState("");
   const [temporaryPassword, setTemporaryPassword] = useState("");
   const [role, setRole] = useState<"member" | "owner">("member");
+  const lock = useFeatureLocks()("team-members");
   const add = useMutation({
     mutationFn: () => api.addMember(email.trim(), temporaryPassword, role),
     onSuccess: (member) => {
@@ -86,7 +88,8 @@ export default function TeamSettings() {
             className="space-y-3"
             onSubmit={(event) => {
               event.preventDefault();
-              if (ready) add.mutate();
+              if (lock) lock.request(isGerman ? "Team-Workspaces" : "Team workspaces");
+              else if (ready) add.mutate();
             }}
           >
             <div className="grid gap-3 sm:grid-cols-[1fr_1fr_8rem]">
@@ -99,6 +102,7 @@ export default function TeamSettings() {
                   placeholder="colleague@university.edu"
                   className="h-9 rounded-lg"
                   value={email}
+                  disabled={Boolean(lock)}
                   onChange={(event) => setEmail(event.target.value)}
                 />
               </div>
@@ -111,12 +115,13 @@ export default function TeamSettings() {
                   placeholder={isGerman ? "Mindestens 8 Zeichen" : "At least 8 characters"}
                   className="h-9 rounded-lg"
                   value={temporaryPassword}
+                  disabled={Boolean(lock)}
                   onChange={(event) => setTemporaryPassword(event.target.value)}
                 />
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="team-role">{isGerman ? "Rolle" : "Role"}</Label>
-                <Select value={role} onValueChange={(value) => setRole(value as "member" | "owner")}>
+                <Select value={role} onValueChange={(value) => setRole(value as "member" | "owner")} disabled={Boolean(lock)}>
                   <SelectTrigger id="team-role" className="h-9 w-full rounded-lg"><SelectValue /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="member">{roleLabel("member", isGerman)}</SelectItem>
@@ -132,9 +137,17 @@ export default function TeamSettings() {
                   : "Owners manage members and webhooks and can delete the whole workspace."}
               </p>
             ) : null}
-            <Button type="submit" size="sm" className="rounded-full" disabled={!ready}>
-              {add.isPending ? <Loader2 className="size-3.5 animate-spin" /> : <UserPlus className="size-3.5" />}
-              {isGerman ? "Mitglied hinzufügen" : "Add member"}
+            <Button type="submit" size="sm" className="rounded-full" disabled={lock ? false : !ready}>
+              {add.isPending ? (
+                <Loader2 className="size-3.5 animate-spin" />
+              ) : lock ? (
+                <Lock className="size-3.5" />
+              ) : (
+                <UserPlus className="size-3.5" />
+              )}
+              {lock
+                ? `${lock.badge} · ${isGerman ? "Teammitglieder hinzufügen" : "Add teammates"}`
+                : isGerman ? "Mitglied hinzufügen" : "Add member"}
             </Button>
           </form>
         </SettingsSection>

@@ -27,6 +27,7 @@ function harness(overrides = {}) {
     session: null, settlingSession: false, pendingPilotFinalize: null,
     study: { spoken_processing_ready: true }, studyId: "synthetic",
     minLiveSessionMinutes: 30, voiceStudyLimitsAreValid: () => true,
+    studiesLock: null,
     setStarting: (value) => calls.push(["starting", value]),
     setSession: (value) => calls.push(["session", value]),
     setLastInterviewId: () => {},
@@ -73,4 +74,13 @@ test("failed starts release only the local activation lock", async () => {
   assert.equal(run.context.pilotStartInFlight.current, false);
   assert.ok(run.calls.includes("error"));
   assert.equal(run.calls.some((call) => Array.isArray(call) && call[0] === "session"), false);
+});
+
+test("a locked interview study hands the pilot to the extension and reserves nothing", async () => {
+  const requests = [];
+  const run = harness({ studiesLock: { badge: "Tier", notice: null, request: (subject) => requests.push(subject) } });
+  await run.context.startPilot();
+  assert.deepEqual(requests, ["AI interview studies"]);
+  assert.equal(run.calls.length, 0);
+  assert.equal(run.context.pilotStartInFlight.current, false);
 });

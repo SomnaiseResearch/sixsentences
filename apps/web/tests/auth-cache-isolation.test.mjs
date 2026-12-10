@@ -73,6 +73,7 @@ test("auth boundaries purge content-bearing browser state but preserve UI prefer
     assert.match(auth, new RegExp(`PROTECTED_SESSION_STORAGE_PREFIXES[\\s\\S]*?"${prefix}"`));
   }
   assert.match(auth, /PROTECTED_LOCAL_STORAGE_KEYS = new Set\(\["six:landing-question"\]\)/);
+  assert.match(clear, /window\.localStorage,[\s\S]*?\}\s*clearExtensionStorage\(\);\s*window\.dispatchEvent\(new Event\("six:auth-boundary"\)\)/);
   assert.match(auth, /PROTECTED_LOCAL_STORAGE_PREFIXES = \[[\s\S]*?"six:workspace-action:"[\s\S]*?"six:writer-visual-auto-insert:"/);
   assert.match(clear, /clearMatchingStorageEntries\(\s*window\.sessionStorage/);
   assert.match(clear, /clearMatchingStorageEntries\(\s*window\.localStorage/);

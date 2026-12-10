@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Check, ChevronDown, Cpu } from "lucide-react";
+import { Check, ChevronDown, Cpu, Lock } from "lucide-react";
 
 import {
   DropdownMenu,
@@ -15,9 +15,14 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { showsLockedModels } from "@/extensions/registry";
 import { useModels } from "@/hooks/queries";
 import { useAuth } from "@/lib/auth";
-import { privateModelOptions, resolvePrivateModelId } from "@/lib/private-model-selection";
+import {
+  listedModelOptions,
+  privateModelOptions,
+  resolvePrivateModelId,
+} from "@/lib/private-model-selection";
 import { cn } from "@/lib/utils";
 
 type ModelPickerProps = {
@@ -39,10 +44,10 @@ export default function ModelPicker({
   const { me } = useAuth();
   const isGerman = me?.language === "de";
   const { data: catalog } = useModels();
-  const models = privateModelOptions(catalog);
+  const models = showsLockedModels ? listedModelOptions(catalog) : privateModelOptions(catalog);
   const [menuOpen, setMenuOpen] = useState(false);
   const [tooltipOpen, setTooltipOpen] = useState(false);
-  if (models.length === 0) return null;
+  if (privateModelOptions(catalog).length === 0) return null;
 
   const selectedId = resolvePrivateModelId(value, catalog);
   const selected = models.find((m) => m.id === selectedId);
@@ -104,7 +109,10 @@ export default function ModelPicker({
           {models.map((model) => (
             <DropdownMenuItem
               key={model.id}
-              onSelect={() => onChange(model.id)}
+              disabled={model.locked}
+              onSelect={() => {
+                if (!model.locked) onChange(model.id);
+              }}
               className="group/item items-start rounded-lg px-2.5 py-2 text-foreground data-[highlighted]:bg-accent data-[highlighted]:text-foreground data-disabled:opacity-60"
             >
               <div className="min-w-0 flex-1">
@@ -113,7 +121,12 @@ export default function ModelPicker({
                   {isGerman ? model.tagline_de : model.tagline}
                 </p>
               </div>
-              {model.id === selected.id ? (
+              {model.locked ? (
+                <span className="mt-0.5 inline-flex shrink-0 items-center gap-1 text-[0.625rem] text-muted-foreground">
+                  <Lock className="size-3" />
+                  {isGerman ? "Gesperrt" : "Locked"}
+                </span>
+              ) : model.id === selected.id ? (
                 <Check className="mt-0.5 size-4 shrink-0 text-moss" />
               ) : null}
             </DropdownMenuItem>
