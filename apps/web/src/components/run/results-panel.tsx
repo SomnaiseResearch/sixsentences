@@ -49,6 +49,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { claimedByExtension } from "@/extensions/registry";
 import { useQueue, useWorks } from "@/hooks/queries";
 import { api } from "@/lib/api";
 import { formatNumber } from "@/lib/format";
@@ -299,8 +300,10 @@ export default function ResultsPanel({
       );
       void queryClient.invalidateQueries({ queryKey: ["run", run.id] });
     },
-    onError: (error) =>
-      toast.error(error instanceof Error ? error.message : "Living review could not be updated."),
+    onError: (error) => {
+      if (claimedByExtension(error)) return;
+      toast.error(error instanceof Error ? error.message : "Living review could not be updated.");
+    },
   });
 
   const recheck = useMutation({

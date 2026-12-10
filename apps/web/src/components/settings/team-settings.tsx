@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { claimedByExtension } from "@/extensions/registry";
 import { useMembers } from "@/hooks/queries";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
@@ -35,8 +36,10 @@ export default function TeamSettings() {
         ? `${member.email} wurde zum Workspace hinzugefügt.`
         : `${member.email} added to the workspace.`);
     },
-    onError: (error) =>
-      toast.error(error instanceof Error ? error.message : "Member could not be added."),
+    onError: (error) => {
+      if (claimedByExtension(error)) return;
+      toast.error(error instanceof Error ? error.message : "Member could not be added.");
+    },
   });
   const ready = email.includes("@") && temporaryPassword.length >= 8 && !add.isPending;
 

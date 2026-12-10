@@ -34,21 +34,13 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { ExtensionBoundary, ExtensionIcon, ExtensionSlot } from "@/extensions/components";
-import { extensionText, reportsPageViews, settingsTabs } from "@/extensions/registry";
-import type { ExtensionSettingsTabId } from "@/extensions/types";
+import { extensionText, reportsPageViews, settingsTabs, settingsTabsAfter } from "@/extensions/registry";
+import type { CommunitySettingsTabId, ExtensionSettingsTabId } from "@/extensions/types";
 import { useAuth } from "@/lib/auth";
 import { legalDocumentsLocalOnly, legalNavigationUrl } from "@/lib/public-links";
 import { cn } from "@/lib/utils";
 
-export type SettingsTab =
-  | "account"
-  | "assistant"
-  | "api-keys"
-  | "integrations"
-  | "team"
-  | "webhooks"
-  | "legal"
-  | ExtensionSettingsTabId;
+export type SettingsTab = CommunitySettingsTabId | ExtensionSettingsTabId;
 
 /** Account and security controls stay reachable during a legal reacceptance. */
 export function AccountRightsControls() {
@@ -179,7 +171,7 @@ export default function SettingsDialog({
   const isGerman = me?.language === "de";
   const mobileNavRef = useRef<HTMLDivElement>(null);
   const extensionTabs = settingsTabs(me);
-  const tabs: Array<{ value: SettingsTab; label: string; icon: React.ReactNode }> = [
+  const communityTabs: Array<{ value: CommunitySettingsTabId; label: string; icon: React.ReactNode }> = [
     { value: "account", label: isGerman ? "Konto" : "Account", icon: <User className="size-4" /> },
     { value: "assistant", label: isGerman ? "KI-Verhalten" : "AI behavior", icon: <SlidersHorizontal className="size-4" /> },
     { value: "api-keys", label: isGerman ? "API-Schlüssel" : "API keys", icon: <KeyRound className="size-4" /> },
@@ -187,12 +179,15 @@ export default function SettingsDialog({
     { value: "team", label: "Team", icon: <Users className="size-4" /> },
     { value: "webhooks", label: "Webhooks", icon: <Webhook className="size-4" /> },
     { value: "legal", label: isGerman ? "Rechtliches" : "Legal", icon: <Scale className="size-4" /> },
-    ...extensionTabs.map((item) => ({
-      value: item.id,
-      label: extensionText(item.label, me?.language),
-      icon: <ExtensionIcon icon={item.icon} contribution={item.id} className="size-4" />,
-    })),
   ];
+  const tabs: Array<{ value: SettingsTab; label: string; icon: React.ReactNode }> = communityTabs.flatMap((item) => [
+    item,
+    ...settingsTabsAfter(item.value, extensionTabs).map((extensionTab) => ({
+      value: extensionTab.id,
+      label: extensionText(extensionTab.label, me?.language),
+      icon: <ExtensionIcon icon={extensionTab.icon} contribution={extensionTab.id} className="size-4" />,
+    })),
+  ]);
   const active = tabs.find((item) => item.value === tab) ?? tabs[0];
   const activeExtensionTab = extensionTabs.find((item) => item.id === tab);
   const unavailableExtensionTab = tab.startsWith("ext:") && !activeExtensionTab;

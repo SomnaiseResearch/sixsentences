@@ -67,6 +67,7 @@ import {
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { claimedByExtension } from "@/extensions/registry";
 import { useModels, useProjects } from "@/hooks/queries";
 import { track } from "@/lib/analytics";
 import { api, fileToBase64 } from "@/lib/api";
@@ -564,8 +565,10 @@ export default function Composer({ autoFocus = true, seed = null }: ComposerProp
       setRefineOf(null);
       router.push(`/r/${created.public_id}`);
     },
-    onError: (error) =>
-      toast.error(error instanceof Error ? error.message : "Could not start the search."),
+    onError: (error) => {
+      if (claimedByExtension(error)) return;
+      toast.error(error instanceof Error ? error.message : "Could not start the search.");
+    },
   });
 
   const webSearchConfirmationMissing =

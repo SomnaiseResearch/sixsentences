@@ -93,7 +93,11 @@ test("without an extension every registry helper is empty and renders nothing", 
   }
   assert.deepEqual(registry.overlayComponents(), []);
   assert.equal(registry.reportsPageViews, false);
-  assert.equal(registry.handleApiError({ status: 402, detail: { code: "capacity_exhausted" } }), false);
+  for (const status of [402, 403, 429]) {
+    const error = { status, message: "Limit reached.", detail: { code: "capacity_exhausted" } };
+    assert.equal(registry.claimLimit(error), false);
+    assert.equal(registry.claimedByExtension(error), false);
+  }
   assert.doesNotThrow(() => registry.reportPageView("/library"));
   for (const name of EXTENSION_SLOT_NAMES) {
     assert.deepEqual(registry.slotComponents(name), []);
@@ -108,20 +112,32 @@ test("the sample extension contributes in order, per account and in the interfac
   const [destination] = registry.navItems("sidebar", OWNER);
 
   assert.deepEqual(ids(registry.navItems("sidebar", OWNER)), ["sample-destination"]);
+  assert.deepEqual(ids(registry.navItems("sidebar", { ...OWNER, sample_operator: true })), [
+    "sample-destination",
+    "sample-operator-entry",
+  ]);
+  assert.deepEqual(ids(registry.navItems("sidebar", { ...MEMBER, sample_operator: "yes" })), []);
   assert.deepEqual(ids(registry.navItems("sidebar", MEMBER)), []);
   assert.deepEqual(ids(registry.navItems("sidebar", null)), []);
-  assert.deepEqual(ids(registry.navItems("user-menu", MEMBER)), ["sample-menu-entry"]);
+  assert.deepEqual(ids(registry.navItems("user-menu", MEMBER)), ["sample-usage-entry", "sample-menu-entry"]);
+  assert.equal(registry.navItems("user-menu", MEMBER)[0].settingsTab, "ext:sample-usage");
   assert.equal(registry.extensionText(destination.label, "de"), "Beispielziel");
   assert.equal(registry.extensionText(destination.label, "en"), "Sample destination");
   assert.equal(registry.extensionText(destination.label, undefined), "Sample destination");
-  assert.deepEqual(ids(registry.settingsTabs(OWNER)), ["ext:sample"]);
+  assert.deepEqual(ids(registry.settingsTabs(OWNER)), ["ext:sample", "ext:sample-usage"]);
+  assert.deepEqual(ids(registry.settingsTabsAfter("assistant", registry.settingsTabs(OWNER))), ["ext:sample-usage"]);
+  assert.deepEqual(ids(registry.settingsTabsAfter("legal", registry.settingsTabs(OWNER))), ["ext:sample"]);
   assert.deepEqual(ids(registry.slotComponents("sidebar-footer")), ["sample-broken", "sample-footer"]);
+  assert.deepEqual(ids(registry.slotComponents("account-workspace")), ["sample-workspace-row"]);
+  assert.deepEqual(ids(registry.slotComponents("account-deletion")), ["sample-deletion-notice"]);
   assert.deepEqual(ids(registry.slotComponents("legal-documents")), ["sample-legal"]);
   assert.deepEqual(ids(registry.slotComponents("reacceptance-links")), ["sample-reacceptance"]);
   assert.deepEqual(ids(registry.overlayComponents()), ["sample-overlay"]);
   assert.equal(registry.reportsPageViews, true);
-  assert.equal(registry.handleApiError({ status: 402, detail: { code: "sample_limit" } }), true);
-  assert.equal(registry.handleApiError({ status: 402, detail: { code: "capacity_exhausted" } }), false);
+  assert.equal(registry.claimLimit({ status: 402, message: "", detail: { code: "sample_limit" } }), true);
+  assert.equal(registry.claimLimit({ status: 429, message: "", detail: { code: "sample_quota" } }), true);
+  assert.equal(registry.claimLimit({ status: 402, message: "", detail: { code: "capacity_exhausted" } }), false);
+  assert.equal(registry.claimLimit({ status: 404, message: "", detail: { code: "sample_limit" } }), false);
 });
 
 test("slots render every contribution in order, each inside its own boundary", () => {
@@ -183,16 +199,16 @@ test("extension callbacks that throw are contained and logged", () => {
       id: "failing",
       nav: [{ id: "hidden", label: "Hidden", href: "/hidden", placement: "sidebar", visible: failing }],
       settingsTabs: [{ id: "ext:hidden", label: "Hidden", visible: failing, Component: () => null }],
-      onApiError: failing,
+      onLimit: failing,
       analytics: { pageView: failing },
     },
-    { id: "presenting", onApiError: () => true },
+    { id: "presenting", onLimit: () => true },
   ]);
 
   const logged = captureConsoleErrors(() => {
     assert.deepEqual(registry.navItems("sidebar", OWNER), []);
     assert.deepEqual(registry.settingsTabs(OWNER), []);
-    assert.equal(registry.handleApiError({ status: 402, detail: null }), true);
+    assert.equal(registry.claimLimit({ status: 402, message: "", detail: null }), true);
     assert.doesNotThrow(() => registry.reportPageView("/library"));
   });
   assert.equal(logged.length, 4);
@@ -222,14 +238,36 @@ test("visibility checks see a frozen copy of the account", () => {
       ],
     },
   ]);
-  const account = { role: "owner", extension_field: true };
+  const account = { role: "owner", extension_field: true, legal_requirements: { terms: false } };
 
   assert.deepEqual(ids(registry.navItems("sidebar", account)), ["observer"]);
   assert.notEqual(seen[0].account, account);
   assert.equal(seen[0].changed, false);
   assert.equal(Object.isFrozen(seen[0].account), true);
+  assert.equal(Object.isFrozen(seen[0].account.legal_requirements), true);
+  assert.notEqual(seen[0].account.legal_requirements, account.legal_requirements);
   assert.equal(seen[0].account.extension_field, true);
   assert.equal(account.role, "owner");
+  assert.equal(Object.isFrozen(account.legal_requirements), false);
+});
+
+test("an entry that opens an extension tab is hidden wherever that tab is hidden", () => {
+  const ownerOnly = (account) => account?.role === "owner";
+  const { registry } = withExtensions([
+    {
+      id: "tabs",
+      nav: [
+        { id: "owner-tab", label: "Owner tab", settingsTab: "ext:owner", placement: "user-menu" },
+        { id: "team-tab", label: "Team", settingsTab: "team", placement: "user-menu" },
+        { id: "page", label: "Page", href: "/page", placement: "user-menu" },
+      ],
+      settingsTabs: [{ id: "ext:owner", label: "Owner", visible: ownerOnly, Component: () => null }],
+    },
+  ]);
+
+  assert.deepEqual(ids(registry.navItems("user-menu", OWNER)), ["owner-tab", "team-tab", "page"]);
+  assert.deepEqual(ids(registry.navItems("user-menu", MEMBER)), ["team-tab", "page"]);
+  assert.deepEqual(ids(registry.navItems("user-menu", null)), ["team-tab", "page"]);
 });
 
 test("a malformed extension module stops the build when the registry loads", () => {
@@ -244,11 +282,39 @@ test("a malformed extension module stops the build when the registry loads", () 
     [[{ id: "a", nav: [{ label: "N", href: "/a", placement: "sidebar" }] }], /Every web extension navigation entry needs a non-empty id/],
     [
       [{ id: "a", nav: [{ id: "n", label: "N", href: "https://example.org", placement: "sidebar" }] }],
-      /navigation entry "n" needs a sidebar or user-menu placement and an in-app path/,
+      /navigation entry "n" needs an in-app path such as "\/example"/,
     ],
     [[{ id: "a", nav: [{ id: "n", label: "N", href: "//example.org", placement: "sidebar" }] }], /in-app path/],
     [[{ id: "a", nav: [{ id: "n", label: "N", href: "/\\example.org", placement: "sidebar" }] }], /in-app path/],
-    [[{ id: "a", nav: [{ id: "n", label: "N", href: "/a", placement: "footer" }] }], /placement/],
+    [[{ id: "a", nav: [{ id: "n", label: "N", href: "/a", placement: "footer" }] }], /"n" needs a sidebar or user-menu placement/],
+    [[{ id: "a", nav: [{ id: "n", label: "N", placement: "sidebar" }] }], /"n" needs either an in-app path or a settings tab/],
+    [
+      [{ id: "a", nav: [{ id: "n", label: "N", href: "/a", settingsTab: "account", placement: "user-menu" }] }],
+      /"n" needs either an in-app path or a settings tab/,
+    ],
+    [
+      [{ id: "a", nav: [{ id: "n", label: "N", settingsTab: "ext:missing", placement: "user-menu" }] }],
+      /"n" names the unknown settings tab "ext:missing"/,
+    ],
+    [
+      [{ id: "a", nav: [{ id: "n", label: "N", settingsTab: "usage", placement: "sidebar" }] }],
+      /"n" names the unknown settings tab "usage"/,
+    ],
+    [
+      [{ id: "a", settingsTabs: [{ id: "ext:a", label: "A", after: "usage", Component: component }] }],
+      /settings tab "ext:a" follows the unknown community tab "usage"/,
+    ],
+    [[{ id: "a", onApiError: () => true }], /The web extension "a" has unknown contributions: onApiError/],
+    [[{ id: "a", nav: [{ id: "n", href: "/a", placement: "sidebar" }] }], /"n" needs a label: a string or one string each for "en" and "de"/],
+    [[{ id: "a", nav: [{ id: "n", label: " ", href: "/a", placement: "sidebar" }] }], /"n" needs a label/],
+    [[{ id: "a", nav: [{ id: "n", label: { en: "N" }, href: "/a", placement: "sidebar" }] }], /"n" needs a label/],
+    [[{ id: "a", settingsTabs: [{ id: "ext:a", label: { en: "A", de: 1 }, Component: component }] }], /"ext:a" needs a label/],
+    [[{ id: "a", nav: [{ id: "n", label: "N", icon: "flask", href: "/a", placement: "sidebar" }] }], /The icon of the web extension contribution "n" must be a component/],
+    [[{ id: "a", settingsTabs: [{ id: "ext:a", label: "A" }] }], /"ext:a" needs a Component to render/],
+    [[{ id: "a", slots: [{ id: "s", slot: "header-end", Component: null }] }], /"s" needs a Component to render/],
+    [[{ id: "a", overlays: [{ id: "o", Component: "dialog" }] }], /"o" needs a Component to render/],
+    [[{ id: "a", replacements: [{ id: "r", slot: "auth-artwork" }] }], /"r" needs a Component to render/],
+    [[{ id: "a", onLimit: true }], /The onLimit of the web extension "a" must be a function/],
     [[{ id: "a", settingsTabs: [{ id: "account", label: "A", Component: component }] }], /needs an id such as "ext:example"/],
     [[{ id: "a", settingsTabs: [{ id: 'ext:a"]', label: "A", Component: component }] }], /needs an id such as "ext:example"/],
     [[{ id: "a", settingsTabs: [{ id: "ext:", label: "A", Component: component }] }], /needs an id such as "ext:example"/],
@@ -293,53 +359,6 @@ const limitResponse = (code) => () =>
     headers: { "Content-Type": "application/json" },
   });
 
-/** An extension that presents `sample_limit` errors itself and records every error it is offered. */
-function presentingExtension() {
-  const seen = [];
-  const webExtensions = [
-    {
-      id: "presenting",
-      onApiError: (error) => {
-        seen.push([error.name, error.status, error.detail.code]);
-        return error.detail.code === "sample_limit";
-      },
-    },
-  ];
-  return { seen, webExtensions };
-}
-
-test("the API client offers each 402 to extensions before the default notice", async () => {
-  const handling = presentingExtension();
-  const handled = apiClient(handling.webExtensions, limitResponse("sample_limit"));
-  await assert.rejects(handled.api.apiRequest("/sample/limit", { method: "POST" }), { status: 402 });
-  assert.deepEqual(handling.seen, [["ApiError", 402, "sample_limit"]]);
-  assert.deepEqual(handled.events, []);
-  assert.equal(handled.requests[0].url, `${handled.api.API_URL}/sample/limit`);
-  assert.equal(handled.requests[0].init.method, "POST");
-  assert.equal(handled.requests[0].init.headers.Authorization, "Bearer token-a");
-
-  const declining = presentingExtension();
-  const declined = apiClient(declining.webExtensions, limitResponse("capacity_exhausted"));
-  await assert.rejects(declined.api.apiRequest("/sample/limit"), { status: 402 });
-  assert.deepEqual(declining.seen, [["ApiError", 402, "capacity_exhausted"]]);
-  assert.deepEqual(declined.events.map((event) => [event.type, event.detail.kind]), [
-    ["six:availability", "resource"],
-  ]);
-
-  const community = apiClient([], limitResponse("capacity_exhausted"));
-  await assert.rejects(community.api.apiRequest("/sample/limit"), { status: 402 });
-  assert.deepEqual(community.events.map((event) => event.type), ["six:availability"]);
-
-  const switching = presentingExtension();
-  const switched = apiClient(switching.webExtensions, ({ storage }) => {
-    storage.set("six_token", "token-b");
-    return limitResponse("sample_limit")();
-  });
-  await assert.rejects(switched.api.apiRequest("/sample/limit"), { status: 402 });
-  assert.deepEqual(switching.seen, []);
-  assert.deepEqual(switched.events, []);
-});
-
 test("apiRequest only accepts paths below the API base", async () => {
   const refused = apiClient([], limitResponse("capacity_exhausted"));
   for (const path of [
@@ -375,7 +394,8 @@ test("every slot and contribution kind has one insertion point in the community 
   const workspace = sidebar.match(/<div data-tour="workspace-navigation">([\s\S]*?)<\/div>\s*\{\/\* Projects/)?.[1];
   assert.ok(workspace);
   assert.ok(
-    workspace.indexOf('router.push("/library")') < workspace.indexOf("<SidebarExtensionLinks onNavigate={onNavigate} />"),
+    workspace.indexOf('router.push("/library")')
+      < workspace.indexOf("<SidebarExtensionLinks onNavigate={onNavigate} onOpenSettings={onOpenSettings} />"),
   );
   assert.match(sidebar, /<ExtensionSlot name="sidebar-footer" \/>\s*<UserMenu onOpenSettings=\{onOpenSettings\} \/>/);
 
@@ -383,7 +403,7 @@ test("every slot and contribution kind has one insertion point in the community 
   assert.match(menu, /\{me\.role\}\s*<ExtensionSlot name="user-menu-subtitle" \/>/);
   assert.match(
     menu,
-    /onOpenSettings\("account"\)\}>[\s\S]*?<\/DropdownMenuItem>\s*<UserMenuExtensionLinks \/>\s*<DropdownMenuItem onSelect=\{\(\) => onOpenSettings\("api-keys"\)\}>/,
+    /onOpenSettings\("account"\)\}>[\s\S]*?<\/DropdownMenuItem>\s*<UserMenuExtensionLinks onOpenSettings=\{onOpenSettings\} \/>\s*<DropdownMenuItem onSelect=\{\(\) => onOpenSettings\("api-keys"\)\}>/,
   );
 
   const shell = read("src/components/shell/app-shell.tsx");
@@ -393,10 +413,14 @@ test("every slot and contribution kind has one insertion point in the community 
   assert.match(shell, /<Analytics \/>\s*<ExtensionPageViews \/>/);
 
   const settings = read("src/components/settings/settings-dialog.tsx");
-  assert.match(settings, /\| "legal"\s*\| ExtensionSettingsTabId;/);
+  assert.match(settings, /^export type SettingsTab = CommunitySettingsTabId \| ExtensionSettingsTabId;$/m);
   assert.match(settings, /<AccountDataSettings isGerman=\{isGerman\} \/>\s*<ExtensionSlot name="account-rights" \/>/);
   assert.match(settings, /<\/SettingsSection>\s*<ExtensionSlot name="legal-documents" \/>\s*<\/div>/);
   assert.match(settings, /const extensionTabs = settingsTabs\(me\);/);
+  assert.match(
+    settings,
+    /communityTabs\.flatMap\(\(item\) => \[\s*item,\s*\.\.\.settingsTabsAfter\(item\.value, extensionTabs\)\.map\(/,
+  );
   assert.match(
     settings,
     /const unavailableExtensionTab = tab\.startsWith\("ext:"\) && !activeExtensionTab;\s*useEffect\(\(\) => \{\s*if \(unavailableExtensionTab\) onTabChange\("account"\);/,
@@ -408,6 +432,8 @@ test("every slot and contribution kind has one insertion point in the community 
     account,
     /<AccountDataSettings isGerman=\{isGerman\} \/>\s*<ExtensionSlot name="account-settings" \/>\s*<DangerZone isGerman=\{isGerman\} \/>/,
   );
+  assert.match(account, /<\/dd>\s*<\/div>\s*<ExtensionSlot name="account-workspace" \/>\s*<\/dl>\s*<\/SettingsSection>/);
+  assert.match(account, /<\/AlertDialogDescription>\s*<ExtensionSlot name="account-deletion" \/>\s*<\/AlertDialogHeader>/);
   const gate = read("src/components/legal-reacceptance.tsx");
   assert.match(gate, /<LegalInformationLinks german=\{german\} \/><ExtensionSlot name="reacceptance-links" \/>/);
 
@@ -495,7 +521,9 @@ test("the sample overlay only adds files and stays within the neutral vocabulary
   const files = overlayFiles(OVERLAY_DIRECTORY);
   assert.deepEqual(files.sort(), [
     "extension.json",
+    join("src", "app", "(app)", "sample-operator", "page.tsx"),
     join("src", "app", "(app)", "sample", "page.tsx"),
+    join("src", "extensions", "sample", "account.ts"),
     join("src", "extensions", "sample", "components.tsx"),
     join("src", "extensions", "sample", "index.ts"),
     join("src", "extensions", "sample", "log.ts"),

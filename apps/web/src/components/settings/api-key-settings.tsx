@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { claimedByExtension } from "@/extensions/registry";
 import { useApiKeyScopes, useApiKeys } from "@/hooks/queries";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
@@ -124,8 +125,10 @@ export default function ApiKeySettings({ revocationOnly = false }: { revocationO
       setExpiresInDays("90");
       void queryClient.invalidateQueries({ queryKey: ["api-keys"] });
     },
-    onError: (error) =>
-      toast.error(error instanceof Error ? error.message : "API key creation failed."),
+    onError: (error) => {
+      if (claimedByExtension(error)) return;
+      toast.error(error instanceof Error ? error.message : "API key creation failed.");
+    },
   });
   const revoke = useMutation({
     mutationFn: (id: number) => api.revokeApiKey(id),

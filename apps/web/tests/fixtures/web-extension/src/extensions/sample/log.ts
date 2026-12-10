@@ -2,11 +2,11 @@ import { useSyncExternalStore } from "react";
 
 /** What the sample extension observed, shown by its overlay for end-to-end checks. */
 export type SampleLog = {
-  readonly handledErrors: readonly string[];
+  readonly claimedLimits: readonly string[];
   readonly pageViews: readonly string[];
 };
 
-let current: SampleLog = { handledErrors: [], pageViews: [] };
+let current: SampleLog = { claimedLimits: [], pageViews: [] };
 let listeners: readonly (() => void)[] = [];
 
 /** Replaces the log with the result of `update` and notifies subscribers. */

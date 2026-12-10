@@ -6,6 +6,7 @@ import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { claimedByExtension } from "@/extensions/registry";
 import { api } from "@/lib/api";
 
 type Phase = "idle" | "writing" | "rendering";
@@ -41,9 +42,11 @@ export default function ReportButton({
       await downloadReportPdf(response.report);
       toast.success("Report downloaded.");
     } catch (error) {
-      toast.error(
-        error instanceof Error ? error.message : "The report could not be written.",
-      );
+      if (!claimedByExtension(error)) {
+        toast.error(
+          error instanceof Error ? error.message : "The report could not be written.",
+        );
+      }
     } finally {
       setPhase("idle");
     }

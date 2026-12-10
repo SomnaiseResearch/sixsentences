@@ -35,7 +35,7 @@
   },
   "open_web": {
     "source_path": "apps/web/src/lib/api.ts",
-    "source_sha256": "ad8f554a1803af8a4f44c232fa9a4472ae5f2bba928f46de6d6ffd28ac86ddf8",
+    "source_sha256": "b71d3a646cf7e6a23855994a06dee8a6ed26de4d8f43c3b7ba762044023d4982",
     "central_http_operations": 339,
     "central_methods": {
       "DELETE": 36,

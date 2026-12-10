@@ -226,6 +226,7 @@ function WorkspaceSettings({ isGerman }: { isGerman: boolean }) {
             )}
           </dd>
         </div>
+        <ExtensionSlot name="account-workspace" />
       </dl>
     </SettingsSection>
   );
@@ -575,6 +576,7 @@ export function DangerZone({
                   ? "Dadurch wird dein Konto dauerhaft aus dem Workspace entfernt. Gib zur Bestätigung dein Passwort ein."
                   : "This removes your account from the workspace forever. Enter your password to confirm.")}
             </AlertDialogDescription>
+            <ExtensionSlot name="account-deletion" />
           </AlertDialogHeader>
           <form
             method="post"

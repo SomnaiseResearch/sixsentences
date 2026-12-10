@@ -63,6 +63,7 @@ import {
   DropdownMenuLabel,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { claimedByExtension } from "@/extensions/registry";
 import { useRuns } from "@/hooks/queries";
 import { track } from "@/lib/analytics";
 import { api, downloadFigureSource, fetchFigureUrl } from "@/lib/api";
@@ -760,8 +761,10 @@ export default function FiguresPage() {
       toast.success("Rendering started. Most figures finish in 30 to 90 seconds.");
       void queryClient.invalidateQueries({ queryKey: ["figures"] });
     },
-    onError: (error) =>
-      toast.error(error instanceof Error ? error.message : "That didn't work."),
+    onError: (error) => {
+      if (claimedByExtension(error)) return;
+      toast.error(error instanceof Error ? error.message : "That didn't work.");
+    },
   });
 
   function renderFigure() {

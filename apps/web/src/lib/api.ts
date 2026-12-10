@@ -6,7 +6,7 @@
  * Legacy 402 responses use stable codes to distinguish deployment resource limits.
  */
 
-import { handleApiError } from "@/extensions/registry";
+import { claimLimit, isLimitStatus } from "@/extensions/registry";
 import type { WriterSelection } from "@/lib/writer-selection";
 import type { PinboardState } from "@/lib/pinboard";
 import { apiBaseUrl } from "@/lib/deployment-urls";
@@ -347,7 +347,7 @@ function announce(name: string, detail?: unknown) {
 }
 
 function announceAvailabilityError(error: ApiError, sentToken: string | null) {
-  if (getToken() !== sentToken || handleApiError(error)) return;
+  if (getToken() !== sentToken || (sentToken !== null && claimLimit(error))) return;
   const kind = availabilityErrorKind(error.status, error.detail);
   if (!kind) return;
   announce("six:availability", {
@@ -469,7 +469,7 @@ async function request<T>(
       clearToken();
       announce("six:unauthorized");
     }
-    if (auth && res.status === 402) announceAvailabilityError(error, token);
+    if (auth && isLimitStatus(res.status)) announceAvailabilityError(error, token);
     throw error;
   }
   if (res.status === 204) return undefined as T;
@@ -481,9 +481,9 @@ const UNSAFE_PATH_CHARACTER = /[\\\s\u0000-\u001f\u007f]/;
 
 /**
  * JSON request for extension modules, handled like every built-in call: the
- * session token, sign-out on 401, and extension handlers before the default
- * notice on 402. `path` stays below the API base: it starts with `/` and has
- * no dot segments, backslashes or control characters.
+ * session token, sign-out on 401, and limit handlers of extensions before the
+ * default notice on 402. `path` stays below the API base: it starts with `/`
+ * and has no dot segments, backslashes or control characters.
  */
 export async function apiRequest<T>(path: string, init: ApiRequestInit = {}): Promise<T> {
   const [pathname] = path.split(/[?#]/, 1);
@@ -726,7 +726,7 @@ async function streamChatRequest(
       clearToken();
       announce("six:unauthorized");
     }
-    if (response.status === 402) announceAvailabilityError(error, token);
+    if (isLimitStatus(response.status)) announceAvailabilityError(error, token);
     throw error;
   }
 
@@ -897,7 +897,7 @@ async function streamSpecialistRequest<T>(
       clearToken();
       announce("six:unauthorized");
     }
-    if (response.status === 402) announceAvailabilityError(error, token);
+    if (isLimitStatus(response.status)) announceAvailabilityError(error, token);
     throw error;
   }
   accepted = true;
@@ -3292,7 +3292,7 @@ export async function downloadLibraryCitations(
       clearToken();
       announce("six:unauthorized");
     }
-    if (res.status === 402) announceAvailabilityError(error, token);
+    if (isLimitStatus(res.status)) announceAvailabilityError(error, token);
     throw error;
   }
   const fallbackNames: Record<LibraryCitationFormat, string> = {
