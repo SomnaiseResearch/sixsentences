@@ -7,6 +7,8 @@ RUN npm ci
 # An optional deployment overlay of new files, empty in the community build. A
 # private build replaces this stage with --build-context web-extension=<dir>
 # and selects its module with --build-arg SIX_WEB_EXTENSIONS=<path in the app>.
+# Packages the overlay's extension.json declares are installed in the builder
+# without changing package.json or package-lock.json.
 FROM scratch AS web-extension
 
 FROM node:22-alpine AS builder

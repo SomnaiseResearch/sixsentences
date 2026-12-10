@@ -6,15 +6,21 @@
  * instead of taking the surrounding community UI down with it.
  */
 import { usePathname } from "next/navigation";
-import { Component, useEffect, type ErrorInfo, type ReactNode } from "react";
+import { Component, useEffect, type ComponentType, type ErrorInfo, type ReactNode } from "react";
 
 import {
   overlayComponents,
   reportPageView,
   reportsPageViews,
   slotComponents,
+  slotReplacement,
 } from "@/extensions/registry";
-import type { ExtensionIconComponent, ExtensionSlotName } from "@/extensions/types";
+import type {
+  ExtensionIconComponent,
+  ExtensionReplaceableSlotName,
+  ExtensionReplacementProps,
+  ExtensionSlotName,
+} from "@/extensions/types";
 import { cn } from "@/lib/utils";
 
 type ExtensionBoundaryProps = {
@@ -51,6 +57,31 @@ export function ExtensionSlot({ name }: { name: ExtensionSlotName }) {
       <Contribution />
     </ExtensionBoundary>
   ));
+}
+
+/**
+ * Renders the community default of a replaceable slot, or the extension
+ * component that replaces it; a failing replacement gives way to the default.
+ * Without a replacement the default renders exactly as if there were no slot.
+ */
+export function ExtensionReplaceableSlot({
+  name,
+  fallback: Fallback,
+  className,
+}: {
+  name: ExtensionReplaceableSlotName;
+  fallback: ComponentType<ExtensionReplacementProps>;
+  className?: string;
+}) {
+  const communityDefault = <Fallback className={className} />;
+  const replacement = slotReplacement(name);
+  if (!replacement) return communityDefault;
+  const { id, Component: Replacement } = replacement;
+  return (
+    <ExtensionBoundary contribution={id} fallback={communityDefault}>
+      <Replacement className={className} />
+    </ExtensionBoundary>
+  );
 }
 
 /** Mounts every extension overlay once in the signed-in workspace. */
