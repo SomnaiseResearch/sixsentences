@@ -10,6 +10,16 @@ updates:
     open-pull-requests-limit: 5
     commit-message:
       prefix: "chore(deps)"
+    ignore:
+      # DuckDB 2 rewrites the Python client under the engine and the API:
+      # results stream and an open one owns its connection, and every
+      # connection starts an I/O pool of up to four threads per CPU core while
+      # the API opens one in-memory connection per call. The engine and API
+      # pins move together, in one load-tested change after the production
+      # switch.
+      - dependency-name: duckdb
+        update-types:
+          - version-update:semver-major
     groups:
       runtime-dependencies:
         applies-to: version-updates
@@ -54,6 +64,10 @@ updates:
       # sites behind the SSRF guard. That is an architecture decision, tracked
       # in #77; until it is made, a weekly pull request only adds noise.
       - dependency-name: anthropic
+        update-types:
+          - version-update:semver-major
+      # Moves with the engine's DuckDB pin; see the root entry.
+      - dependency-name: duckdb
         update-types:
           - version-update:semver-major
     groups:
@@ -154,6 +168,15 @@ updates:
         versions: [">= 4.3.4"]
       - dependency-name: "@tailwindcss/postcss"
         versions: [">= 4.3.4"]
+      # Motion 14.2 moves x, y and scale animations, which the chat, onboarding
+      # and timeline use, onto a new accelerated path that needed four fixes
+      # within a month: transforms that vanished, were distorted by layout
+      # animations, stuck at their start or did not finish. No test renders an
+      # animation, so the move waits for a visual review after the production
+      # switch.
+      - dependency-name: motion
+        update-types:
+          - version-update:semver-major
     groups:
       web-minor-patch:
         applies-to: version-updates

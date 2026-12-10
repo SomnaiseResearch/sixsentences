@@ -348,6 +348,26 @@ equivalents for Python package metadata.
   macOS Companion's Sparkle to 2.10.1, which requires macOS 12 where the Companion requires 14.
   The TruffleHog `action.yml` is unchanged between the two pins, and the scanner itself stays
   at the pinned 3.97.4.
+- Update the API to FastAPI 0.165.2, pydantic-settings 2.16.4 and websockets 17.4, Ruff to
+  0.17.6 in the engine and the API, and the engine's build backend to hatchling 1.33.0.
+  Starlette stays at 1.6.0, the lowest version FastAPI now accepts. A required JSON body sent
+  as `null` is now refused as the wrong type instead of as missing, still with 422, and the
+  voice relay's connection to its provider closes with code 1011 instead of 1000 when the
+  relay leaves it on an exception. FastAPI 0.165.2, one patch above the proposed 0.165.1, only
+  adapts its request logging to opentelemetry-api 1.46, whose 1.46.0 release makes every
+  request fail on 0.165.1; the lock keeps opentelemetry-api 1.45.2. DuckDB stays at 1.5.5:
+  2.0 rewrites the Python client, so results stream and an open one owns its connection, and
+  every connection starts an I/O pool of up to four threads per CPU core, while the API opens
+  one in-memory connection per call. The engine and API pins move together, in one tested
+  change.
+- Update the web client to lucide-react 1.87.0, which redraws the Send and SendHorizontal
+  icons of the send buttons. Motion stays at 13.4.4: 14.2 moves x, y and scale animations,
+  which the chat, onboarding and timeline use, onto a new accelerated path that needed four
+  fixes within a month, and no test renders an animation.
+- Pin actions/upload-artifact 7.0.2 in all four steps that upload artifacts. The CI and
+  tagged-release rehearsal evidence moves from 4.6.2, on Node 20, to the Node 24 line that the
+  release candidate and the image evidence already used at 7.0.1. None of the steps sets the
+  new `archive` input, so every artifact is still a zip under its name.
 
 ### Fixed
 
@@ -602,6 +622,14 @@ equivalents for Python package metadata.
   high and now reports nothing, and the full `npm audit` is clean as well after updates to
   undici, ip-address 10.7.7, systeminformation, fast-uri, brace-expansion, minimatch,
   postcss-selector-parser and zod in the build and development tools.
+- Lock FastAPI 0.165.2, past GHSA-f56c-v883-vx8r (high): before 0.163.2, FastAPI scanned all
+  query parameters of a request once for every distinct name in it, so a request with many
+  parameters could block a worker's event loop. The advisory is published only in the
+  FastAPI repository, so `pip-audit` does not report it.
+- Lock websockets 17.4, past GHSA-6m5v-9gmr-5665 (medium): `recv()` buffered a fragmented
+  message of empty frames without limit and now refuses more than 4096 fragments. The voice
+  relay reads its provider connection through it. This advisory, too, is published only in
+  the project's repository.
 
 ## [0.2.0-alpha.4] - 2026-10-01
 

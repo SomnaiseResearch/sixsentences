@@ -328,7 +328,7 @@ def test_validated_image_artifact_retains_only_the_ten_public_evidence_files() -
     assert {line.strip() for line in paths.splitlines() if line.strip()} == {
         f"image-evidence/{filename}" for filename in expected
     }
-    assert "actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a" in artifact
+    assert "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9" in artifact
     assert "name: community-image-evidence-${{ inputs.tag }}" in artifact
     assert "if-no-files-found: error" in artifact and "retention-days: 14" in artifact
     assert "include-hidden-files: false" in artifact
