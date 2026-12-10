@@ -461,6 +461,7 @@ services:
     logging: *default-logging
     environment:
       SIX_SITE_ADDRESS: ${SIX_SITE_ADDRESS:?set SIX_SITE_ADDRESS}
+      SIX_TRUSTED_PROXIES: ${SIX_TRUSTED_PROXIES:-}
     ports:
       - "${SIX_BIND_ADDRESS:-0.0.0.0}:${SIX_HTTP_PORT:-80}:80"
       - "${SIX_BIND_ADDRESS:-0.0.0.0}:${SIX_HTTPS_PORT:-443}:443"

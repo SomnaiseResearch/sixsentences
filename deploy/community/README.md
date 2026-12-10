@@ -145,6 +145,14 @@ from source bakes `SIX_PUBLIC_ORIGIN`, `SIX_PUBLIC_API_URL` and
 it, while a released web image needs no rebuild. The public API lives below
 `/api`, while all other paths go to the web client.
 
+Behind another reverse proxy or load balancer that terminates TLS, set
+`SIX_TRUSTED_PROXIES` to that proxy's addresses (CIDR ranges, or
+`private_ranges` when the gateway is reachable only through it). The gateway
+then takes the client address from that proxy's `X-Forwarded-For` header and
+passes exactly that address to the API, so rate limits stay per client instead
+of applying to the proxy as a whole. Unset, only direct connections count and
+any `X-Forwarded-For` sent by a client is ignored.
+
 ### Configuration precedence
 
 Keep checked settings in the selected environment file, in the literal

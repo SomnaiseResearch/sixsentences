@@ -173,6 +173,9 @@ equivalents for Python package metadata.
 
 ### Fixed
 
+- Behind another reverse proxy the API rate limited all clients as one, because the gateway
+  replaced the forwarded client address with the proxy's. `SIX_TRUSTED_PROXIES` names the
+  proxies whose forwarded address the gateway keeps; unset, client-sent headers stay ignored.
 - The web test suite passes on machines with a German or other non-English locale; the
   writer selection test expected the English thousands separator.
 - Point the self-hosting commands at the services topology. The guides still ran
