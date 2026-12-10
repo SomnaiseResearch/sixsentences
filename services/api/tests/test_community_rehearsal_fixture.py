@@ -4,19 +4,19 @@ from __future__ import annotations
 
 import importlib.util
 import json
-import sqlite3
 import subprocess
 from pathlib import Path
 from typing import Any
 from urllib.error import HTTPError
 
 import pytest
+from database_snapshot import DatabaseSnapshot
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
 from sixsentences_server.api.app import create_app
 from sixsentences_server.config import Settings
-from sixsentences_server.core.db import User, UserLegalEventRow, db_session, get_engine, init_db
+from sixsentences_server.core.db import User, UserLegalEventRow, db_session, init_db
 from sixsentences_server.core.legal import legal_reaccept_required
 from sixsentences_server.ops.erasure import (
     cleanup_replayed_erasure_artifacts,
@@ -108,7 +108,7 @@ def test_fresh_candidate_cannot_claim_ready_from_a_nonready_response(
 def test_post_backup_erasure_replays_without_resurrection(
     settings: Settings,
     corpus: object,
-    tmp_path: Path,
+    database_snapshot: DatabaseSnapshot,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     preupgrade: bool,
@@ -181,11 +181,7 @@ def test_post_backup_erasure_replays_without_resurrection(
     state = FIXTURE.erasure_state()
     files = (FIXTURE.MARKER, FIXTURE.ERASURE_STATE, *FIXTURE.erasure_files(state))
     saved_files = {path: path.read_bytes() for path in files}
-    database = get_engine().url.database
-    assert database is not None and get_engine().dialect.name == "sqlite"
-    snapshot = tmp_path / "synthetic-before-erasure.sqlite"
-    with sqlite3.connect(database) as source, sqlite3.connect(snapshot) as target:
-        source.backup(target)
+    database_snapshot.save()
     assert read_events(settings) == []
 
     if preupgrade:
@@ -202,9 +198,7 @@ def test_post_backup_erasure_replays_without_resurrection(
 
     # Restore only the old synthetic DB/files, retaining the newer journal as
     # restore.sh does. An empty journal or skipped replay must not pass.
-    get_engine().dispose()
-    with sqlite3.connect(snapshot) as source, sqlite3.connect(database) as target:
-        source.backup(target)
+    database_snapshot.restore()
     for path, content in saved_files.items():
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(content)

@@ -871,7 +871,14 @@ def test_complete_and_explicit_post_share_pending_receipt_then_allow_restructure
                 CapacityReservationRow.action_id == receipt.action_id
             )
         )
-        job = session.scalar(select(BackgroundJobRow).where(BackgroundJobRow.args == [receipt.id]))
+        job = next(
+            (
+                row
+                for row in session.scalars(select(BackgroundJobRow)).all()
+                if row.args == [receipt.id]
+            ),
+            None,
+        )
         assert reservation is not None and reservation.status == "cancelled"
         assert job is not None and job.status == "cancelled"
     deleted = client.delete(f"/interviews/live/sessions/{created['id']}")

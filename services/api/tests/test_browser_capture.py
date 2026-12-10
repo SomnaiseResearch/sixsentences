@@ -14,6 +14,7 @@ import pytest
 from api_seams import api_attr, patch_api
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
+from PIL import Image
 from pypdf import PdfWriter
 from pypdf.generic import (
     ArrayObject,
@@ -23,7 +24,8 @@ from pypdf.generic import (
     NameObject,
     NumberObject,
 )
-from sqlalchemy import event, func, select
+from sqlalchemy import event, func, select, text
+from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session as OrmSession
 
 from sixsentences_server.acquisition.models import ExtractedText, TextStatus
@@ -49,10 +51,12 @@ from sixsentences_server.core.db import (
     BrowserCaptureReceiptRow,
     DocumentRow,
     LibraryWebSourceRow,
+    Org,
     Run,
     User,
     WorkRow,
     db_session,
+    get_engine,
 )
 from sixsentences_server.core.limits import (
     MAX_BROWSER_CAPTURE_PDF_BASE64_CHARS,
@@ -388,6 +392,44 @@ def test_web_capture_canonicalizes_dedupes_and_rejects_id_reuse(settings: Settin
     duplicate_url = _payload("capture-web-00000002")
     duplicate = extension.post("/library/web-sources", json=duplicate_url)
     assert duplicate.json()["status"] == "duplicate"
+
+
+def test_library_web_source_search_matches_backslashes_and_wildcards_literally(
+    settings: Settings,
+) -> None:
+    """PostgreSQL reads a backslash in a LIKE pattern as an escape, SQLite does not."""
+    client = _client(settings)
+    extension = TestClient(client.app, headers={"Authorization": f"Bearer {_capture_key(client)}"})
+    titles = {
+        "latex": "Using \\cite in LaTeX",
+        "prose": "How to cite sources",
+        "discount": "A 100% reproducible pipeline",
+    }
+    created: dict[str, str] = {}
+    for index, (name, title) in enumerate(titles.items(), start=1):
+        payload = _payload(f"capture-web-search-{index:04d}")
+        payload.update(
+            {
+                "title": title,
+                "url": f"https://example.org/search-{index}",
+                "canonical_url": f"https://example.org/search-{index}",
+                "description": "",
+                "selected_excerpt": "",
+            }
+        )
+        response = extension.post("/library/web-sources", json=payload)
+        assert response.status_code == 201, response.text
+        created[name] = response.json()["item"]["id"]
+
+    def search(needle: str) -> set[str]:
+        response = client.get("/library/web-sources", params={"q": needle})
+        assert response.status_code == 200, response.text
+        return {row["id"] for row in response.json()}
+
+    assert search("\\cite") == {created["latex"]}
+    assert search("cite") == {created["latex"], created["prose"]}
+    assert search("100%") == {created["discount"]}
+    assert search("%") == {created["discount"]}
 
 
 def test_library_entry_filters_resolve_one_org_scoped_record(settings: Settings) -> None:
@@ -2303,6 +2345,79 @@ def test_concurrent_different_pdfs_with_same_doi_keep_one_attachment(settings: S
         receipts = session.scalars(select(BrowserCaptureReceiptRow)).all()
         assert len(receipts) == 2
         assert len({receipt.document_id for receipt in receipts}) == 1
+
+
+def _wait_for_advisory_lock_waiter(engine: Engine) -> None:
+    """Return once a session of this database waits for an advisory lock."""
+    deadline = stdlib_time.monotonic() + 20
+    with engine.connect() as watcher:
+        while stdlib_time.monotonic() < deadline:
+            waiting = watcher.scalar(
+                text(
+                    "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted"
+                    " AND database = (SELECT oid FROM pg_database"
+                    " WHERE datname = current_database())"
+                )
+            )
+            if waiting:
+                return
+            stdlib_time.sleep(0.05)
+    raise AssertionError("the upload never waited for the Library lock")
+
+
+@pytest.mark.parametrize("kind", ["pdf", "image"])
+def test_upload_takes_the_library_lock_before_it_locks_the_workspace(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch, kind: str
+) -> None:
+    """A capture that holds the Library lock can still insert workspace rows.
+
+    Every capture takes the workspace's Library lock first and then inserts
+    rows whose foreign key locks the workspace row. An upload that locked that
+    row for its storage or capacity check and only then waited for the Library
+    lock deadlocked with such a capture on PostgreSQL.
+    """
+    client = _client(settings)
+    engine = get_engine()
+    if engine.dialect.name != "postgresql":
+        pytest.skip("advisory locks and row lock strengths exist only on PostgreSQL")
+    if kind == "pdf":
+        content = base64.b64decode(str(_pdf_payload()["content_base64"]))
+    else:
+        monkeypatch.setattr(
+            "sixsentences_server.acquisition.upload.transcribe_image",
+            lambda _content, **_kwargs: "A photographed page about lock ordering.",
+        )
+        image = BytesIO()
+        Image.new("RGB", (60, 80), "white").save(image, format="JPEG")
+        content = image.getvalue()
+    with db_session() as session:
+        org_id = session.scalar(select(User.org_id).where(User.email == "capture@example.org"))
+    assert org_id is not None
+    uploader = TestClient(client.app, headers=dict(client.headers))
+    holder = OrmSession(engine)
+    executor = ThreadPoolExecutor(max_workers=1)
+    try:
+        _capture_transaction_lock(holder, org_id, _LIBRARY_PAPER_METADATA_LOCK)
+        upload = executor.submit(
+            uploader.post,
+            "/orgs/current/documents",
+            json={
+                "filename": f"upload.{kind}",
+                "content_base64": base64.b64encode(content).decode(),
+            },
+        )
+        _wait_for_advisory_lock_waiter(engine)
+        with engine.connect() as capture:
+            capture.execute(
+                select(Org.id)
+                .where(Org.id == org_id)
+                .with_for_update(read=True, key_share=True, nowait=True)
+            )
+    finally:
+        holder.rollback()
+        holder.close()
+        executor.shutdown(wait=True)
+    assert upload.result().status_code == 201, upload.result().text
 
 
 def test_concurrent_citations_bind_both_receipts(settings: Settings) -> None:

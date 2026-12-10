@@ -786,14 +786,11 @@ def test_primary_preprint_reconciles_when_openalex_type_is_missing(
     assert reconciled.arxiv_id == "1706.03762"
 
 
-def test_ask_sources_persist_parents_before_provenance(settings) -> None:
-    from sqlalchemy import text
-
+def test_ask_sources_persist_parents_before_provenance(enforced_foreign_keys: None) -> None:
     from sixsentences_server.core.db import Org, Run, SourceRecordRow, WorkRow, db_session, init_db
 
     init_db()
     with db_session() as session:
-        session.execute(text("PRAGMA foreign_keys=ON"))
         org = Org(name="strict-ask-storage")
         session.add(org)
         session.flush()
@@ -1919,6 +1916,7 @@ def test_quick_answer_searches_private_library_by_topic_without_public_retrieval
                     payload=record.model_dump(mode="json"),
                 )
             )
+            session.flush()
             session.add(
                 DocumentRow(
                     org_id=user.org_id,
@@ -1948,6 +1946,7 @@ def test_quick_answer_searches_private_library_by_topic_without_public_retrieval
                 payload=private_record.model_dump(mode="json"),
             )
         )
+        session.flush()
         session.add(
             DocumentRow(
                 org_id=other_user.org_id,
@@ -2026,6 +2025,7 @@ def test_library_delete_resolves_internally_and_requires_confirmation(
                 id=work.id, title=work.title, year=work.year, payload=work.model_dump(mode="json")
             )
         )
+        session.flush()
         session.add(
             DocumentRow(
                 org_id=user.org_id,
@@ -2121,6 +2121,7 @@ def test_quick_answer_opens_a_stored_library_paper_without_scholarly_search(
                 id=work.id, title=work.title, year=work.year, payload=work.model_dump(mode="json")
             )
         )
+        session.flush()
         session.add(
             DocumentRow(
                 org_id=user.org_id,

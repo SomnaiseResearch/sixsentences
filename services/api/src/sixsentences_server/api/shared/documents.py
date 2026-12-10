@@ -636,7 +636,11 @@ def _capture_transaction_lock(session: Session, org_id: int, *keys: str) -> None
     """Serialize capture dedupe keys in the database, never in one process.
 
     PDF blobs are content-addressed in one shared store, so checksum locks are
-    global. DOI, URL and receipt identities remain tenant-namespaced.
+    global. DOI, URL and receipt identities remain tenant-namespaced. One call
+    takes its keys in sorted order, and a paper transaction takes the
+    workspace's Library lock in its first call. Another paper transaction of
+    the workspace then waits for that lock before it can hold a key taken
+    later, so two saves of the same paper queue instead of deadlocking.
     """
     dialect = session.get_bind().dialect.name
     if dialect == "sqlite":
@@ -658,6 +662,28 @@ def _capture_transaction_lock(session: Session, org_id: int, *keys: str) -> None
         )
 
 
+def _lock_ingest_transaction(session: Session, org_id: int, content: bytes | None) -> None:
+    """Take an uploaded file's locks before its transaction locks anything else.
+
+    SQLite serializes PDF uploads with its database write lock. PostgreSQL
+    takes the workspace's Library lock, and for a PDF its checksum lock, before
+    the storage and capacity checks lock the workspace row. Taken later, a
+    capture holding the Library lock could wait for that row while this upload
+    waits for the Library lock.
+    """
+    if content is None:
+        return
+    is_pdf = content[:5] == b"%PDF-"
+    if session.get_bind().dialect.name == "sqlite":
+        if is_pdf:
+            session.connection().exec_driver_sql("BEGIN IMMEDIATE")
+        return
+    keys = [_LIBRARY_PAPER_METADATA_LOCK]
+    if is_pdf:
+        keys.append(f"checksum:{hashlib.sha256(content).hexdigest()}")
+    _capture_transaction_lock(session, org_id, *keys)
+
+
 def _ingest_request(
     body: DocumentCreate,
     ctx: AuthContext,
@@ -675,12 +701,7 @@ def _ingest_request(
     if content is None and (not body.url):
         raise HTTPException(422, "provide content_base64 or a url")
     with db_session() as session:
-        if (
-            content is not None
-            and content[:5] == b"%PDF-"
-            and (session.get_bind().dialect.name == "sqlite")
-        ):
-            session.connection().exec_driver_sql("BEGIN IMMEDIATE")
+        _lock_ingest_transaction(session, ctx.org_id, content)
         project = (
             _owned_project(session, body.project_id, ctx) if body.project_id is not None else None
         )
@@ -688,8 +709,6 @@ def _ingest_request(
         assert org is not None
         if content is not None and content[:5] == b"%PDF-":
             checksum = hashlib.sha256(content).hexdigest()
-            if session.get_bind().dialect.name == "postgresql":
-                _capture_transaction_lock(session, ctx.org_id, f"checksum:{checksum}")
             existing = _capture_checksum_document(session, org_id=ctx.org_id, checksum=checksum)
             if existing is not None and run_id is None:
                 _ensure_capture_library_original(session, existing)

@@ -140,6 +140,26 @@ def test_citavi_connector_api_imports_and_exports(settings) -> None:
     assert imports[0]["count"] == 1 and "Dissertation" in imports[0]["label"]
 
 
+def test_a_long_connector_name_still_labels_its_import(settings) -> None:
+    """The import label appends the provider to the connector name, which may be as long."""
+    client = _authed_scholar()
+    name = ("Dissertation sources for the chapter on screening automation " * 4)[:200]
+    connector = client.post("/reference-connectors/citavi", json={"name": name})
+    assert connector.status_code in {200, 201}, connector.text
+
+    synced = client.post(
+        f"/reference-connectors/{connector.json()['id']}/import",
+        json={
+            "filename": "citavi.ris",
+            "text": "TY  - JOUR\nTI  - Imported paper\nER  - \n",
+        },
+    )
+
+    assert synced.status_code == 200, synced.text
+    label = client.get("/imports").json()[0]["label"]
+    assert label.endswith(" (Citavi)") and name.startswith(label.removesuffix(" (Citavi)"))
+
+
 def test_zotero_client_reads_incremental_versions_and_deletions() -> None:
     seen: list[httpx.Request] = []
 

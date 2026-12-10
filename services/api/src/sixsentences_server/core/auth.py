@@ -30,7 +30,7 @@ from sixsentences_server.core.credentials import (
     decrypt_credential,
     encrypt_credential,
 )
-from sixsentences_server.core.db import AuthToken, Org, User
+from sixsentences_server.core.db import AuthToken, Org, User, fit_to_column
 from sixsentences_server.core.google_auth import GoogleIdentity
 from sixsentences_server.core.mfa import (
     consume_recovery_code,
@@ -454,7 +454,7 @@ def provision_owner(
         raise AuthError(f"password must be at least {MIN_PASSWORD_LEN} characters")
     if session.scalar(select(User).where(User.email == email)) is not None:
         raise AuthError("email already registered")
-    name = org_name or f"{email}'s org"
+    name = fit_to_column(Org.name, org_name or f"{email}'s org")
     if session.scalar(select(Org).where(Org.name == name)) is not None:
         raise AuthError("organization name already taken")
     org = Org(name=name)

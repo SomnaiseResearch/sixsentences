@@ -254,6 +254,49 @@ def test_protected_survey_imports_versioned_results_into_writer(settings) -> Non
     assert removed.json()["settings"]["password_protected"] is False
 
 
+def test_a_long_survey_title_still_names_its_response_dataset(settings) -> None:
+    """The dataset name appends a suffix to the survey title, which may be as long."""
+    app = create_app()
+    client = _authed(app, "long-survey@example.org", "Long Survey Lab")
+    title = ("Research practice pulse across the graduate school and its labs " * 4)[:240]
+    created = client.post(
+        "/surveys",
+        json={
+            "title": title,
+            "questions": [
+                {
+                    "id": "role",
+                    "title": "Your role",
+                    "type": "single_choice",
+                    "required": True,
+                    "options": ["Student", "Researcher"],
+                }
+            ],
+        },
+    ).json()
+    survey_id = created["public_id"]
+    client.patch(
+        f"/surveys/{survey_id}",
+        json={"status": "live", "participant_information": PARTICIPANT_INFORMATION},
+    )
+    public = TestClient(app)
+    form = public.get(f"/public/surveys/{survey_id}").json()
+    submitted = public.post(
+        f"/public/surveys/{survey_id}/responses",
+        json={
+            "answers": {"role": "Student"},
+            "consent": True,
+            "participant_information_fingerprint": form["participant_information_fingerprint"],
+        },
+    )
+    assert submitted.status_code == 201, submitted.text
+
+    imported = client.post(f"/surveys/{survey_id}/dataset", json={})
+
+    assert imported.status_code == 201, imported.text
+    assert imported.json()["dataset"]["name"].startswith(title[:200])
+
+
 def test_screening_frameworks_and_later_turn_paper_context(settings) -> None:
     app = create_app()
     client = TestClient(app)

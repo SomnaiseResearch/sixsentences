@@ -19,7 +19,7 @@ from sixsentences_server.core.plans import Capability
 class WebhookCreate(BaseModel):
     url: str = Field(max_length=2000)
     events: list[str] = Field(default=[], max_length=20)
-    secret: str = Field(default="", max_length=200)
+    secret: str = Field(default="", max_length=64)
 
 
 def build_router(ctx: AppContext) -> APIRouter:

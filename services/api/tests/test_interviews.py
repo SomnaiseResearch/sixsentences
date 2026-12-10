@@ -25,6 +25,7 @@ from sixsentences_server.core.db import (
     VoiceSessionRow,
     VoiceStudyRow,
     db_session,
+    get_engine,
 )
 from sixsentences_server.core.entitlements import EntitlementError
 from sixsentences_server.core.study_participation import voice_study_scope_fingerprint
@@ -698,10 +699,37 @@ def test_interview_chat_review_setup_failure_uses_extractive_fallback(
     assert calls == 2
 
 
-def test_interview_chat_rejects_a_transcript_revision_race(
+def test_an_interview_named_after_a_long_file_name_is_uploaded(
     corpus: DuckDBCorpus, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Without a title the file name, which may be longer than a title, names the interview."""
     client = _authed(create_app())
+    _configure_provider(monkeypatch)
+    _fake_audio_layer(monkeypatch)
+    _fake_transcription(monkeypatch, {})
+    _fake_analysis(monkeypatch, {})
+    stem = ("Interview with the second cohort about mentoring and onboarding " * 4)[:250]
+
+    created = client.post("/interviews", json={"filename": f"{stem}.mp3", "content_base64": _AUDIO})
+
+    assert created.status_code == 202, created.text
+    assert stem.startswith(created.json()["title"])
+
+
+@pytest.mark.parametrize("moment", ["before_egress", "during_review"])
+def test_interview_chat_rejects_a_transcript_revision_race(
+    corpus: DuckDBCorpus, monkeypatch: pytest.MonkeyPatch, moment: str
+) -> None:
+    """A transcript edit between the snapshot and the stored answer rejects the answer.
+
+    The egress fence rereads the revision under the interview row lock. That
+    lock lasts until the answer is stored, so on PostgreSQL an edit cannot land
+    during the review. SQLite has no row locks; there the answer is checked
+    against the revision again before it is stored.
+    """
+    client = _authed(create_app())
+    if moment == "during_review" and get_engine().dialect.name == "postgresql":
+        pytest.skip("the interview row lock keeps edits out of the review on PostgreSQL")
     _configure_provider(monkeypatch)
     _fake_audio_layer(monkeypatch)
     _fake_transcription(monkeypatch, {})
@@ -716,7 +744,6 @@ def test_interview_chat_rejects_a_transcript_revision_race(
         def pinned(self, ref):
             return self
 
-    patch_api(monkeypatch, "_build_pool", lambda settings: FakePool())
     patch_api(
         monkeypatch,
         "run_interview_agent",
@@ -735,8 +762,7 @@ def test_interview_chat_rejects_a_transcript_revision_race(
         ),
     )
 
-    def change_revision_during_review(pool, **kwargs):
-        del pool
+    def change_revision() -> None:
         with db_session() as race_session:
             interview = race_session.scalar(
                 select(InterviewRow).where(InterviewRow.public_id == created["id"])
@@ -745,17 +771,25 @@ def test_interview_chat_rejects_a_transcript_revision_race(
             config = dict(interview.config or {})
             config["revision"] = int(config.get("revision", 1)) + 1
             interview.config = config
+
+    def build_pool(settings):
+        del settings
+        if moment == "before_egress":
+            change_revision()
+        return FakePool()
+
+    def review(pool, **kwargs):
+        del pool
+        if moment == "during_review":
+            change_revision()
         return SimpleNamespace(
             answer=kwargs["initial_answer"],
             complete=True,
             summary="Verified.",
         )
 
-    patch_api(
-        monkeypatch,
-        "review_execution_results",
-        change_revision_during_review,
-    )
+    patch_api(monkeypatch, "_build_pool", build_pool)
+    patch_api(monkeypatch, "review_execution_results", review)
     response = client.post(
         f"/interviews/{created['id']}/chat",
         json={"question": "What helped?"},

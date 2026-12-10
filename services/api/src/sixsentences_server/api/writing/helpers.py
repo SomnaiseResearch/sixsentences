@@ -20,6 +20,7 @@ from sixsentences_server.core.db import (
     WriterDocumentRow,
     WriterSnapshotRow,
     WriterTemplateOriginRow,
+    fit_to_column,
 )
 from sixsentences_server.core.models import WorkRecord
 from sixsentences_server.core.study_participation import (
@@ -159,7 +160,7 @@ def _create_project_snapshot(
         document_id=doc.id,
         content=doc.content,
         files=files,
-        note=note,
+        note=fit_to_column(WriterSnapshotRow.note, note),
         semantic_summary=summary,
         changes=changes,
         created_by=created_by,

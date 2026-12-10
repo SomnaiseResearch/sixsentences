@@ -187,6 +187,68 @@ jobs:
       - name: Require the complete web contract
         run: uv run --frozen --no-sync python scripts/check_web_contracts.py --require-complete
 
+  api-postgres:
+    name: Application API tests on PostgreSQL (shard ${{ matrix.shard }} of 4)
+    if: vars.SIX_SKIP_COMMUNITY_WORKFLOWS != 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    defaults:
+      run:
+        working-directory: services/api
+    env:
+      PYTHONDONTWRITEBYTECODE: "1"
+      PYTHONHASHSEED: "42"
+      UV_PROJECT_ENVIRONMENT: /tmp/sixsentences-api-env
+    services:
+      postgres:
+        image: postgres:16-alpine@sha256:57c72fd2a128e416c7fcc499958864df5301e940bca0a56f58fddf30ffc07777
+        env:
+          POSTGRES_DB: community_test
+          POSTGRES_USER: postgres
+          # Disposable runner-local synthetic database; no reusable credential.
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 127.0.0.1:5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d community_test"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up uv and Python
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.12"
+          version: "0.10.12"
+          enable-cache: true
+          cache-dependency-glob: |
+            pyproject.toml
+            uv.lock
+            services/api/pyproject.toml
+            services/api/uv.lock
+      - name: Install the locked API environment
+        run: uv sync --frozen --extra dev
+      - name: Skip the durability a disposable test database does not need
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          docker exec "$POSTGRES_CONTAINER" psql -U postgres -d community_test -v ON_ERROR_STOP=1 \
+            -c "ALTER SYSTEM SET fsync = off" \
+            -c "ALTER SYSTEM SET synchronous_commit = off" \
+            -c "ALTER SYSTEM SET full_page_writes = off" \
+            -c "SELECT pg_reload_conf()"
+      - name: Test the API, worker, and migrations on PostgreSQL
+        env:
+          SIX_TEST_ISOLATED_POSTGRES_URL: postgresql+psycopg://postgres@127.0.0.1:5432/community_test
+          SHARD: ${{ matrix.shard }}
+        run: uv run --frozen --no-sync pytest -q --shard-count 4 --shard-index "$((SHARD - 1))"
+
   latex-service:
     name: LaTeX compile service (Go)
     if: vars.SIX_SKIP_COMMUNITY_WORKFLOWS != 'true'

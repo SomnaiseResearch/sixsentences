@@ -28,6 +28,7 @@ def _add_work(session, run: Run, work: WorkRecord) -> None:  # type: ignore[no-u
             payload=work.model_dump(mode="json"),
         )
     )
+    session.flush()
     session.add(
         SourceRecordRow(
             org_id=run.org_id,

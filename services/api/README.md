@@ -97,6 +97,16 @@ python scripts/check_web_contracts.py --require-complete
 python scripts/audit_community_export.py
 ```
 
+`pytest` uses one SQLite file per test. CI also runs the suite on PostgreSQL, which
+deployments use. To run it there, point `SIX_TEST_ISOLATED_POSTGRES_URL` at a disposable
+database whose name contains `test`; each test then creates and drops a database of its
+own. `--shard-count` and `--shard-index` run one part of the suite, as each CI shard does:
+
+```text
+SIX_TEST_ISOLATED_POSTGRES_URL=postgresql+psycopg://postgres@127.0.0.1:5432/community_test \
+  pytest --shard-count 4 --shard-index 0
+```
+
 A change under `services/api/` — a dependency bump included — has to rewrite the
 manifest that binds these files to their digests:
 

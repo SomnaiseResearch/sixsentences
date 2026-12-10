@@ -12,6 +12,8 @@ from contextlib import contextmanager
 from datetime import UTC, datetime
 from typing import Any
 
+from psycopg.abc import Buffer
+from psycopg.types.string import StrDumperUnknown
 from sqlalchemy import (
     JSON,
     BigInteger,
@@ -29,7 +31,14 @@ from sqlalchemy import (
     select,
     text,
 )
-from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
+from sqlalchemy.orm import (
+    DeclarativeBase,
+    InstrumentedAttribute,
+    Mapped,
+    Session,
+    mapped_column,
+    sessionmaker,
+)
 
 from sixsentences_server.config import get_settings
 
@@ -2523,6 +2532,35 @@ _engine: Engine | None = None
 _session_factory: sessionmaker[Session] | None = None
 
 
+class _NulFreeStrDumper(StrDumperUnknown):
+    """psycopg's default text dumper without the NUL characters PostgreSQL rejects."""
+
+    def dump(self, obj: str) -> Buffer | None:
+        return super().dump(obj.replace("\x00", ""))
+
+
+def _drop_nul_from_text(dbapi_connection: Any, _record: Any) -> None:
+    """Bind text to PostgreSQL without NUL characters.
+
+    PostgreSQL text cannot hold NUL, so psycopg refused every string with one: a
+    title extracted from a PDF, a value of a JSON request or a lookup key failed
+    with HTTP 500. SQLite stores the character.
+    """
+    dbapi_connection.adapters.register_dumper(str, _NulFreeStrDumper)
+
+
+def fit_to_column(column: InstrumentedAttribute[Any], value: str, *, suffix: str = "") -> str:
+    """Cut ``value`` so that it and ``suffix`` fit the String column that stores them.
+
+    SQLite stores a longer value and PostgreSQL rejects it, so a value built from
+    bounded parts or copied from a wider column is cut before it is written.
+    """
+    length = getattr(column.type, "length", None)
+    if length is None:
+        return value + suffix
+    return value[: max(0, length - len(suffix))] + suffix
+
+
 def get_engine() -> Engine:
     global _engine, _session_factory
     if _engine is None:
@@ -2549,6 +2587,8 @@ def get_engine() -> Engine:
                 pool_recycle=max(60, settings.database_pool_recycle_seconds),
                 pool_use_lifo=True,
             )
+            if _engine.dialect.driver == "psycopg":
+                event.listen(_engine, "connect", _drop_nul_from_text)
         _session_factory = sessionmaker(bind=_engine, expire_on_commit=False)
     return _engine
 

@@ -326,6 +326,42 @@ def test_companion_reports_its_context_without_starting_a_toolchain_it_does_not_
     assert 'echo "companion=true" >> "$GITHUB_OUTPUT"' in detector
 
 
+def test_the_whole_api_suite_runs_on_the_postgresql_that_deployments_run() -> None:
+    """SQLite hides defects that only PostgreSQL reports.
+
+    JSON has no equality operator there, foreign keys hold in every flush,
+    advisory and row locks can deadlock, and rows come back in no particular
+    order without ORDER BY. The shards split the suite by node ID, so together
+    they run every test once, against the image the Compose deployment runs.
+    """
+    workflow = (REPOSITORY_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    job = workflow.split("\n  api-postgres:\n", maxsplit=1)[1].split("\n  latex-service:")[0]
+    compose = (REPOSITORY_ROOT / "compose.yaml").read_text(encoding="utf-8")
+    deployed = compose.split("\n  postgres:\n", maxsplit=1)[1].split("\n", maxsplit=1)[0].strip()
+
+    assert deployed.startswith("image: postgres:16-alpine@sha256:")
+    assert deployed in job
+    shards = re.search(r"\n {8}shard: \[([0-9, ]+)\]\n", job)
+    count = re.search(r"--shard-count (\d+) --shard-index \"\$\(\(SHARD - 1\)\)\"", job)
+    assert shards is not None and count is not None
+    assert [int(shard) for shard in shards.group(1).split(",")] == list(
+        range(1, int(count.group(1)) + 1)
+    )
+    assert f"(shard ${{{{ matrix.shard }}}} of {count.group(1)})" in job
+    assert "fail-fast: false" in job
+    assert "continue-on-error" not in job
+    assert "POSTGRES_DB: community_test" in job
+    step = job.split("- name: Test the API, worker, and migrations on PostgreSQL\n")[1]
+    assert (
+        "SIX_TEST_ISOLATED_POSTGRES_URL: "
+        "postgresql+psycopg://postgres@127.0.0.1:5432/community_test" in step
+    )
+    command = step.split("run: ", maxsplit=1)[1].split("\n", maxsplit=1)[0]
+    assert command.startswith("uv run --frozen --no-sync pytest -q --shard-count ")
+    assert "tests/" not in command and " -k " not in command and " -m " not in command
+    assert "if:" not in step
+
+
 def test_image_publication_is_bound_to_a_verified_release_tag() -> None:
     workflow = (REPOSITORY_ROOT / ".github" / "workflows" / "publish-images.yml").read_text(
         encoding="utf-8"

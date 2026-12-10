@@ -369,16 +369,20 @@ def build_router(ctx: AppContext) -> APIRouter:
                 statement = statement.where(LibraryWebSourceRow.public_id == entry_id)
             needle = q.strip().lower()
             if needle:
-                like = f"%{needle}%"
                 statement = statement.where(
                     or_(
-                        func.lower(LibraryWebSourceRow.title).like(like),
-                        func.lower(LibraryWebSourceRow.site_name).like(like),
-                        func.lower(LibraryWebSourceRow.canonical_url).like(like),
-                        func.lower(LibraryWebSourceRow.original_url).like(like),
-                        func.lower(LibraryWebSourceRow.doi).like(like),
-                        func.lower(LibraryWebSourceRow.description).like(like),
-                        func.lower(LibraryWebSourceRow.selected_excerpt).like(like),
+                        *(
+                            func.lower(column).contains(needle, autoescape=True)
+                            for column in (
+                                LibraryWebSourceRow.title,
+                                LibraryWebSourceRow.site_name,
+                                LibraryWebSourceRow.canonical_url,
+                                LibraryWebSourceRow.original_url,
+                                LibraryWebSourceRow.doi,
+                                LibraryWebSourceRow.description,
+                                LibraryWebSourceRow.selected_excerpt,
+                            )
+                        )
                     )
                 )
             rows = session.scalars(

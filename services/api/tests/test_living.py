@@ -30,6 +30,7 @@ def test_recheck_flags_newly_retracted_included_works(settings: Settings) -> Non
         for work_id, doi in [("W_clean", "10.1/clean"), ("W_ret", "10.1/ret")]:
             payload = WorkRecord(id=work_id, doi=doi, title=work_id).model_dump(mode="json")
             session.add(WorkRow(id=work_id, doi=doi, title=work_id, payload=payload))
+            session.flush()
             session.add(
                 SourceRecordRow(org_id=org.id, run_id=run.id, work_id=work_id, source="openalex")
             )

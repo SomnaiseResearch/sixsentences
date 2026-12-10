@@ -65,6 +65,7 @@ from sixsentences_server.core.db import (
     SourceRecordRow,
     WebSourceRow,
     WorkRow,
+    fit_to_column,
 )
 from sixsentences_server.core.entitlements import (
     EntitlementError,
@@ -384,6 +385,7 @@ def _persist_run_sources(
 ) -> None:
     """Append one exact source/version provenance fact for each canonical work."""
 
+    source = fit_to_column(SourceRecordRow.source, source)
     unique_records = {record.id: record for record in records}
     if not unique_records:
         return

@@ -41,6 +41,7 @@ from sixsentences_server.core.db import (
     PaperEnrichmentRow,
     ReferenceConnectorRow,
     WorkRow,
+    fit_to_column,
 )
 from sixsentences_server.core.entitlements import plan_for_org, question_cost
 from sixsentences_server.core.net import is_public_http_url
@@ -946,7 +947,9 @@ def _materialize_connector_batch(
     if batch is None or batch.org_id != connector.org_id:
         batch = ImportBatchRow(
             org_id=connector.org_id,
-            label=f"{connector.name} ({connector.provider.title()})",
+            label=fit_to_column(
+                ImportBatchRow.label, connector.name, suffix=f" ({connector.provider.title()})"
+            ),
             filename=f"{connector.provider}-{connector.public_id}.ris",
         )
         session.add(batch)

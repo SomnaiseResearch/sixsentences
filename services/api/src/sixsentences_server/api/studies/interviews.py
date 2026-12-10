@@ -68,6 +68,7 @@ from sixsentences_server.core.db import (
     VoiceSessionRow,
     WriterInterviewContextRow,
     db_session,
+    fit_to_column,
     new_capability_token,
 )
 from sixsentences_server.core.entitlements import (
@@ -592,7 +593,9 @@ def build_router(ctx: AppContext) -> APIRouter:
                 row = InterviewRow(
                     org_id=ctx.org_id,
                     project_id=body.project_id,
-                    title=body.title.strip() or fallback or "Interview",
+                    title=fit_to_column(
+                        InterviewRow.title, body.title.strip() or fallback or "Interview"
+                    ),
                     language=body.language,
                     model=resolved_model,
                     guide=body.guide.strip(),
