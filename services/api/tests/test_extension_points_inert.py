@@ -1,4 +1,5 @@
-"""Without extensions, API key scopes, models, mails and participant notices are what they were.
+"""Without extensions, API key scopes, models, mails, participant notices, email
+confirmation and the figure list are what they were.
 
 The scopes of the public API and its OpenAPI document, the answers to API keys, the
 model catalog and chat model resolution, the community mails and the participant
@@ -19,6 +20,7 @@ from pathlib import Path
 import pytest
 from extension_site import POINT_VARIANTS, ExtensionSite
 from fastapi.testclient import TestClient
+from sqlalchemy import func, select
 
 from sixsentences_server import extensions
 from sixsentences_server.api.app import create_app
@@ -28,9 +30,11 @@ from sixsentences_server.core.auth import (
     _API_KEY_ROUTE_SCOPES,
     AuthContext,
     api_key_scope_for,
+    create_email_verification_token,
+    provision_owner,
     public_api_route_scopes,
 )
-from sixsentences_server.core.db import db_session
+from sixsentences_server.core.db import AuthToken, FigureRow, User, db_session, init_db
 from sixsentences_server.core.study_participation import participant_notice
 from sixsentences_server.llm.models import AUTO_ID, available_chat_models
 from sixsentences_server.mail.templates import (
@@ -188,3 +192,37 @@ def test_participant_notices_render_as_before(community: Settings) -> None:
         )
 
     assert rendered == NOTICES["notices"]
+
+
+def test_an_email_confirmation_answers_and_stores_as_before(community: Settings) -> None:
+    init_db()
+    with db_session() as session:
+        user = provision_owner(
+            session, "lin@example.org", PASSWORD, "Lin Lab", "Lin", email_verified=False
+        )
+        user_id = user.id
+        raw = create_email_verification_token(session, user)
+        assert raw is not None
+
+    confirmed = TestClient(create_app()).post("/auth/verify", json={"token": raw})
+
+    assert confirmed.status_code == 200, confirmed.text
+    assert set(confirmed.json()) == {"token", "email", "org_id"}
+    with db_session() as session:
+        stored = session.get(User, user_id)
+        assert stored is not None and stored.email_verified_at is not None
+        kinds = session.scalars(
+            select(AuthToken.kind).where(AuthToken.user_id == user_id).order_by(AuthToken.id)
+        ).all()
+        assert kinds == ["email_verification", "session"]
+
+
+def test_the_figure_list_is_what_the_workspace_stores(community: Settings) -> None:
+    client, _key = _client()
+
+    listed = client.get("/figures")
+
+    assert listed.status_code == 200
+    assert listed.json() == []
+    with db_session() as session:
+        assert session.scalar(select(func.count()).select_from(FigureRow)) == 0

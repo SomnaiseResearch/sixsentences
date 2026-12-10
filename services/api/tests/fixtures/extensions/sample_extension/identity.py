@@ -1,5 +1,5 @@
-"""Identity hooks of the sample extension: signup, sign-in, new accounts, account fields
-and legal documents."""
+"""Identity hooks of the sample extension: signup, sign-in, new and confirmed accounts,
+account fields and legal documents."""
 
 import hmac
 from datetime import UTC, datetime
@@ -77,6 +77,11 @@ def signup_gate(session: Session, attempt: SignupAttempt) -> SignupDecision:
 def account_created(session: Session, user: User, origin: str) -> None:
     """Keep where the account came from; its access may later be given an end."""
     session.execute(insert(accounts).values(user_id=user.id, origin=origin))
+
+
+def account_confirmed(session: Session, user: User) -> None:
+    """Welcome an account in its workspace once its address is confirmed."""
+    session.execute(insert(notes).values(org_id=user.org_id, body=f"welcome account {user.id}"))
 
 
 def login_allowed(session: Session, user: User) -> bool:

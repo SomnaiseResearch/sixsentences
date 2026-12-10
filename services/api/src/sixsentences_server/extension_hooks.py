@@ -5,7 +5,8 @@ or gate that raises or answers something other than the documented values
 refuses the signup, and an erasure blocker that raises blocks the deletion; the
 log names the extension and the exception type, never the attempt or the
 exception text. Hooks that add or remove data never lose it quietly: account
-fields, export tables, erasure participants and journal replays that raise,
+fields, export tables, erasure participants, journal replays and the hooks that
+add rows for a new or confirmed account or to a workspace list that raise,
 collide or answer the wrong shape stop the request or the command with an
 ``ExtensionError`` that names the extension, and the transaction they ran in is
 rolled back. Model access fails closed too: a decision that fails keeps the
@@ -21,6 +22,7 @@ import json
 import logging
 import re
 from collections.abc import Callable, Mapping
+from functools import partial
 from typing import TYPE_CHECKING, Any, Literal
 
 from sqlalchemy.orm import Session
@@ -32,6 +34,7 @@ from sixsentences_server.extensions import (
     AccountOrigin,
     ErasureBlocker,
     ExtensionError,
+    ListedCollection,
     ModelAccess,
     SignupAttempt,
     SignupDecision,
@@ -175,22 +178,68 @@ def account_created(session: Session, user: User, origin: AccountOrigin) -> None
     ``ExtensionError`` that names the extension, and the transaction rolls back.
     """
     for extension in extensions.loaded():
-        if extension.account_created is None:
+        hook = extension.account_created
+        if hook is None:
             continue
-        try:
-            answer = extension.account_created(session, user, origin)
-        except Exception as exc:
-            raise ExtensionError(
-                f"extension {extension.name!r} could not take part in creating account "
-                f"{user.id}: {exc}"
-            ) from exc
-        if answer is not None:
-            if inspect.iscoroutine(answer) or inspect.isgenerator(answer):
-                answer.close()
-            raise ExtensionError(
-                f"extension {extension.name!r} returned {type(answer).__name__} from "
-                f"account_created for account {user.id}; it adds its rows and returns None"
-            )
+        _add_rows(
+            extension.name,
+            partial(hook, session, user, origin),
+            failure=f"take part in creating account {user.id}",
+            hook=f"account_created for account {user.id}",
+        )
+
+
+def account_confirmed(session: Session, user: User) -> None:
+    """Let enabled extensions add their rows once a confirmation link confirmed an address.
+
+    Runs in the transaction that spends the link, before its session is issued. A
+    hook that raises or returns anything but None stops the confirmation with an
+    ``ExtensionError`` that names the extension, and the transaction rolls back.
+    """
+    for extension in extensions.loaded():
+        hook = extension.account_confirmed
+        if hook is None:
+            continue
+        _add_rows(
+            extension.name,
+            partial(hook, session, user),
+            failure=f"take part in confirming account {user.id}",
+            hook=f"account_confirmed for account {user.id}",
+        )
+
+
+def before_list(session: Session, ctx: AuthContext, collection: ListedCollection) -> None:
+    """Let enabled extensions add rows to a workspace list right before it is read.
+
+    Runs in the transaction of the request that lists ``collection``. A hook that
+    raises or returns anything but None stops the request with an
+    ``ExtensionError`` that names the extension, and the transaction rolls back.
+    """
+    for extension in extensions.loaded():
+        hook = extension.before_list
+        if hook is None:
+            continue
+        _add_rows(
+            extension.name,
+            partial(hook, session, ctx, collection),
+            failure=f"prepare the {collection} of workspace {ctx.org_id}",
+            hook=f"before_list for the {collection} of workspace {ctx.org_id}",
+        )
+
+
+def _add_rows(name: str, call: Callable[[], object], *, failure: str, hook: str) -> None:
+    """Run one hook that adds rows and answers None; anything else stops the caller."""
+    try:
+        answer = call()
+    except Exception as exc:
+        raise ExtensionError(f"extension {name!r} could not {failure}: {exc}") from exc
+    if answer is not None:
+        if inspect.iscoroutine(answer) or inspect.isgenerator(answer):
+            answer.close()
+        raise ExtensionError(
+            f"extension {name!r} returned {type(answer).__name__} from {hook}; "
+            "it adds its rows and returns None"
+        )
 
 
 def model_access(ctx: AuthContext, session: Session | None = None) -> ModelAccess:

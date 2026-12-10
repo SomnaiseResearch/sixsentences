@@ -1059,7 +1059,11 @@ def create_email_verification_token(session: Session, user: User) -> str | None:
 
 
 def verify_email(session: Session, raw_token: str) -> tuple[User, str] | None:
-    """Spend one email token and issue the account's first session."""
+    """Spend one email token and issue the account's first session.
+
+    Enabled extensions add their rows for the confirmed account in this
+    transaction, after the login gate and before the session is issued.
+    """
     token = session.scalar(select(AuthToken).where(AuthToken.token_hash == _token_hash(raw_token)))
     if (
         token is None
@@ -1076,6 +1080,7 @@ def verify_email(session: Session, raw_token: str) -> tuple[User, str] | None:
     token.revoked_at = now
     if not extension_hooks.login_allowed(session, user):
         raise LoginRefused("sign-in refused")
+    extension_hooks.account_confirmed(session, user)
     session_token = _issue_token(session, user, "session", ttl=SESSION_TTL)
     session.flush()
     return (user, session_token)

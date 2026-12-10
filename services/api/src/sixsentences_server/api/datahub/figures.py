@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from sixsentences_server import extension_hooks
 from sixsentences_server.api.context import AppContext
 from sixsentences_server.api.datahub.helpers import (
     _REPOSITORY_FIGURE_STYLE_BRIEF,
@@ -501,6 +502,7 @@ def build_router(ctx: AppContext) -> APIRouter:
         with db_session() as session:
             org = session.get(Org, ctx.org_id)
             assert org is not None
+            extension_hooks.before_list(session, ctx, "figures")
             rows = list(
                 session.scalars(
                     select(FigureRow)

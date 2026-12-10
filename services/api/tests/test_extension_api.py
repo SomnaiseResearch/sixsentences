@@ -107,6 +107,8 @@ RECORDS = {
         "login_allowed",
         "account_created",
         "mail_layout",
+        "account_confirmed",
+        "before_list",
     ),
     "GatewayRule": ("name", "pattern", "deployable", "methods"),
     "ModelAccess": ("unlocked", "scope"),

@@ -129,7 +129,10 @@ POLICY_VARIANTS = {
 POINT_VARIANTS = {
     name: f"sample_extension.point_variants:{name}"
     for name in (
+        "adding_list",
+        "async_confirmation",
         "async_creation",
+        "async_list",
         "async_login",
         "async_mail_layout",
         "async_model_access",
@@ -138,7 +141,9 @@ POINT_VARIANTS = {
         "closing_login",
         "community_scope",
         "delete_scope",
+        "failing_confirmation",
         "failing_creation",
+        "failing_list",
         "failing_login",
         "failing_mail_layout",
         "failing_model_access",
@@ -151,9 +156,12 @@ POINT_VARIANTS = {
         "malformed_scope",
         "misrouted_scope",
         "neutral_points",
+        "recording_confirmation",
         "recording_creation",
         "recording_login",
+        "returning_confirmation",
         "returning_creation",
+        "returning_list",
         "scoped_route",
         "session_scope",
         "twice_scope",

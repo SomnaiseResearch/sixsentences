@@ -1,13 +1,13 @@
 """Extensions for the tests of API key scopes, model access, the login gate, account
-creation and the mail layout: one whose points keep every community decision, and
-others that each change one decision or break one rule.
+creation and confirmation, workspace lists and the mail layout: one whose points keep
+every community decision, and others that each change one decision or break one rule.
 """
 
 from collections.abc import Callable
 from typing import Any
 
 from fastapi import APIRouter, Depends
-from sqlalchemy import insert, text
+from sqlalchemy import insert, select, text
 from sqlalchemy.orm import Session
 
 from sixsentences_server.extension_api import (
@@ -30,6 +30,9 @@ REPORT = "/auth/sample-report"
 INTERNAL_REPORT = "/internal/sample-report"
 ASKED: list[str] = []
 CREATED: list[tuple[str, str, str]] = []
+CONFIRMED: list[tuple[str, bool]] = []
+LISTED: list[tuple[str, int, str]] = []
+EXAMPLE_TITLE = "Example figure"
 
 
 def _report(path: str) -> Callable[[AppContext], APIRouter]:
@@ -60,6 +63,8 @@ def neutral_points() -> Extension:
         model_access=lambda session, ctx: ModelAccess(unlocked=True, scope="community"),
         login_allowed=lambda session, user: True,
         account_created=lambda session, user, origin: None,
+        account_confirmed=lambda session, user: None,
+        before_list=lambda session, ctx, collection: None,
         mail_layout=community_mail_layout,
         legal_documents=CommunityLegalDocuments(),
     )
@@ -336,3 +341,83 @@ async def _awaited_layout(layout: MailLayout) -> str:
 def async_mail_layout() -> Extension:
     """Lays mails out in a coroutine function."""
     return Extension(name="async_mail_layout", mail_layout=_awaited_layout)
+
+
+def _confirming(session: Session, user: User) -> None:
+    CONFIRMED.append((user.email, user.email_verified_at is not None))
+    session.execute(insert(notes).values(org_id=user.org_id, body=f"confirmed {user.id}"))
+
+
+def recording_confirmation() -> Extension:
+    """Keeps every confirmed account it is told about and writes a note for it."""
+    return Extension(name="recording_confirmation", account_confirmed=_confirming)
+
+
+def failing_confirmation() -> Extension:
+    """Cannot add its rows for a confirmed account."""
+    return Extension(name="failing_confirmation", account_confirmed=_broken)
+
+
+def returning_confirmation() -> Extension:
+    """Answers a confirmed account with a value."""
+    return Extension(name="returning_confirmation", account_confirmed=lambda session, user: "done")
+
+
+async def _awaited_confirmation(session: Session, user: User) -> None:
+    return None
+
+
+def async_confirmation() -> Extension:
+    """Adds its rows for a confirmed account in a coroutine function."""
+    return Extension(name="async_confirmation", account_confirmed=_awaited_confirmation)
+
+
+def _adding_example(session: Session, ctx: AuthContext, collection: str) -> None:
+    from sixsentences_server.core.db import FigureRow
+
+    LISTED.append((collection, ctx.org_id, ctx.token_kind))
+    example = session.scalar(
+        select(FigureRow.id).where(
+            FigureRow.org_id == ctx.org_id, FigureRow.prompt == EXAMPLE_TITLE
+        )
+    )
+    if example is None:
+        session.add(
+            FigureRow(
+                org_id=ctx.org_id,
+                prompt=EXAMPLE_TITLE,
+                status="ok",
+                model="example",
+                config={"title": EXAMPLE_TITLE, "is_example": True},
+            )
+        )
+
+
+def adding_list() -> Extension:
+    """Adds one example figure to a workspace the first time its figures are listed."""
+    return Extension(name="adding_list", before_list=_adding_example)
+
+
+def _adding_then_breaking(session: Session, ctx: AuthContext, collection: str) -> None:
+    _adding_example(session, ctx, collection)
+    session.flush()
+    raise RuntimeError("the list is broken")
+
+
+def failing_list() -> Extension:
+    """Adds an example figure, then fails."""
+    return Extension(name="failing_list", before_list=_adding_then_breaking)
+
+
+def returning_list() -> Extension:
+    """Answers a list with a value."""
+    return Extension(name="returning_list", before_list=lambda session, ctx, collection: ["figure"])
+
+
+async def _awaited_list(session: Session, ctx: AuthContext, collection: str) -> None:
+    return None
+
+
+def async_list() -> Extension:
+    """Prepares a list in a coroutine function."""
+    return Extension(name="async_list", before_list=_awaited_list)
