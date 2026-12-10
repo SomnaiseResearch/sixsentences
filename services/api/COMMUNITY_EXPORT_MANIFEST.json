@@ -673,10 +673,10 @@
       "sha256": "dc557b4c5f816a06dc7fa5327ab1a41057951a3aa44308e7f5f94917a50a6419"
     },
     {
-      "bytes": 13387,
+      "bytes": 14143,
       "mode": "0644",
       "path": "src/sixsentences_server/api/services.py",
-      "sha256": "cf5e2d9cd9b810d93afb4c7e6c153d402d6a79e50f2f49a47160524456ac3999"
+      "sha256": "c57c92fa132fc7214997ab9257c896ceeddaf5d852f1c964c48778342559dbbc"
     },
     {
       "bytes": 97,
@@ -1327,10 +1327,10 @@
       "sha256": "6aca885fc4ceb2d5ca2469b99c4540713fe4a0e4b450d65f36eb604ed659f3c2"
     },
     {
-      "bytes": 18579,
+      "bytes": 18833,
       "mode": "0644",
       "path": "src/sixsentences_server/extensions.py",
-      "sha256": "e682733b0adf0d8db1c005e6246bc544bfe614fb0f16fbe43376ac0e9213aa09"
+      "sha256": "36864523f04c7ed13a03cdf3c086faa7e2b721d22d283703ed2dd0efe3c42da4"
     },
     {
       "bytes": 0,
@@ -2071,10 +2071,10 @@
       "sha256": "ed3a3197ce26ca795d273e47dbdb9f369628e0ef9904388944d33176b6382c98"
     },
     {
-      "bytes": 5146,
+      "bytes": 5207,
       "mode": "0644",
       "path": "tests/extension_site.py",
-      "sha256": "12ef01344986eb16585aa56a0cb91a4a95bc8e72a158e421a5e951f77ea0cf64"
+      "sha256": "d9c12934b0ab5056a7f60c921aa42a51bb7b5557dcb07bb5a44424254b478abd"
     },
     {
       "bytes": 15712,
@@ -2137,10 +2137,10 @@
       "sha256": "ef02f98d1978c277a3b406da6d83c167f43c346237ad8977ef492591a524736e"
     },
     {
-      "bytes": 5145,
+      "bytes": 5986,
       "mode": "0644",
       "path": "tests/fixtures/extensions/sample_extension/variants.py",
-      "sha256": "56ac19fc0a7a939c4e84d9bdab6ad681f5dfe2b50bbf19a6afde928119a5689e"
+      "sha256": "26a6d407393b4cd71688b43c4ec6ca7ac1232c76b4a5502a79849b2765f81679"
     },
     {
       "bytes": 1820,
@@ -2539,10 +2539,10 @@
       "sha256": "adb4a38f9e6633277ee97307501a6833712651f845f500f592228ff341f0274b"
     },
     {
-      "bytes": 6605,
+      "bytes": 6617,
       "mode": "0644",
       "path": "tests/test_extension_api.py",
-      "sha256": "71099ed45cc7772f808d11fb13a8e8c8b1f27766e3901a893e0693c981d69528"
+      "sha256": "f4251f7e357c41727660f424cf3f18baef2344c156a3c540299fb563befe2d8d"
     },
     {
       "bytes": 5108,
@@ -2581,10 +2581,10 @@
       "sha256": "6095b0be6686dd3432906bec1d72af5324d396fc6878121a382a9b2bed0cc225"
     },
     {
-      "bytes": 8798,
+      "bytes": 10141,
       "mode": "0644",
       "path": "tests/test_extension_routes.py",
-      "sha256": "a1db3a66288228b2ffd22c4721058c4fb302478b0f63ec085314b85074f84b06"
+      "sha256": "f140d5854d2d18f0ac320d618063ef3f20cd0061a3b7debddc4a67da099136d9"
     },
     {
       "bytes": 7623,

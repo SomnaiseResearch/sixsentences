@@ -11,7 +11,7 @@ from starlette.routing import WebSocketRoute
 
 from sixsentences_server.api import services
 from sixsentences_server.api.app import create_app
-from sixsentences_server.api.gateway import DEPLOYABLES, all_deployables
+from sixsentences_server.api.gateway import DEPLOYABLES, all_deployables, deployable_for
 from sixsentences_server.api.services import create_deployable_app
 from sixsentences_server.extensions import ExtensionError
 
@@ -224,6 +224,39 @@ def test_a_route_the_gateway_sends_elsewhere_stops_startup(
     extension_site.enable(variant)
 
     for start in (lambda: create_deployable_app(variant), create_app):
+        with pytest.raises(ExtensionError, match=message):
+            start()
+
+
+def test_an_internal_router_is_served_only_where_no_gateway_rule_reaches_it(
+    settings: object, extension_site: ExtensionSite
+) -> None:
+    del settings
+    extension_site.install("sample-variants", VARIANTS)
+    extension_site.enable("internal_router")
+    internal = ("GET", "/internal/router-status")
+
+    served = {name: _operations(create_deployable_app(name)) for name in all_deployables()}
+
+    assert served["internal-router"] == HEALTH | {internal}
+    assert all(internal not in served[name] for name in DEPLOYABLES)
+    assert deployable_for(*internal) is None
+    for app in (create_deployable_app("internal-router"), create_app()):
+        assert TestClient(app).get(internal[1]).json() == {"answered": "by an extension"}
+
+
+def test_an_internal_route_the_gateway_sends_somewhere_stops_startup(
+    settings: object, extension_site: ExtensionSite
+) -> None:
+    del settings
+    extension_site.install("sample-variants", VARIANTS)
+    extension_site.enable("routed_internal_router")
+    message = (
+        "mounts the internal route GET /routed-internal/status on 'routed-internal', "
+        "but the gateway sends it to 'routed-internal'"
+    )
+
+    for start in (lambda: create_deployable_app("routed-internal"), create_app):
         with pytest.raises(ExtensionError, match=message):
             start()
 
