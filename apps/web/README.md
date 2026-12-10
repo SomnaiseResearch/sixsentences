@@ -118,10 +118,11 @@ development or hosted infrastructure.
 ## Deployment extensions
 
 A deployment can add navigation entries, settings tabs, components in named
-slots, overlays, a handler for HTTP 402 answers, page-view reporting and new
-pages without changing community files. An extension is chosen at build time;
-the community build selects `src/extensions/none.ts`, which exports an empty
-list, so nothing changes without one.
+slots, replacements for named community visuals, overlays, a handler for HTTP
+402 answers, page-view reporting and new pages without changing community
+files. An extension is chosen at build time; the community build selects
+`src/extensions/none.ts`, which exports an empty list, so nothing changes
+without one.
 
 An overlay is a directory that mirrors this app and only adds files below
 `src/extensions/`, `src/app/` and `public/`, for example
@@ -131,6 +132,22 @@ refuses any other path and any file that would replace a different one, and a
 second run changes nothing. `SIX_WEB_EXTENSIONS` then names the extension
 module by its path in the app; Turbopack (the default bundler) aliases
 `@sixsentences/web-extensions` to it.
+
+An overlay that needs npm packages the app does not ship declares them in
+`extension.json` at its root, with exact versions:
+
+```json
+{ "dependencies": { "example-package": "1.2.3" } }
+```
+
+The script checks the manifest before it copies anything and refuses ranges,
+tags, URLs, other fields and packages the app already installs. After copying
+it runs `npm install --no-save --ignore-scripts --include=dev` with the declared
+packages, so `package.json` and `package-lock.json` stay as they are; a run that
+changes either fails and puts them back. Without a manifest, as in the
+community build, it never calls npm. Packages that a declared package depends on
+resolve within that package's own ranges; declare them as well to pin them.
+`npm ci` removes the declared packages again, so apply the overlay after it.
 
 | Build | Selection |
 | --- | --- |
@@ -145,6 +162,7 @@ The module exports `webExtensions: readonly WebExtension[]`; the contract is in
 | `nav` | `sidebar`: after the workspace destinations; `user-menu`: after Settings. In-app paths only; `visible(account)` receives a frozen copy of the `/auth/me` payload, fields of API extensions included |
 | `settingsTabs` | after the community tabs; ids look like `ext:example` and open through the `six:open-settings` event |
 | `slots` | `sidebar-footer` (above the user menu), `user-menu-subtitle` (inline text after the role, inside the menu button), `header-end` (compact header), `account-settings` (before the danger zone), `account-rights` (account controls of the re-acceptance gate), `legal-documents` (end of the Legal tab), `reacceptance-links` (footer of the re-acceptance gate) |
+| `replacements` | render instead of a community visual: `auth-artwork` (the artwork panel of the sign-in, registration and password pages; default: the CSS moss field) and `agent-activity` (the indicator while an agent works; default: the CSS activity orb). One replacement per slot; it receives the `className` the default gets, and the default takes its place again when it fails. Without a replacement the default renders as if there were no slot |
 | `overlays` | mounted once in the signed-in workspace |
 | `onApiError` | sees every HTTP 402 answer that would show the default notice; returning true skips the notice. `apiRequest` from `@/lib/api` calls the API with the same session handling |
 | `analytics.pageView` | receives the path of each workspace page, ids of opened items included, without query or fragment; the Legal tab then says that an extension receives page paths |
@@ -152,17 +170,21 @@ The module exports `webExtensions: readonly WebExtension[]`; the contract is in
 Sidebar entries and the `sidebar-footer` slot also render in the mobile
 navigation sheet while it is open. Each contribution renders inside an error
 boundary, so a failing component disappears on its own and is logged.
-Duplicate ids, paths outside the app, malformed tab ids, unknown slots and
-non-numeric orders fail the build. Extension modules are evaluated on the
+Duplicate ids, paths outside the app, malformed tab ids, unknown slots, a
+second replacement for one slot and non-numeric orders fail the build.
+Replacements are often heavier than the defaults they replace; load such a
+component with `next/dynamic` from a `"use client"` module, so its code is
+fetched only where it renders. Extension modules are evaluated on the
 server too, and the API client imports the registry and with it the extension
 module, so extension code may use `@/lib/api` only inside functions, must not
 touch browser globals at module scope, and nothing but the registry should
 import the extension module itself. The selection is a Turbopack alias and
 applies to Turbopack builds, the default.
 
-`tests/fixtures/web-extension` holds a sample overlay;
+`tests/fixtures/web-extension` holds a sample overlay with a manifest;
 `SIX_WEB_EXTENSION_BUILD=1 node --test tests/extensions-overlay-build.test.mjs`
-builds the app with it.
+builds the app with it, which installs the declared package from the npm
+registry.
 
 ## Application map
 

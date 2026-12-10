@@ -34,6 +34,7 @@ import {
   type AgentToolCallState,
 } from "@/components/agent/tool-call-card";
 import ActivityOrb from "@/components/run/activity-orb";
+import { ExtensionReplaceableSlot } from "@/extensions/components";
 import { useAuth } from "@/lib/auth";
 import type {
   SpecialistAgentEvent,
@@ -184,6 +185,7 @@ export function AgentArtifactLinks({
   );
 }
 
+/** The working indicator; a deployment extension may replace it through the `agent-activity` slot. */
 export function AgentLoadingOrb({ className }: { className?: string }) {
   return (
     <span
@@ -193,7 +195,11 @@ export function AgentLoadingOrb({ className }: { className?: string }) {
       )}
       aria-hidden="true"
     >
-      <ActivityOrb className="absolute left-1/2 top-1/2 size-14 -translate-x-1/2 -translate-y-1/2" />
+      <ExtensionReplaceableSlot
+        name="agent-activity"
+        fallback={ActivityOrb}
+        className="absolute left-1/2 top-1/2 size-14 -translate-x-1/2 -translate-y-1/2"
+      />
     </span>
   );
 }

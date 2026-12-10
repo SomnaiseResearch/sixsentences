@@ -2,11 +2,14 @@
  * Adds a deployment's web extension overlay to this app before a build.
  *
  * The overlay mirrors the app's layout and may only add files below
- * src/extensions/, src/app/ and public/. A path outside those directories, a
- * file that would replace a different community file, and anything other than
- * a regular file or a directory stop the run before anything is copied. Files
- * already present with the same content are left alone, so a second run
- * changes nothing. The Dockerfile runs this script on the `web-extension`
+ * src/extensions/, src/app/ and public/; its root may also hold extension.json,
+ * which declares npm packages with exact versions (see
+ * web-extension-dependencies.mjs). A path outside those places, a file that
+ * would replace a different community file, anything other than a regular file
+ * or a directory, and a malformed manifest stop the run before anything is
+ * copied. Files already present with the same content are left alone, so a
+ * second run changes nothing. The declared packages are installed after the
+ * files are copied. The Dockerfile runs this script on the `web-extension`
  * build context, and local builds run it the same way.
  *
  * Usage: node scripts/apply-web-extension.mjs <overlay directory> [app directory]
@@ -26,6 +29,12 @@ import {
 } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+
+import {
+  EXTENSION_MANIFEST,
+  extensionDependencies,
+  installExtensionDependencies,
+} from "./web-extension-dependencies.mjs";
 
 const OVERLAY_ROOTS = ["src/extensions/", "src/app/", "public/"];
 
@@ -111,9 +120,12 @@ function addFile(overlayDirectory, appDirectory, file) {
   }
 }
 
-/** Copies the overlay into the app and returns the files it added; the module comment lists the rules. */
+/**
+ * Copies the overlay's files into the app and returns the files it added; the
+ * module comment lists the rules. The manifest stays behind.
+ */
 export function applyWebExtension(overlayDirectory, appDirectory) {
-  const files = overlayFiles(overlayDirectory).sort();
+  const files = overlayFiles(overlayDirectory).filter((file) => file !== EXTENSION_MANIFEST).sort();
   const outside = files.filter((file) => !insideOverlayRoots(file));
   if (outside.length > 0) {
     const roots = `${OVERLAY_ROOTS.slice(0, -1).join(", ")} and ${OVERLAY_ROOTS.at(-1)}`;
@@ -132,12 +144,19 @@ function main([overlay, app = process.cwd()]) {
     return 2;
   }
   try {
-    const added = applyWebExtension(resolve(overlay), resolve(app));
+    const overlayDirectory = resolve(overlay);
+    const appDirectory = resolve(app);
+    const dependencies = extensionDependencies(overlayDirectory, appDirectory);
+    const added = applyWebExtension(overlayDirectory, appDirectory);
     console.log(
       added.length === 0
         ? "No web extension overlay files to add."
         : `Added ${added.length} web extension overlay files:\n${added.map((file) => `  ${file}`).join("\n")}`,
     );
+    const installed = installExtensionDependencies(appDirectory, dependencies);
+    if (installed.length > 0) {
+      console.log(`Installed ${installed.length} npm packages the web extension declares:\n${installed.map((name) => `  ${name}`).join("\n")}`);
+    }
     return 0;
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));

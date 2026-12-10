@@ -9,6 +9,8 @@ import type { WebExtension } from "@/extensions/types";
 
 import {
   SampleAccountSection,
+  SampleActivity,
+  SampleArtwork,
   SampleBroken,
   SampleFooter,
   SampleHeader,
@@ -52,6 +54,10 @@ export const webExtensions: readonly WebExtension[] = [
       { id: "sample-rights", slot: "account-rights", Component: SampleRights },
       { id: "sample-legal", slot: "legal-documents", Component: SampleLegal },
       { id: "sample-reacceptance", slot: "reacceptance-links", Component: SampleReacceptanceLinks },
+    ],
+    replacements: [
+      { id: "sample-artwork", slot: "auth-artwork", Component: SampleArtwork },
+      { id: "sample-activity", slot: "agent-activity", Component: SampleActivity },
     ],
     overlays: [{ id: "sample-overlay", Component: SampleOverlay }],
     onApiError: (error) => {

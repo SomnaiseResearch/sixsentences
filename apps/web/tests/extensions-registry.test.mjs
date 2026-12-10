@@ -494,6 +494,7 @@ test("the overlay script refuses replacements, foreign paths and links before co
 test("the sample overlay only adds files and stays within the neutral vocabulary", () => {
   const files = overlayFiles(OVERLAY_DIRECTORY);
   assert.deepEqual(files.sort(), [
+    "extension.json",
     join("src", "app", "(app)", "sample", "page.tsx"),
     join("src", "extensions", "sample", "components.tsx"),
     join("src", "extensions", "sample", "index.ts"),

@@ -25,7 +25,10 @@ const SAMPLE_MARKERS = [
   "Sample settings panel",
   "sample_limit",
   "Sample extension page",
+  "Sample artwork",
+  "Sample activity",
 ];
+const PROJECT_FILES = ["package.json", "package-lock.json"];
 
 function clientChunks(app) {
   const directory = join(app, ".next", "static", "chunks");
@@ -36,7 +39,7 @@ function clientChunks(app) {
 }
 
 test(
-  "a production build with the sample overlay serves its page and contributions",
+  "a production build with the sample overlay installs its packages and serves its page and contributions",
   {
     skip: process.env.SIX_WEB_EXTENSION_BUILD === "1"
       ? false
@@ -57,6 +60,14 @@ test(
         cwd: app,
         stdio: "inherit",
       });
+      const declared = JSON.parse(readFileSync(join(app, "tests/fixtures/web-extension/extension.json"), "utf8"));
+      for (const [name, version] of Object.entries(declared.dependencies)) {
+        const installed = JSON.parse(readFileSync(join(app, "node_modules", name, "package.json"), "utf8"));
+        assert.equal(installed.version, version, name);
+      }
+      for (const file of PROJECT_FILES) {
+        assert.ok(readFileSync(join(app, file)).equals(readFileSync(join(APP_DIRECTORY, file))), `${file} is unchanged`);
+      }
       execFileSync(process.execPath, ["node_modules/next/dist/bin/next", "build"], {
         cwd: app,
         stdio: "inherit",

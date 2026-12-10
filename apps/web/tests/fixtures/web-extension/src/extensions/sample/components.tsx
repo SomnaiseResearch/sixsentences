@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 
+import type { ExtensionReplacementProps } from "@/extensions/types";
 import { apiRequest } from "@/lib/api";
 
 import { useSampleLog } from "./log";
@@ -53,6 +54,26 @@ export function SampleReacceptanceLinks() {
     <p className="mt-2 text-xs text-muted-foreground">
       <Marker name="reacceptance-links">Sample reacceptance link</Marker>
     </p>
+  );
+}
+
+/** Takes the place of the community artwork on the authentication pages. */
+export function SampleArtwork({ className }: ExtensionReplacementProps) {
+  return (
+    <div className={className}>
+      <p className="p-10 pt-24 text-sm text-ivory">
+        <Marker name="auth-artwork">Sample artwork</Marker>
+      </p>
+    </div>
+  );
+}
+
+/** Takes the place of the community indicator while an agent works. */
+export function SampleActivity({ className }: ExtensionReplacementProps) {
+  return (
+    <span className={className}>
+      <Marker name="agent-activity">Sample activity</Marker>
+    </span>
   );
 }
 

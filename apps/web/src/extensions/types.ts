@@ -23,6 +23,19 @@ export const EXTENSION_SLOT_NAMES = [
 
 export type ExtensionSlotName = (typeof EXTENSION_SLOT_NAMES)[number];
 
+/**
+ * Named community visuals that one extension component may render instead of
+ * the community default: `auth-artwork` fills the artwork panel of the sign-in,
+ * registration and password pages, and `agent-activity` is the animated
+ * indicator shown while an agent works.
+ */
+export const EXTENSION_REPLACEABLE_SLOT_NAMES = ["auth-artwork", "agent-activity"] as const;
+
+export type ExtensionReplaceableSlotName = (typeof EXTENSION_REPLACEABLE_SLOT_NAMES)[number];
+
+/** What a replaceable slot passes to its community default and to a replacement. */
+export type ExtensionReplacementProps = { className?: string };
+
 /** The `/auth/me` payload as the API sent it, including fields an API extension adds. */
 export type ExtensionAccount = Readonly<Record<string, unknown>>;
 
@@ -71,6 +84,17 @@ export interface ExtensionSlotComponent {
   Component: ComponentType;
 }
 
+/**
+ * A component rendered instead of the community default of one replaceable
+ * slot. It receives the className the default gets, and the default takes its
+ * place again when it fails.
+ */
+export interface ExtensionSlotReplacement {
+  id: string;
+  slot: ExtensionReplaceableSlotName;
+  Component: ComponentType<ExtensionReplacementProps>;
+}
+
 /** A component mounted once in the signed-in workspace, such as a dialog. */
 export interface ExtensionOverlay {
   id: string;
@@ -94,6 +118,7 @@ export interface WebExtension {
   nav?: readonly ExtensionNavItem[];
   settingsTabs?: readonly ExtensionSettingsTab[];
   slots?: readonly ExtensionSlotComponent[];
+  replacements?: readonly ExtensionSlotReplacement[];
   overlays?: readonly ExtensionOverlay[];
   onApiError?: ExtensionErrorHandler;
   analytics?: ExtensionAnalytics;

@@ -34,6 +34,16 @@ equivalents for Python package metadata.
   session handling. `apps/web/README.md` documents the contract, and an opt-in
   test builds the app with the sample overlay in
   `apps/web/tests/fixtures/web-extension`.
+- Replaceable visuals and npm packages for web extensions. Through the new
+  `replacements` contribution an extension renders its own component instead of the
+  sign-in artwork (`auth-artwork`) or the agent activity indicator (`agent-activity`);
+  one replacement per slot, and a failing one gives way to the community default.
+  Without a replacement both render exactly as before. An overlay may declare npm
+  packages with exact versions in `extension.json` at its root;
+  `scripts/apply-web-extension.mjs` refuses ranges and packages the app already
+  installs, then installs them with `npm install --no-save` before the build and
+  fails if `package.json` or `package-lock.json` changes, so the community lockfile
+  and the build without an overlay stay as they are.
 - Balance the gateway over every replica of a service. Each route resolves its deployable
   through Docker's DNS every five seconds, prefers the replica with the fewest open
   connections and retries another one when a connection is refused, so

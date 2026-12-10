@@ -9,14 +9,17 @@
 import { webExtensions } from "@sixsentences/web-extensions";
 
 import {
+  EXTENSION_REPLACEABLE_SLOT_NAMES,
   EXTENSION_SLOT_NAMES,
   type ExtensionAccount,
   type ExtensionNavItem,
   type ExtensionNavPlacement,
   type ExtensionOverlay,
+  type ExtensionReplaceableSlotName,
   type ExtensionSettingsTab,
   type ExtensionSlotComponent,
   type ExtensionSlotName,
+  type ExtensionSlotReplacement,
   type ExtensionText,
   type ExtensionVisibility,
   type WebExtension,
@@ -27,7 +30,8 @@ const APP_PATH = /^\/(?![/\\])[^\s\\]*$/;
 const SETTINGS_TAB_ID = /^ext:[a-z0-9][a-z0-9._-]*$/;
 const NAV_PLACEMENTS: ReadonlySet<string> = new Set(["sidebar", "user-menu"]);
 const SLOT_NAMES: ReadonlySet<string> = new Set(EXTENSION_SLOT_NAMES);
-const CONTRIBUTION_LISTS = ["nav", "settingsTabs", "slots", "overlays"] as const;
+const REPLACEABLE_SLOT_NAMES: ReadonlySet<string> = new Set(EXTENSION_REPLACEABLE_SLOT_NAMES);
+const CONTRIBUTION_LISTS = ["nav", "settingsTabs", "slots", "replacements", "overlays"] as const;
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object";
@@ -56,6 +60,23 @@ function requireUniqueIds(kind: string, items: readonly { id: unknown }[]): void
   const repeated = ids.find((id, index) => ids.indexOf(id) !== index);
   if (repeated !== undefined) {
     throw new Error(`The ${kind} id "${String(repeated)}" is used more than once.`);
+  }
+}
+
+/** Every replacement names a replaceable slot, and no slot has more than one. */
+function validateReplacements(replacements: readonly ExtensionSlotReplacement[]): void {
+  requireUniqueIds("web extension slot replacement", replacements);
+  for (const replacement of replacements) {
+    if (!REPLACEABLE_SLOT_NAMES.has(replacement.slot)) {
+      throw new Error(`The web extension slot replacement "${replacement.id}" names the unknown replaceable slot "${replacement.slot}".`);
+    }
+  }
+  for (const slot of EXTENSION_REPLACEABLE_SLOT_NAMES) {
+    const competing = replacements.filter((replacement) => replacement.slot === slot);
+    if (competing.length > 1) {
+      const ids = competing.map((replacement) => `"${replacement.id}"`).join(", ");
+      throw new Error(`The replaceable slot "${slot}" takes one replacement, but ${ids} all replace it.`);
+    }
   }
 }
 
@@ -89,6 +110,7 @@ function validateExtensions(candidate: unknown): readonly WebExtension[] {
       throw new Error(`The web extension slot component "${component.id}" names the unknown slot "${component.slot}".`);
     }
   }
+  validateReplacements(extensions.flatMap((extension) => extension.replacements ?? []));
   return extensions;
 }
 
@@ -100,6 +122,7 @@ const EXTENSIONS = validateExtensions(webExtensions);
 const NAVIGATION = ordered(EXTENSIONS.flatMap((extension) => extension.nav ?? []));
 const SETTINGS_TABS = ordered(EXTENSIONS.flatMap((extension) => extension.settingsTabs ?? []));
 const SLOT_COMPONENTS = ordered(EXTENSIONS.flatMap((extension) => extension.slots ?? []));
+const REPLACEMENTS = EXTENSIONS.flatMap((extension) => extension.replacements ?? []);
 const OVERLAYS = EXTENSIONS.flatMap((extension) => extension.overlays ?? []);
 const ERROR_HANDLING = EXTENSIONS.filter((extension) => extension.onApiError);
 const PAGE_VIEW_REPORTING = EXTENSIONS.filter((extension) => extension.analytics?.pageView);
@@ -141,6 +164,11 @@ export function settingsTabs(account: object | null): readonly ExtensionSettings
 /** Components contributed to one slot, in order. */
 export function slotComponents(slot: ExtensionSlotName): readonly ExtensionSlotComponent[] {
   return SLOT_COMPONENTS.filter((component) => component.slot === slot);
+}
+
+/** The component an extension renders instead of the community default of one slot, if any. */
+export function slotReplacement(slot: ExtensionReplaceableSlotName): ExtensionSlotReplacement | undefined {
+  return REPLACEMENTS.find((replacement) => replacement.slot === slot);
 }
 
 /** Components mounted once in the signed-in workspace. */
