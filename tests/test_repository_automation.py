@@ -1660,13 +1660,23 @@ def test_the_claim_workflow_never_puts_a_comment_into_a_shell() -> None:
     assert "cancel-in-progress: false" in workflow
 
 
-def test_every_workflow_job_can_be_switched_off_in_downstream_copies() -> None:
-    guard = "vars.SIX_SKIP_COMMUNITY_WORKFLOWS != 'true'"
+DOWNSTREAM_WORKFLOW_MARKER = "# Downstream workflow:"
+COMMUNITY_WORKFLOW_SWITCH = "vars.SIX_SKIP_COMMUNITY_WORKFLOWS != 'true'"
+
+
+def _unguarded_jobs(workflows: Path) -> list[str]:
+    """Jobs of the community workflows in ``workflows`` that the switch cannot turn off.
+
+    A downstream copy marks each workflow it adds with ``DOWNSTREAM_WORKFLOW_MARKER`` as its
+    first line, because those workflows must keep running while the community ones are off.
+    """
     job_key = re.compile(r"^  [A-Za-z0-9_-]+:\s*$")
-    workflows = Path(__file__).parents[1] / ".github" / "workflows"
     unguarded: list[str] = []
     for workflow in sorted(workflows.glob("*.yml")):
-        lines = workflow.read_text(encoding="utf-8").splitlines()
+        text = workflow.read_text(encoding="utf-8")
+        if text.startswith(DOWNSTREAM_WORKFLOW_MARKER):
+            continue
+        lines = text.splitlines()
         job, guarded = "", True
         for index in range(lines.index("jobs:") + 1, len(lines)):
             line = lines[index]
@@ -1678,8 +1688,26 @@ def test_every_workflow_job_can_be_switched_off_in_downstream_copies() -> None:
                 expression = line.removeprefix("    if:").strip()
                 if expression in {">-", ">", "|"}:
                     expression = lines[index + 1].strip()
-                guarded = expression.startswith(guard)
+                guarded = expression.startswith(COMMUNITY_WORKFLOW_SWITCH)
         if not guarded:
             unguarded.append(f"{workflow.name}:{job}")
+    return unguarded
 
-    assert unguarded == []
+
+def test_every_workflow_job_can_be_switched_off_in_downstream_copies() -> None:
+    assert _unguarded_jobs(Path(__file__).parents[1] / ".github" / "workflows") == []
+
+
+def test_only_a_marked_downstream_workflow_is_exempt_from_the_switch(tmp_path: Path) -> None:
+    job = "jobs:\n  check:\n    runs-on: ubuntu-24.04\n"
+    switched = f"jobs:\n  check:\n    if: {COMMUNITY_WORKFLOW_SWITCH}\n    runs-on: ubuntu-24.04\n"
+    (tmp_path / "community.yml").write_text(f"name: Community\non: push\n{switched}")
+    (tmp_path / "unmarked.yml").write_text(f"name: Unmarked\non: push\n{job}")
+    (tmp_path / "own.yml").write_text(
+        f"{DOWNSTREAM_WORKFLOW_MARKER} keeps running in the copy.\nname: Own\non: push\n{job}"
+    )
+    (tmp_path / "late.yml").write_text(
+        f"name: Late\n{DOWNSTREAM_WORKFLOW_MARKER} not on the first line.\non: push\n{job}"
+    )
+
+    assert _unguarded_jobs(tmp_path) == ["late.yml:check", "unmarked.yml:check"]
