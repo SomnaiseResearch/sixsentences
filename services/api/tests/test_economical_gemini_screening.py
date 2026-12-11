@@ -23,6 +23,7 @@ from sixsentences_server.llm.privacy import (
     PRIVATE_DEFAULT_MODEL,
     PRIVATE_PREMIUM_MODEL,
     PRIVATE_SCREENING_MODELS,
+    PRIVATE_SELECTABLE_MODELS,
 )
 
 
@@ -30,6 +31,7 @@ def test_internal_lite_reviewers_do_not_become_chat_choices() -> None:
     assert {model.id for model in available_chat_models()} == {
         PRIVATE_DEFAULT_MODEL,
         PRIVATE_PREMIUM_MODEL,
+        *PRIVATE_SELECTABLE_MODELS,
     }
     for internal in PRIVATE_SCREENING_MODELS:
         assert resolve_chat_model(internal, allow_locked=True).id == PRIVATE_DEFAULT_MODEL
@@ -81,7 +83,7 @@ def test_lite_standard_costs_are_eighty_percent_below_previous_screening_pair() 
         cost_usd(model, 1000, 100) for model in (PRIVATE_DEFAULT_MODEL, PRIVATE_PREMIUM_MODEL)
     )
     after = sum(cost_usd(model, 1000, 100) for model in PRIVATE_SCREENING_MODELS)
-    assert before * 1000 == pytest.approx(5.6)
+    assert before * 1000 == pytest.approx(5.45)
     assert after * 1000 == pytest.approx(0.95)
     assert after / before < 0.2
 

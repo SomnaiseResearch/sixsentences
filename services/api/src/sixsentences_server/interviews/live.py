@@ -77,6 +77,7 @@ from sixsentences_server.interviews.analysis import (
     run_interview_agent,
 )
 from sixsentences_server.interviews.context import select_transcript_window
+from sixsentences_server.llm.models import AUTO_ID
 from sixsentences_server.llm.pool import LLMPool
 from sixsentences_server.llm.providers import ProviderError
 
@@ -92,7 +93,7 @@ EVENT_PAGE_MAX = 500
 LIVE_CONTEXT_CHARS = 24_000
 LIVE_ASK_HISTORY_TURNS = 200
 LIVE_ASK_HISTORY_CHARS = 24_000
-LIVE_ASK_MODEL_ID = "mistral-small-4"
+LIVE_ASK_MODEL_ID = AUTO_ID
 MAX_BRAINSTORM_TRANSCRIPT_CHARS = 500_000
 MAX_BRAINSTORM_SEGMENTS = 10_000
 BRAINSTORM_CHUNK_SEGMENTS = 4_000

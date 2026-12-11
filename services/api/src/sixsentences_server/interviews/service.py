@@ -1,11 +1,15 @@
-"""Speaker-attributed interview transcription over audio-capable chat models.
+"""Speaker-attributed interview transcription over audio-capable models.
 
 Participant audio is processed only by the confirmed paid Gemini API
-(inline_data), never through a gateway or automatic provider fallback. The model
-returns STRICT JSON segments with speaker labels and second-precise
+(inline_data), never through a gateway or automatic provider fallback. A chat
+model returns STRICT JSON segments with speaker labels and second-precise
 timestamps relative to the chunk; offsets are added server-side so every
 segment carries absolute time. Speaker continuity across chunks comes from
 replaying the tail of the previous chunk's transcript into the next call.
+
+A dedicated transcription model takes no instructions. It labels speakers and
+times words itself for each request, so every chunk's speakers get labels of
+their own and the author joins the labels that belong to one person.
 """
 
 from __future__ import annotations
@@ -14,6 +18,7 @@ import base64
 import contextlib
 import json
 import logging
+import math
 import re
 import secrets
 from collections.abc import Callable
@@ -23,6 +28,7 @@ from typing import Any
 import httpx
 
 from sixsentences_server.config import get_settings
+from sixsentences_server.llm.base import planned_cost_usd
 from sixsentences_server.llm.gemini_pricing import (
     gemini_projected_cost_usd,
     gemini_usage_cost_usd,
@@ -89,14 +95,14 @@ TRANSCRIBE_MODELS: tuple[dict[str, str], ...] = (
     {
         "id": "auto",
         "label": "Auto",
-        "openrouter": "google/gemini-3.5-flash",
-        "google": "gemini-3.5-flash",
+        "openrouter": "google/gemini-3.6-flash",
+        "google": "gemini-3.6-flash",
     },
     {
         "id": "gemini-flash",
         "label": "Gemini Flash",
-        "openrouter": "google/gemini-3.5-flash",
-        "google": "gemini-3.5-flash",
+        "openrouter": "google/gemini-3.6-flash",
+        "google": "gemini-3.6-flash",
     },
     {
         "id": "gemini-pro",
@@ -104,7 +110,17 @@ TRANSCRIBE_MODELS: tuple[dict[str, str], ...] = (
         "openrouter": "google/gemini-3.1-pro-preview",
         "google": "gemini-3.1-pro-preview",
     },
+    {
+        "id": "gemini-transcribe",
+        "label": "Gemini Transcribe 1",
+        "openrouter": "",
+        "google": "gemini-transcribe-1",
+    },
 )
+SPEECH_TRANSCRIPTION_MODELS = frozenset({"gemini-transcribe-1"})
+_MAX_SPEAKER_LABEL = 99
+_SPEECH_LANGUAGE_CODES = {"de": "de-DE", "en": "en-US"}
+_SPEECH_MAX_OUTPUT_TOKENS = 16_000
 
 
 def transcribe_model_ids() -> set[str]:
@@ -231,16 +247,22 @@ def _post_openrouter_audio(
     raise TranscriptionError("Please select an available private transcription model.")
 
 
-def _post_google_audio(
-    audio_b64: str,
-    prompt: str,
+def _post_google_generate(
+    body: dict[str, Any],
     *,
     api_key: str,
     model: str,
     timeout: float,
+    projected_cost: float,
     before_request: ProviderCostGuard | None = None,
     on_cost: ProviderCostCallback | None = None,
-) -> str:
+) -> dict[str, Any]:
+    """Send one transcription request to the paid Gemini API and settle its cost.
+
+    The guard admits the request at its planned cost. Recorded costs stay at
+    provider amounts: measured usage, or the unscaled reserve when the
+    provider reports none.
+    """
     configured_api_key = get_settings().gemini_egress_api_key
     if not configured_api_key or not secrets.compare_digest(api_key, configured_api_key):
         raise TranscriptionError(
@@ -248,26 +270,8 @@ def _post_google_audio(
         )
     if model not in {entry["google"] for entry in TRANSCRIBE_MODELS}:
         raise TranscriptionError("Please select an available private transcription model.")
-    body = {
-        "serviceTier": "standard",
-        "contents": [
-            {
-                "parts": [
-                    {"text": prompt},
-                    {"inline_data": {"mime_type": "audio/mpeg", "data": audio_b64}},
-                ]
-            }
-        ],
-        "generationConfig": {
-            "temperature": 0,
-            "responseMimeType": "application/json",
-            "maxOutputTokens": 16_000,
-            "thinkingConfig": {"thinkingLevel": "low"},
-        },
-    }
-    projected_cost = _projected_transcription_cost(model, prompt)
     if before_request is not None:
-        before_request(projected_cost)
+        before_request(planned_cost_usd(projected_cost, provider="gemini"))
     try:
         response = httpx.post(
             _GOOGLE_ENDPOINT.format(model=model),
@@ -315,6 +319,45 @@ def _post_google_audio(
         fallback_cost_usd=projected_cost,
         on_cost=on_cost,
     )
+    return payload
+
+
+def _post_google_audio(
+    audio_b64: str,
+    prompt: str,
+    *,
+    api_key: str,
+    model: str,
+    timeout: float,
+    before_request: ProviderCostGuard | None = None,
+    on_cost: ProviderCostCallback | None = None,
+) -> str:
+    body = {
+        "serviceTier": "standard",
+        "contents": [
+            {
+                "parts": [
+                    {"text": prompt},
+                    {"inline_data": {"mime_type": "audio/mpeg", "data": audio_b64}},
+                ]
+            }
+        ],
+        "generationConfig": {
+            "temperature": 0,
+            "responseMimeType": "application/json",
+            "maxOutputTokens": 16_000,
+            "thinkingConfig": {"thinkingLevel": "low"},
+        },
+    }
+    payload = _post_google_generate(
+        body,
+        api_key=api_key,
+        model=model,
+        timeout=timeout,
+        projected_cost=_projected_transcription_cost(model, prompt),
+        before_request=before_request,
+        on_cost=on_cost,
+    )
     for candidate in payload.get("candidates", []):
         for part in (candidate.get("content") or {}).get("parts", []):
             if part.get("text") and not part.get("thought"):
@@ -322,13 +365,104 @@ def _post_google_audio(
     raise TranscriptionError("The model returned no transcript for this part.")
 
 
-def _parse_segments(raw: str, offset_ms: int) -> list[dict[str, Any]]:
+def _offset_seconds(value: Any) -> float:
+    """Read a protobuf duration such as ``"1.500s"``; anything else counts as 0."""
+    raw = str(value or "").strip().removesuffix("s")
+    try:
+        seconds = float(raw)
+    except ValueError:
+        return 0.0
+    return seconds if math.isfinite(seconds) and seconds >= 0 else 0.0
+
+
+def _speech_items(payload: dict[str, Any]) -> list[dict[str, Any]]:
+    """Read the speaker turns of a transcription model's first candidate.
+
+    Each part is one turn whose ``audioTranscription`` holds the text, a
+    speaker label such as ``spk:0`` and timed words; a turn starts at its first
+    word and ends at its last. Labels become S1, S2 and so on in the order the
+    speakers first speak, so distinct labels never collapse into one.
+    """
+    candidates = payload.get("candidates") or []
+    candidate = candidates[0] if isinstance(candidates, list) and candidates else {}
+    content = candidate.get("content") if isinstance(candidate, dict) else None
+    parts = content.get("parts") if isinstance(content, dict) else None
+    items: list[dict[str, Any]] = []
+    speakers: dict[str, str] = {}
+    for part in parts if isinstance(parts, list) else []:
+        if not isinstance(part, dict) or part.get("thought"):
+            continue
+        turn = part.get("audioTranscription") or part.get("audio_transcription") or {}
+        turn = turn if isinstance(turn, dict) else {}
+        text = str(turn.get("text") or part.get("text") or "").strip()
+        if not text:
+            continue
+        words = [word for word in turn.get("words") or [] if isinstance(word, dict)]
+        start = _offset_seconds(
+            (words[0].get("startOffset") or words[0].get("start_offset")) if words else 0
+        )
+        end = _offset_seconds(
+            (words[-1].get("endOffset") or words[-1].get("end_offset")) if words else 0
+        )
+        label = str(turn.get("speakerLabel") or turn.get("speaker_label") or "")
+        speaker = speakers.setdefault(label, f"S{min(len(speakers) + 1, _MAX_SPEAKER_LABEL)}")
+        items.append(
+            {
+                "speaker": speaker,
+                "start": start,
+                "end": max(start, end),
+                "text": text,
+            }
+        )
+    return items
+
+
+def _post_google_speech(
+    audio_b64: str,
+    language: str,
+    *,
+    api_key: str,
+    model: str,
+    timeout: float,
+    before_request: ProviderCostGuard | None = None,
+    on_cost: ProviderCostCallback | None = None,
+) -> list[dict[str, Any]]:
+    """Transcribe one chunk with a dedicated transcription model.
+
+    These models take the audio and an ``audioTranscriptionConfig`` instead of
+    instructions. Speaker diarization covers up to 15 minutes per request, so a
+    ten-minute chunk keeps it.
+    """
+    config: dict[str, Any] = {"diarization": True, "wordTimestamp": True}
+    if language in _SPEECH_LANGUAGE_CODES:
+        config["languageCodes"] = [_SPEECH_LANGUAGE_CODES[language]]
+    body = {
+        "serviceTier": "standard",
+        "contents": [{"parts": [{"inline_data": {"mime_type": "audio/mpeg", "data": audio_b64}}]}],
+        "generationConfig": {
+            "maxOutputTokens": _SPEECH_MAX_OUTPUT_TOKENS,
+            "audioTranscriptionConfig": config,
+        },
+    }
+    payload = _post_google_generate(
+        body,
+        api_key=api_key,
+        model=model,
+        timeout=timeout,
+        projected_cost=_projected_transcription_cost(model),
+        before_request=before_request,
+        on_cost=on_cost,
+    )
+    items = _speech_items(payload)
+    if not items:
+        raise TranscriptionError("The model returned no transcript for this part.")
+    return items
+
+
+def _segments_from_items(items: list[Any], offset_ms: int) -> list[dict[str, Any]]:
     """Validate one chunk's segments and shift them to absolute time."""
-    payload = _json_object(raw)
-    if payload is None:
-        raise TranscriptionError("The model returned an unreadable transcript part.")
     segments: list[dict[str, Any]] = []
-    for item in payload.get("segments") or []:
+    for item in items:
         if not isinstance(item, dict):
             continue
         text = str(item.get("text") or "").strip()[:_MAX_SEGMENT_CHARS]
@@ -353,6 +487,14 @@ def _parse_segments(raw: str, offset_ms: int) -> list[dict[str, Any]]:
     return segments
 
 
+def _parse_segments(raw: str, offset_ms: int) -> list[dict[str, Any]]:
+    """Validate one chunk's JSON segments and shift them to absolute time."""
+    payload = _json_object(raw)
+    if payload is None:
+        raise TranscriptionError("The model returned an unreadable transcript part.")
+    return _segments_from_items(list(payload.get("segments") or []), offset_ms)
+
+
 def transcribe_chunk(
     chunk_path: Path,
     *,
@@ -370,27 +512,27 @@ def transcribe_chunk(
     if provider != "google":
         raise TranscriptionError("Please select an available private transcription model.")
     audio_b64 = base64.b64encode(chunk_path.read_bytes()).decode("ascii")
+    if model in SPEECH_TRANSCRIPTION_MODELS:
+        items = _post_google_speech(
+            audio_b64,
+            language,
+            api_key=api_key,
+            model=model,
+            timeout=timeout,
+            before_request=before_request,
+            on_cost=on_cost,
+        )
+        return _segments_from_items(items, offset_ms)
     prompt = _chunk_prompt(language, context_tail)
-    if provider == "openrouter":
-        raw = _post_openrouter_audio(
-            audio_b64,
-            prompt,
-            api_key=api_key,
-            model=model,
-            timeout=timeout,
-            before_request=before_request,
-            on_cost=on_cost,
-        )
-    else:
-        raw = _post_google_audio(
-            audio_b64,
-            prompt,
-            api_key=api_key,
-            model=model,
-            timeout=timeout,
-            before_request=before_request,
-            on_cost=on_cost,
-        )
+    raw = _post_google_audio(
+        audio_b64,
+        prompt,
+        api_key=api_key,
+        model=model,
+        timeout=timeout,
+        before_request=before_request,
+        on_cost=on_cost,
+    )
     return _parse_segments(raw, offset_ms)
 
 
@@ -398,6 +540,29 @@ def context_tail(segments: list[dict[str, Any]]) -> str:
     """The last turns of a chunk, replayed to the next call for continuity."""
     tail = segments[-_CONTEXT_TURNS:]
     return "\n".join(f"{segment['speaker']}: {str(segment['text'])[:280]}" for segment in tail)
+
+
+def separate_chunk_speakers(chunks: list[list[dict[str, Any]]]) -> list[list[dict[str, Any]]]:
+    """Give the speakers of every chunk labels of their own, numbered on.
+
+    A transcription model labels the speakers of each request on its own, so S1
+    of one ten-minute part need not be S1 of the next. Numbering them on keeps
+    the transcript from claiming a continuity it does not have and keeps
+    ``merge_segments`` from joining two people at a chunk boundary.
+    """
+    separated: list[list[dict[str, Any]]] = []
+    used = 0
+    for chunk in chunks:
+        labels: dict[str, str] = {}
+        relabeled: list[dict[str, Any]] = []
+        for segment in chunk:
+            speaker = str(segment["speaker"])
+            if speaker not in labels:
+                used += 1
+                labels[speaker] = f"S{min(used, _MAX_SPEAKER_LABEL)}"
+            relabeled.append({**segment, "speaker": labels[speaker]})
+        separated.append(relabeled)
+    return separated
 
 
 def merge_segments(chunks: list[list[dict[str, Any]]]) -> list[dict[str, Any]]:

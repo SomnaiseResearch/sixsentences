@@ -106,7 +106,7 @@ def test_native_single_claim_has_room_for_thinking_and_keeps_actual_verdict(labe
         )
         assert result.label == Support(label)
         assert len(requests) == 1
-        assert pool.usage[0].model == "gemini-3.5-flash"  # never economical Lite screening
+        assert pool.usage[0].model == "gemini-3.6-flash"  # never economical Lite screening
         _assert_actual_cost(pool, requests)
 
 

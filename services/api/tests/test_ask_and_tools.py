@@ -1229,7 +1229,7 @@ def test_ask_mode_returns_grounded_chat_answer(
     assert run["status"] == "completed"
     assert run["config"]["mode"] == "ask"
     assert run["config"]["language"] == "en"
-    assert run["config"]["model"] == "gemini-3.5-flash"
+    assert run["config"]["model"] == "gemini-3.6-flash"
     assert "git_revision" not in run["config"]
     assert run["prisma"] is None
     chat = client.get(f"/runs/{run['id']}/chat").json()

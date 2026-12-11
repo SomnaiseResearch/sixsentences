@@ -40,7 +40,7 @@ def test_legacy_gateway_media_calls_fail_before_network(monkeypatch):
             "audio",
             "private context",
             api_key="synthetic-key",
-            model="google/gemini-3.5-flash",
+            model="google/gemini-3.6-flash",
             timeout=1,
         )
     with pytest.raises(figures.FigureGenerationError):
@@ -104,8 +104,8 @@ def test_private_ocr_uses_google_even_with_gateway_key(monkeypatch, paid_google)
         )
         == "Synthetic source text"
     )
-    assert urls == [vision._GOOGLE_ENDPOINT.format(model="gemini-3.5-flash")]
-    assert recorded[0][2] == pytest.approx((100 * 1.5 + 25 * 9) / 1e6)
+    assert urls == [vision._GOOGLE_ENDPOINT.format(model="gemini-3.6-flash")]
+    assert recorded[0][2] == pytest.approx((100 * 1.5 + 25 * 7.5) / 1e6)
     assert recorded[0][3] == "gemini_usage"
 
 
@@ -119,7 +119,7 @@ def test_private_ocr_failure_never_falls_back(monkeypatch, paid_google):
     monkeypatch.setattr(httpx, "post", post)
     with pytest.raises(vision.ImageReadError):
         vision.transcribe_image(_png())
-    assert urls == [vision._GOOGLE_ENDPOINT.format(model="gemini-3.5-flash")]
+    assert urls == [vision._GOOGLE_ENDPOINT.format(model="gemini-3.6-flash")]
 
 
 def test_private_ocr_requires_paid_google_even_when_gateway_available(monkeypatch, paid_google):

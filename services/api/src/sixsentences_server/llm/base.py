@@ -10,6 +10,7 @@ Principles enforced here rather than per-callsite:
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+from datetime import UTC, date, datetime
 from enum import StrEnum
 from threading import RLock
 from typing import Protocol
@@ -135,14 +136,14 @@ PRICES_PER_MTOK: dict[str, tuple[float, float]] = {
     "nvidia/nemotron-3-super-120b-a12b": (0.085, 0.40),
     "minimax/minimax-m3": (0.30, 1.20),
     "google/gemini-3.1-flash-lite": (0.25, 1.50),
-    "google/gemini-3.5-flash": (1.50, 9.0),
-    "google/gemini-3.7-flash": (0.375, 1.875),
+    "google/gemini-3.6-flash": (0.75, 3.75),
+    "google/gemini-3.8-flash": (0.825, 4.125),
     # Specialized multimedia routes use these exact OpenRouter model slugs.
     # Image-output spend is additionally bounded by the per-image request cap
     # because it is published as a separate SKU rather than completion text.
     "google/gemini-3.1-pro-preview": (2.0, 12.0),
     "google/gemini-3-pro-image": (2.0, 12.0),
-    "google/gemini-3.1-flash-image": (0.50, 3.0),
+    "google/gemini-nano-banana-3": (1.50, 7.50),
     "moonshotai/kimi-k2.6": (0.95, 4.0),
     "anthropic/claude-sonnet-5": (2.0, 10.0),
     # anthropic
@@ -150,20 +151,24 @@ PRICES_PER_MTOK: dict[str, tuple[float, float]] = {
     "claude-sonnet-5": (2.0, 10.0),
     "claude-haiku-4-5": (1.0, 5.0),
     # openai
-    "gpt-5": (1.25, 10.0),
-    "gpt-5-mini": (0.25, 2.0),
-    # Direct Gemini Standard API tariffs verified 2026-09-08 at
-    # https://ai.google.dev/gemini-api/docs/pricing. Output includes thinking.
+    "gpt-6.2-sol": (2.0, 10.0),
+    "gpt-6.1-terra": (1.0, 5.0),
+    "gpt-6-luna": (0.10, 0.50),
+    # Direct Gemini Standard API tariffs verified 2026-12-11 at
+    # https://aistudio.google.com/docs/pricing. Output includes thinking.
     # These pinned IDs do not inherit OpenRouter Flex or endpoint prices.
-    "gemini-3.5-flash": (1.50, 9.0),
+    "gemini-3.6-flash": (0.75, 3.75),
     "gemini-3.1-pro-preview": (2.0, 12.0),
+    "gemini-4-hydrogen": (1.50, 7.50),
+    "gemini-4-neon": (3.0, 15.0),
     "gemini-2.5-flash-lite": (0.10, 0.40),
     "gemini-3.1-flash-lite": (0.25, 1.50),
     "gemini-3.5-flash-lite": (0.30, 2.50),
+    "gemini-transcribe-1": (1.25, 7.50),
     # Image tokens have a separate tariff in llm/gemini_pricing.py; these are
     # only the text/thinking rates and must not price image output directly.
     "gemini-3-pro-image": (2.0, 12.0),
-    "gemini-3.1-flash-image": (0.50, 3.0),
+    "gemini-nano-banana-3": (1.50, 7.50),
     # google (legacy aliases retained for historical ledgers)
     # The aliases currently resolve to Gemini 3.1 Pro Preview and Gemini 3.5
     # Flash respectively. Pro has a higher tariff above 200k input tokens.
@@ -225,8 +230,8 @@ CACHE_READ_PRICES_PER_MTOK: dict[str, float] = {
     "qwen/qwen3.7-flash": 0.006,
     "minimax/minimax-m3": 0.06,
     "google/gemini-3.1-flash-lite": 0.025,
-    "google/gemini-3.5-flash": 0.15,
-    "google/gemini-3.7-flash": 0.0375,
+    "google/gemini-3.6-flash": 0.075,
+    "google/gemini-3.8-flash": 0.0825,
     "google/gemini-3.1-pro-preview": 0.20,
     "google/gemini-3-pro-image": 0.20,
     "moonshotai/kimi-k2.6": 0.16,
@@ -234,12 +239,15 @@ CACHE_READ_PRICES_PER_MTOK: dict[str, float] = {
     "claude-opus-4-8": 0.50,
     "claude-sonnet-5": 0.20,
     "claude-haiku-4-5": 0.10,
-    "gpt-5": 0.125,
-    "gpt-5-mini": 0.025,
+    "gpt-6.2-sol": 0.10,
+    "gpt-6.1-terra": 0.05,
+    "gpt-6-luna": 0.01,
     "gemini-pro-latest": 0.20,
     "gemini-flash-latest": 0.15,
-    "gemini-3.5-flash": 0.15,
+    "gemini-3.6-flash": 0.075,
     "gemini-3.1-pro-preview": 0.20,
+    "gemini-4-hydrogen": 0.075,
+    "gemini-4-neon": 0.15,
     "gemini-2.5-flash-lite": 0.01,
     "gemini-3.1-flash-lite": 0.025,
     "gemini-3.5-flash-lite": 0.03,
@@ -278,26 +286,79 @@ PRICE_OVERRIDES_PER_MTOK: dict[str, tuple[PriceOverride, ...]] = {
     "google/gemini-3.1-pro-preview": (PriceOverride(200_000, 4.0, 18.0, 0.40),),
     "qwen-plus": (PriceOverride(256_001, 1.20, 3.60, 0.24),),
     "MiniMax-M3": (PriceOverride(512_001, 0.60, 2.40, 0.12),),
+    "gpt-6.2-sol": (PriceOverride(272_001, 4.0, 15.0, 0.20),),
+    "gpt-6.1-terra": (PriceOverride(272_001, 2.0, 7.50, 0.10),),
+    "gpt-6-luna": (PriceOverride(272_001, 0.20, 0.75, 0.02),),
 }
 
 
-def price_of(model: str, input_tokens: int = 0) -> tuple[float, float]:
-    if model.startswith("mock"):  # test models are always free
+@dataclass(frozen=True)
+class TariffChange:
+    """A published tariff that replaces a model's catalog rates from ``effective`` on.
+
+    Providers announce some price changes in advance, for example the end of an
+    introductory price. The change applies from the start of ``effective`` in
+    UTC, which is never later than the provider's own date, so planning turns
+    conservative first. Context tiers in ``PRICE_OVERRIDES_PER_MTOK`` still win
+    for the requests they cover.
+    """
+
+    effective: date
+    input_price: float
+    output_price: float
+    cache_read_price: float | None = None
+
+
+TARIFF_CHANGES_PER_MTOK: dict[str, tuple[TariffChange, ...]] = {
+    "gemini-3.6-flash": (TariffChange(date(2027, 1, 1), 1.50, 7.50, 0.15),),
+}
+
+ALL_ANNOUNCED_TARIFFS = date.max
+
+
+def pricing_date() -> date:
+    """Return the UTC day whose tariffs price a call made now."""
+    return datetime.now(UTC).date()
+
+
+def _tariff_change(model: str, on: date | None) -> TariffChange | None:
+    day = pricing_date() if on is None else on
+    current: TariffChange | None = None
+    for change in TARIFF_CHANGES_PER_MTOK.get(model, ()):
+        if change.effective <= day and (current is None or change.effective >= current.effective):
+            current = change
+    return current
+
+
+def price_of(model: str, input_tokens: int = 0, *, on: date | None = None) -> tuple[float, float]:
+    """Return a model's input and output tariff in USD per million tokens.
+
+    ``on`` selects the day whose tariffs apply and defaults to today in UTC;
+    ``ALL_ANNOUNCED_TARIFFS`` gives the rates once every announced change took
+    effect. Unknown models get a conservative fallback.
+    """
+    if model.startswith("mock"):
         return (0.0, 0.0)
     price = PRICES_PER_MTOK.get(model, _FALLBACK_PRICE)
+    change = _tariff_change(model, on)
+    if change is not None:
+        price = (change.input_price, change.output_price)
     for override in PRICE_OVERRIDES_PER_MTOK.get(model, ()):
         if input_tokens >= override.min_input_tokens:
             price = (override.input_price, override.output_price)
     return price
 
 
-def cache_read_price_of(model: str, input_tokens: int = 0) -> float:
+def cache_read_price_of(model: str, input_tokens: int = 0, *, on: date | None = None) -> float:
     """Return the cache-hit tariff, conservatively falling back to input."""
     cache_price = CACHE_READ_PRICES_PER_MTOK.get(model)
+    change = _tariff_change(model, on)
+    if change is not None:
+        cache_price = change.cache_read_price
     for override in PRICE_OVERRIDES_PER_MTOK.get(model, ()):
         if input_tokens >= override.min_input_tokens and override.cache_read_price is not None:
             cache_price = override.cache_read_price
-    return price_of(model, input_tokens)[0] if cache_price is None else cache_price
+    return price_of(model, input_tokens, on=on)[0] if cache_price is None else cache_price
 
 
 def price_ceiling_of(model: str) -> tuple[float, float]:
@@ -377,20 +438,39 @@ def openrouter_price_cap_of(model: str) -> tuple[float, float]:
     )
 
 
-def projected_cost_usd(
+_PLANNING_PROVIDER_ALIASES = {"google": "gemini"}
+
+
+def planning_factor(provider: str) -> float:
+    """Return the factor a deployment plans one provider's spend with, 1.0 by default.
+
+    ``SIX_PROVIDER_PLANNING_FACTORS`` sets it per provider, for example when a
+    platform charges a percentage on top of provider usage. Direct Gemini image,
+    audio and vision costs are recorded under the label ``google`` and share the
+    ``gemini`` factor.
+    """
+    from sixsentences_server.config import get_settings
+
+    factors = get_settings().planning_factors
+    return factors.get(_PLANNING_PROVIDER_ALIASES.get(provider, provider), 1.0)
+
+
+def planned_cost_usd(amount_usd: float, *, provider: str) -> float:
+    """Return the amount a deployment plans with for one provider cost.
+
+    Admission checks use it; recorded usage and provider price limits keep the
+    provider's own amounts.
+    """
+    return max(0.0, amount_usd) * planning_factor(provider)
+
+
+def _provider_projection_usd(
     model: str,
     input_tokens: int,
     output_tokens: int,
     *,
     provider: str,
 ) -> float:
-    """Conservatively project a call before the provider accepts it.
-
-    OpenRouter may select any endpoint up to the request's routing cap, so a
-    projection based only on the catalog's active tier can understate the
-    accepted cost. Non-token Sonar fees are reserved separately. Actual spend
-    continues to use the exact provider-reported amount after completion.
-    """
     if provider != "openrouter":
         return cost_usd(model, input_tokens, output_tokens)
 
@@ -403,17 +483,40 @@ def projected_cost_usd(
     return token_cost + request_fee_reserve
 
 
+def projected_cost_usd(
+    model: str,
+    input_tokens: int,
+    output_tokens: int,
+    *,
+    provider: str,
+) -> float:
+    """Conservatively project a call before the provider accepts it.
+
+    OpenRouter may select any endpoint up to the request's routing cap, so a
+    projection based only on the catalog's active tier can understate the
+    accepted cost. Non-token Sonar fees are reserved separately. The projection
+    includes the provider's planning factor once. Actual spend continues to use
+    the exact provider-reported amount after completion.
+    """
+    return planned_cost_usd(
+        _provider_projection_usd(model, input_tokens, output_tokens, provider=provider),
+        provider=provider,
+    )
+
+
 def cost_usd(
     model: str,
     input_tokens: int,
     output_tokens: int,
     *,
     cached_input_tokens: int = 0,
+    on: date | None = None,
 ) -> float:
-    price_in, price_out = price_of(model, input_tokens)
+    """Price one call at the tariffs of ``on``, today in UTC by default."""
+    price_in, price_out = price_of(model, input_tokens, on=on)
     cached_tokens = min(max(0, cached_input_tokens), max(0, input_tokens))
     uncached_tokens = max(0, input_tokens) - cached_tokens
-    cache_price = cache_read_price_of(model, input_tokens)
+    cache_price = cache_read_price_of(model, input_tokens, on=on)
     return (
         uncached_tokens * price_in + cached_tokens * cache_price + max(0, output_tokens) * price_out
     ) / 1_000_000
@@ -426,11 +529,12 @@ def settled_cost_usd(response: LLMResponse) -> float:
     If it omits ``usage.cost``, settling at the base catalog tariff could
     therefore undercount a successfully routed call. Direct-provider fallbacks
     retain cache-aware catalog accounting because they do not use that router.
+    Settled spend never includes a planning factor.
     """
     if response.cost_usd is not None:
         return response.cost_usd
     if response.provider == "openrouter":
-        return projected_cost_usd(
+        return _provider_projection_usd(
             response.model,
             response.input_tokens,
             response.output_tokens,
@@ -458,12 +562,17 @@ class BudgetGovernor:
     Exhaustive runs are the product default and may take hours; the budget is
     the safety net, not the pacing mechanism. When it trips, the pipeline
     pauses honestly (audit event) instead of silently truncating.
+
+    ``spent_usd`` is the provider spend as recorded. Admission compares the
+    limit with ``planned_spent_usd``, the same spend scaled by each provider's
+    planning factor, which equals ``spent_usd`` unless a deployment sets one.
     """
 
     limit_usd: float
     spent_usd: float = 0.0
     calls: int = 0
     by_task: dict[str, float] = field(default_factory=dict)
+    planned_spent_usd: float | None = None
     _lock: RLock = field(default_factory=RLock, init=False, repr=False, compare=False)
     _reservations: dict[object, float] = field(
         default_factory=dict,
@@ -472,18 +581,25 @@ class BudgetGovernor:
         compare=False,
     )
 
+    def __post_init__(self) -> None:
+        if self.planned_spent_usd is None:
+            self.planned_spent_usd = self.spent_usd
+
     @property
     def reserved_usd(self) -> float:
         """Return the projected spend held by provider calls still in flight."""
         with self._lock:
             return sum(self._reservations.values())
 
+    def _planned_spent(self) -> float:
+        return self.spent_usd if self.planned_spent_usd is None else self.planned_spent_usd
+
     def check(self, projected_cost_usd: float = 0.0) -> None:
         with self._lock:
+            planned = self._planned_spent()
             if (
-                self.spent_usd >= self.limit_usd
-                or self.spent_usd + self.reserved_usd + max(0.0, projected_cost_usd)
-                > self.limit_usd
+                planned >= self.limit_usd
+                or planned + self.reserved_usd + max(0.0, projected_cost_usd) > self.limit_usd
             ):
                 raise BudgetExceededError(
                     f"LLM budget exhausted: spent ${self.spent_usd:.4f} of ${self.limit_usd:.2f}"
@@ -516,11 +632,13 @@ class BudgetGovernor:
     ) -> None:
         """Record actual spend, even if a provider exceeded the reserved ceiling."""
         cost = settled_cost_usd(response)
+        planned = planned_cost_usd(cost, provider=response.provider)
         with self._lock:
             if reservation is not None:
                 if reservation not in self._reservations:
                     raise ValueError("Budget reservation is not active")
                 self._reservations.pop(reservation)
+            self.planned_spent_usd = self._planned_spent() + planned
             self.spent_usd += cost
             self.calls += 1
             self.by_task[task.value] = self.by_task.get(task.value, 0.0) + cost

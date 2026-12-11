@@ -5,6 +5,7 @@ import os
 import re
 import secrets
 from collections.abc import Iterator
+from datetime import date
 from pathlib import Path
 
 import httpx
@@ -104,6 +105,18 @@ def _drop_isolated_postgres_database(admin_engine: Engine, database: str) -> Non
     with admin_engine.connect() as connection:
         connection.execute(text(f'DROP DATABASE "{database}" WITH (FORCE)'))
     admin_engine.dispose()
+
+
+PRICING_DAY = date(2027, 1, 1)
+
+
+@pytest.fixture(autouse=True)
+def _fixed_pricing_day(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Price calls as of one fixed day, so cost assertions survive announced tariff dates.
+
+    Tests of the dates themselves pass ``on`` or patch the day again.
+    """
+    monkeypatch.setattr("sixsentences_server.llm.base.pricing_date", lambda: PRICING_DAY)
 
 
 @pytest.fixture(autouse=True)

@@ -65,7 +65,7 @@ def test_google_vision_guard_covers_the_full_output_cap(
 
     assert result == "transcript"
     expected = gemini_projected_cost_usd(
-        "gemini-3.5-flash",
+        "gemini-3.6-flash",
         8_000 + len(_TRANSCRIBE_PROMPT.encode("utf-8")),
         6_000,
     )
@@ -77,7 +77,11 @@ def test_google_vision_guard_covers_the_full_output_cap(
 
 @pytest.mark.parametrize(
     ("model", "expected"),
-    [("gemini-3.5-flash", 0.1728), ("gemini-3.1-pro-preview", 0.2304)],
+    [
+        ("gemini-3.6-flash", 0.1488),
+        ("gemini-3.1-pro-preview", 0.2304),
+        ("gemini-transcribe-1", 0.144),
+    ],
 )
 def test_transcription_guard_prices_the_bounded_ten_minute_request(
     model: str,
@@ -159,9 +163,9 @@ def test_multimedia_registries_use_current_google_model_ids() -> None:
 
 
 def test_specialized_openrouter_catalog_prices_have_fail_closed_ten_percent_caps() -> None:
-    assert openrouter_price_cap_of("google/gemini-3.5-flash") == (1.65, 9.9)
+    assert openrouter_price_cap_of("google/gemini-3.6-flash") == (0.825, 4.125)
     assert openrouter_price_cap_of("google/gemini-3-pro-image") == (2.2, 13.2)
-    assert openrouter_price_cap_of("google/gemini-3.1-flash-image") == (0.55, 3.3)
+    assert openrouter_price_cap_of("google/gemini-nano-banana-3") == (1.65, 8.25)
     assert openrouter_price_cap_of("google/gemini-3.1-pro-preview") == (4.4, 19.8)
 
 
@@ -185,7 +189,7 @@ def test_native_multimedia_settles_observed_thinking_and_cache_not_full_reserve(
         "thoughtsTokenCount": 100,
         "totalTokenCount": 1_300,
     }
-    model = "gemini-3.5-flash"
+    model = "gemini-3.6-flash"
     payload = {
         "usageMetadata": metadata,
         "candidates": [
@@ -219,7 +223,7 @@ def test_native_multimedia_settles_observed_thinking_and_cache_not_full_reserve(
         )
     assert result == "{}"
     assert recorded == [gemini_usage_cost_usd(model, metadata)]
-    assert recorded[0][0] == pytest.approx(0.003525)
+    assert recorded[0][0] == pytest.approx(0.003075)
     assert recorded[0][0] < projected[0]
 
 
@@ -247,7 +251,7 @@ def test_native_multimedia_invalid_zero_usage_retains_nonzero_reserve(
             "audio",
             "prompt",
             api_key="key",
-            model="gemini-3.5-flash",
+            model="gemini-3.6-flash",
             timeout=30.0,
             **kwargs,
         )
@@ -259,7 +263,7 @@ def test_native_multimedia_invalid_zero_usage_retains_nonzero_reserve(
     "model,image_tokens,image_rate",
     [
         ("gemini-3-pro-image", 1_120, 120.0),
-        ("gemini-3.1-flash-image", 1_680, 60.0),
+        ("gemini-nano-banana-3", 1_680, 30.0),
     ],
 )
 def test_native_image_output_cost_includes_all_images_and_thinking(
@@ -322,7 +326,7 @@ def _invoke_native_surface(surface: str, **kwargs: Any) -> object:
             "audio",
             "prompt",
             api_key="key",
-            model="gemini-3.5-flash",
+            model="gemini-3.6-flash",
             timeout=30.0,
             **kwargs,
         )
@@ -330,7 +334,7 @@ def _invoke_native_surface(surface: str, **kwargs: Any) -> object:
         return _post_google_chat(
             [{"role": "user", "content": "draw a chart"}],
             api_key="key",
-            model="gemini-3.5-flash",
+            model="gemini-3.6-flash",
             max_tokens=1_000,
             timeout=30.0,
             **kwargs,

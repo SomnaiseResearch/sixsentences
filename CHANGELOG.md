@@ -10,6 +10,42 @@ equivalents for Python package metadata.
 
 ### Added
 
+- Gemini Nano Banana 3 (`gemini-nano-banana-3`) for figures, in two picker modes:
+  `nano-banana-3` renders at the requested size with high thinking, and
+  `nano-banana-3-fast` renders at 1K with minimal thinking. Its requests ask for PNG
+  output, send a thinking level and no `maxOutputTokens`, which the model does not
+  take, and wait up to seven minutes, since a 4K image at high thinking can take
+  minutes; a pending render of a slower model gets a correspondingly longer window
+  before it counts as interrupted. Image output is priced at USD 30 per million
+  tokens with 1,120, 1,680 and 3,780 tokens per 1K, 2K and 4K image, text and
+  thinking at USD 7.50 and input at USD 1.50. Because no output cap can be sent, the
+  reserve covers 16,384 output tokens at the image rate, about USD 0.50: four 4K
+  images, or the model's whole 65,536-token output limit as text and thinking. Nano
+  Banana Pro stays the default.
+- Gemini 4 Hydrogen (`gemini-4-hydrogen`, USD 1.50 / 7.50 per million input and
+  output tokens) and Gemini 4 Neon (`gemini-4-neon`, USD 3.00 / 15.00) as chat models
+  on the direct Gemini route, locked like Gemini 3.1 Pro Preview, so a deployment's
+  model access decides who may choose them; without an extension every account may.
+  The default model does not change.
+- Gemini Transcribe 1 (`gemini-transcribe-1`, picker id `gemini-transcribe`, USD 1.25
+  per million audio input tokens and 7.50 per million output tokens) as a
+  transcription option. It receives each ten-minute part with speaker diarization,
+  word timestamps and the recording's language instead of instructions, and its
+  speaker turns become transcript segments. Diarization covers up to 15 minutes per
+  request, and the model labels the speakers of each request on its own, so every
+  part's speakers get labels of their own, numbered on (S1 and S2 in the first part,
+  S3 and S4 in the next), which the author joins by naming them alike. The default
+  transcription model does not change.
+- `SIX_PROVIDER_PLANNING_FACTORS`, a JSON object of per-provider factors from 1.0 to
+  10.0 (default: none, so every provider plans with 1.0), for deployments whose
+  provider usage carries an extra percentage charge. Names are the routed providers,
+  with `google` standing for `gemini`; an unknown name or an invalid factor stops
+  startup. The projected cost of a call and
+  the spend a run or action plans with are scaled once; recorded costs, the usage
+  policy's `record`, provider price limits such as OpenRouter's `max_price` and the
+  monthly ledgers keep provider amounts. `extension_api` exports
+  `planned_cost_usd(amount_usd, provider=...)` for extensions that meter the same
+  way (docs/EXTENSIONS.md, deploy/community).
 - Extension hooks for confirmed accounts and workspace lists: `account_confirmed`
   runs in the transaction that spends an email confirmation link, after the login
   gate and before the link's session is issued, so an extension can add rows for an
@@ -287,6 +323,28 @@ equivalents for Python package metadata.
 
 ### Changed
 
+- The default chat, planner, vision and transcription model is Gemini 3.6 Flash
+  (`gemini-3.6-flash`). Google retired `gemini-3.5-flash` on 2026-10-08 and has served
+  its requests with 3.6 Flash since, so the label and tariff now name the model that
+  answers: USD 0.75 / 3.75 per million input and output tokens through 2026-12-31 and
+  1.50 / 7.50 from 2027-01-01 (previously priced at 1.50 / 9.00). Calls are priced at
+  the tariff of their day in UTC; announced tariff changes live in
+  `TARIFF_CHANGES_PER_MTOK`, and catalog weights use the tariff after every announced
+  change, so Gemini 3.1 Pro Preview now weighs 4.0 / 2.7 of the default instead of 4/3.
+- Retired model ids resolve to their successors wherever they were stored: chat model
+  choices and run settings, queued figures and recordings, `SIX_FIGURE_MODEL` and
+  `SIX_LLM_ROUTING` (`gemini-3.5-flash` to `gemini-3.6-flash`, `gemini-3.1-flash-image`
+  to `gemini-nano-banana-3`, `gpt-5` to `gpt-6.2-sol`, `gpt-5-mini` to
+  `gpt-6.1-terra`, `gpt-5-nano` to `gpt-6-luna`); a routing override with a retired
+  id is logged once. The figure picker id `nano-banana-2` selects the Nano Banana 3
+  fast mode, which replaces Nano Banana 2.
+- The OpenAI adapter defaults to `gpt-6.1-terra` for screening and `gpt-6.2-sol` for
+  synthesis, OpenAI's named replacements for `gpt-5-mini` and `gpt-5`, which OpenAI
+  shut down on 2026-12-11. Requests send `max_completion_tokens`, which current OpenAI
+  reasoning models require instead of `max_tokens`, and a low reasoning effort, and
+  the adapter prices the new models (USD 1.00 / 5.00 and 2.00 / 10.00, doubled input
+  and 1.5 times output above 272,000 prompt tokens). The adapter remains limited to
+  explicitly public routes; workspace content still goes only to Gemini.
 - Every workflow job is skipped when the repository variable
   `SIX_SKIP_COMMUNITY_WORKFLOWS` is `true`, so a downstream copy of this repository
   runs only its own workflows. Unset, as here and in forks, nothing changes. The copy
@@ -373,6 +431,14 @@ equivalents for Python package metadata.
 
 ### Fixed
 
+- The Live Companion and project brainstorm lanes name the default catalog model
+  instead of `mistral-small-4`, which the private catalog does not contain and which
+  fell back to the default silently while the usage ledger recorded the wrong model.
+  A chat model id the catalog does not know still resolves to the default and is now
+  logged.
+- OpenRouter models whose reasoning is mandatory (Gemini 3.6 Flash, 3.8 Flash and 3.1
+  Pro Preview) receive a supported low effort instead of the economical `none`; the
+  special case named Gemini 3.7 Flash, which Google retired in favour of 3.8 Flash.
 - Deleting a manuscript removes its SyncTeX file and its folder too; before, both stayed
   on disk after the PDF, assets and sources were gone.
 - An account deletion whose files cannot be removed retries the removal and then keeps a
