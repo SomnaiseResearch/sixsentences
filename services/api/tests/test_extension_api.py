@@ -33,6 +33,7 @@ CALLABLES = {
     "db_session": (),
     "erasure_email_digest": (("email", P), ("settings", P)),
     "get_settings": (),
+    "planned_cost_usd": (("amount_usd", P), ("provider", K)),
     "purge_unused_workspace": (("org_id", P), ("reason", K)),
     "require_auth": (("request", P), ("credentials", P)),
     "require_owner": (("ctx", P),),

@@ -15,10 +15,13 @@ import base64
 import contextlib
 import json
 import logging
+import math
 import re
 import secrets
 from collections.abc import Callable
+from dataclasses import dataclass
 from io import BytesIO
+from types import MappingProxyType
 from typing import Any
 
 import httpx
@@ -27,14 +30,16 @@ from PIL import Image, ImageChops, PngImagePlugin
 from sixsentences_server.config import get_settings
 from sixsentences_server.core.uploads import UnsafeImageError, decode_image
 from sixsentences_server.figures.limits import FIGURE_PROMPT_MAX_CHARACTERS
+from sixsentences_server.llm.base import planned_cost_usd
 from sixsentences_server.llm.gemini_pricing import (
     gemini_projected_cost_usd,
     gemini_usage_cost_usd,
     report_gemini_uncertain_cost,
 )
+from sixsentences_server.llm.privacy import PRIVATE_DEFAULT_MODEL
 
 _GOOGLE_ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
-_GOOGLE_TEXT_MODEL = "gemini-3.5-flash"
+_GOOGLE_TEXT_MODEL = PRIVATE_DEFAULT_MODEL
 
 _AI_GENERATED_XMP = """<?xpacket begin='\ufeff' id='W5M0MpCehiHzreSzNTczkc9d'?>
 <x:xmpmeta xmlns:x='adobe:ns:meta/'>
@@ -129,8 +134,9 @@ def _guard_provider_call(
     projected_cost_usd: float,
     before_request: ProviderCostGuard | None,
 ) -> None:
+    """Admit one Gemini call at its planned cost; recorded costs stay unscaled."""
     if before_request is not None:
-        before_request(projected_cost_usd)
+        before_request(planned_cost_usd(projected_cost_usd, provider="gemini"))
 
 
 def figure_pipeline(review_passes: int) -> list[dict[str, str]]:
@@ -227,24 +233,107 @@ FIGURE_MODELS: tuple[dict[str, str], ...] = (
         "google": "gemini-3-pro-image",
     },
     {
-        "id": "nano-banana-2",
-        "label": "Nano Banana 2",
-        "openrouter": "google/gemini-3.1-flash-image",
-        "google": "gemini-3.1-flash-image",
+        "id": "nano-banana-3",
+        "label": "Nano Banana 3",
+        "openrouter": "google/gemini-nano-banana-3",
+        "google": "gemini-nano-banana-3",
+        "thinking": "high",
+    },
+    {
+        "id": "nano-banana-3-fast",
+        "label": "Nano Banana 3 Fast",
+        "openrouter": "google/gemini-nano-banana-3",
+        "google": "gemini-nano-banana-3",
+        "thinking": "minimal",
+        "resolution": "1k",
     },
 )
+FIGURE_MODEL_ALIASES = MappingProxyType({"nano-banana-2": "nano-banana-3-fast"})
+
+
+@dataclass(frozen=True)
+class ImageModelProfile:
+    """How one direct image model is called.
+
+    ``max_output_tokens`` is None for a model that rejects the field.
+    ``reserve_output_tokens`` is the output the cost reserve covers at the
+    image rate: the request's cap where the model takes one. Nano Banana 3
+    takes none, so its 16,384 tokens cover four 4K images, or the model's
+    whole 65,536-token output limit as text and thinking, which cost a quarter
+    of the image rate. ``thinking_levels`` are the levels the model accepts,
+    and ``default_thinking`` applies when a render names none.
+    ``timeout_seconds`` bounds one render request.
+    """
+
+    max_output_tokens: int | None
+    reserve_output_tokens: int
+    png_output: bool
+    thinking_levels: frozenset[str]
+    default_thinking: str | None
+    timeout_seconds: float
+
+
+IMAGE_MODEL_PROFILES = MappingProxyType(
+    {
+        "gemini-3-pro-image": ImageModelProfile(
+            max_output_tokens=8192,
+            reserve_output_tokens=8192,
+            png_output=False,
+            thinking_levels=frozenset(),
+            default_thinking=None,
+            timeout_seconds=180.0,
+        ),
+        "gemini-nano-banana-3": ImageModelProfile(
+            max_output_tokens=None,
+            reserve_output_tokens=16_384,
+            png_output=True,
+            thinking_levels=frozenset({"minimal", "medium", "high"}),
+            default_thinking="minimal",
+            timeout_seconds=420.0,
+        ),
+    }
+)
+_BASE_RENDER_TIMEOUT_SECONDS = 180.0
+
+
+def figure_model_entry(model_id: str) -> dict[str, str]:
+    """Return a picker entry; a retired picker id resolves to the entry replacing it."""
+    wanted = FIGURE_MODEL_ALIASES.get(model_id, model_id)
+    return next((m for m in FIGURE_MODELS if m["id"] == wanted), FIGURE_MODELS[0])
 
 
 def figure_model_ids() -> set[str]:
-    return {entry["id"] for entry in FIGURE_MODELS}
+    return {entry["id"] for entry in FIGURE_MODELS} | set(FIGURE_MODEL_ALIASES)
 
 
 def resolve_figure_model(model_id: str, provider: str, default_google: str) -> str:
     """Picker id -> the slug the chosen provider actually bills."""
-    entry = next((m for m in FIGURE_MODELS if m["id"] == model_id), FIGURE_MODELS[0])
+    entry = figure_model_entry(model_id)
     if provider == "openrouter":
         return entry["openrouter"]
     return entry["google"] or default_google
+
+
+def image_model_profile(model: str) -> ImageModelProfile:
+    """Return the request profile of a direct image model of the picker."""
+    profile = IMAGE_MODEL_PROFILES.get(model)
+    if profile is None:
+        raise FigureGenerationError("Please select an available private visual model.")
+    return profile
+
+
+def figure_stall_minutes(model: str, review_passes: int) -> float:
+    """Minutes after which a pending render can no longer be running.
+
+    Each render or revision of a model whose requests may take longer than the
+    base render timeout extends the window by that difference.
+    """
+    profile = IMAGE_MODEL_PROFILES.get(model)
+    extra_seconds = (
+        0.0 if profile is None else max(0.0, profile.timeout_seconds - _BASE_RENDER_TIMEOUT_SECONDS)
+    )
+    renders = 1 + max(0, review_passes)
+    return 5 + max(0, review_passes) * 4 + math.ceil(renders * extra_seconds / 60)
 
 
 class FigureGenerationError(RuntimeError):
@@ -816,15 +905,25 @@ def _post_google(
     source_image: bytes | None = None,
     resolution: str = "2k",
     aspect_ratio: str = "4:3",
+    thinking_level: str | None = None,
     before_request: ProviderCostGuard | None = None,
     on_cost: ProviderCostCallback | None = None,
 ) -> bytes:
+    """Render one image through the paid Gemini API.
+
+    Nano Banana 3 rejects ``maxOutputTokens`` and answers in JPEG unless asked
+    for PNG, so its request names PNG output and a thinking level instead.
+    """
     configured_api_key = get_settings().gemini_egress_api_key
     if not configured_api_key or not secrets.compare_digest(api_key, configured_api_key):
         raise FigureGenerationError(
             "Image generation is temporarily unavailable. Please try again later."
         )
     if model not in {entry["google"] for entry in FIGURE_MODELS}:
+        raise FigureGenerationError("Please select an available private visual model.")
+    profile = image_model_profile(model)
+    thinking = thinking_level or profile.default_thinking
+    if thinking is not None and thinking not in profile.thinking_levels:
         raise FigureGenerationError("Please select an available private visual model.")
     image_size = resolution.upper()
     if image_size not in {"1K", "2K", "4K"}:
@@ -840,19 +939,25 @@ def _post_google(
             }
         )
     parts.append({"text": full_prompt})
+    generation: dict[str, Any] = {
+        "responseModalities": ["TEXT", "IMAGE"],
+        "imageConfig": {"imageSize": image_size, "aspectRatio": aspect_ratio},
+    }
+    if profile.max_output_tokens is not None:
+        generation["maxOutputTokens"] = profile.max_output_tokens
+    if profile.png_output:
+        generation["responseFormat"] = {"image": {"mimeType": "IMAGE_PNG"}}
+    if thinking is not None:
+        generation["thinkingConfig"] = {"thinkingLevel": thinking}
     body = {
         "serviceTier": "standard",
         "contents": [{"parts": parts}],
-        "generationConfig": {
-            "responseModalities": ["TEXT", "IMAGE"],
-            "maxOutputTokens": 8192,
-            "imageConfig": {"imageSize": image_size, "aspectRatio": aspect_ratio},
-        },
+        "generationConfig": generation,
     }
     projected_cost = gemini_projected_cost_usd(
         model,
         len(full_prompt.encode("utf-8")) + 512 + (8_000 if source_image else 0),
-        8192,
+        profile.reserve_output_tokens,
         output_image_count=1,
         image_size=image_size,
     )
@@ -986,10 +1091,11 @@ def render_figure(
     aspect_ratio: str = "4:3",
     kind: str = "diagram",
     review_passes: int = 1,
-    timeout: float = 180.0,
+    timeout: float | None = None,
     provider: str = "google",
     on_stage: FigureStageCallback | None = None,
     source_image: bytes | None = None,
+    thinking_level: str | None = None,
     before_request: ProviderCostGuard | None = None,
     on_cost: ProviderCostCallback | None = None,
 ) -> bytes:
@@ -997,7 +1103,8 @@ def render_figure(
 
     Review passes are real visual reviews rather than prompt wording. A failed
     optional planner or critic degrades to the last usable render instead of
-    discarding an otherwise valid image.
+    discarding an otherwise valid image. Without ``timeout`` each render request
+    waits as long as the model's profile allows.
     """
 
     if len(prompt) > FIGURE_PROMPT_MAX_CHARACTERS:
@@ -1005,6 +1112,7 @@ def render_figure(
 
     if provider != "google" or model not in {entry["google"] for entry in FIGURE_MODELS}:
         raise FigureGenerationError("Please select an available private visual model.")
+    render_timeout = image_model_profile(model).timeout_seconds if timeout is None else timeout
 
     def signal(stage: str, status: str, detail: str | None = None) -> None:
         if on_stage is None:
@@ -1033,7 +1141,7 @@ def render_figure(
                 kind=kind,
                 aspect_ratio=aspect_ratio,
                 context=context,
-                timeout=min(timeout, 90.0),
+                timeout=min(render_timeout, 90.0),
                 before_request=before_request,
                 on_cost=on_cost,
             )
@@ -1060,7 +1168,7 @@ def render_figure(
                     source_image,
                     api_key=api_key,
                     model=model,
-                    timeout=timeout,
+                    timeout=render_timeout,
                     before_request=before_request,
                     on_cost=on_cost,
                 )
@@ -1068,7 +1176,7 @@ def render_figure(
                 full_prompt,
                 api_key=api_key,
                 model=model,
-                timeout=timeout,
+                timeout=render_timeout,
                 before_request=before_request,
                 on_cost=on_cost,
             )
@@ -1076,10 +1184,11 @@ def render_figure(
             full_prompt,
             api_key=api_key,
             model=model,
-            timeout=timeout,
+            timeout=render_timeout,
             source_image=source_image,
             resolution=resolution,
             aspect_ratio=aspect_ratio,
+            thinking_level=thinking_level,
             before_request=before_request,
             on_cost=on_cost,
         )
@@ -1100,7 +1209,7 @@ def render_figure(
                 description=description,
                 kind=kind,
                 context=context,
-                timeout=min(timeout, 120.0),
+                timeout=min(render_timeout, 120.0),
                 before_request=before_request,
                 on_cost=on_cost,
             )

@@ -1,9 +1,10 @@
 """Reviewed Standard Gemini tariffs and native generateContent usage accounting.
 
-Sources (checked 2026-09-08): https://ai.google.dev/gemini-api/docs/pricing
-and https://ai.google.dev/api/generate-content#UsageMetadata. No explicit
-cachedContents, grounding, batch, priority or Live API requests are priced here.
-Live audio retains its own modality-aware server-relay ledger.
+Sources (checked 2026-12-11): https://aistudio.google.com/docs/pricing,
+https://aistudio.google.com/docs/models/gemini-nano-banana-3 and
+https://aistudio.google.com/api-reference/generate-content/generate-content.
+No explicit cachedContents, grounding, batch, priority or Live API requests are
+priced here. Live audio retains its own modality-aware server-relay ledger.
 """
 
 from collections.abc import Callable, Mapping
@@ -14,24 +15,22 @@ from sixsentences_server.llm.base import cost_usd
 
 GEMINI_TEXT_MODELS = frozenset(
     {
-        "gemini-3.5-flash",
+        "gemini-3.6-flash",
         "gemini-3.1-pro-preview",
+        "gemini-4-hydrogen",
+        "gemini-4-neon",
         "gemini-3.1-flash-lite",
         "gemini-3.5-flash-lite",
+        "gemini-transcribe-1",
     }
 )
 GEMINI_IMAGE_OUTPUT_PRICES_PER_MTOK = {
     "gemini-3-pro-image": 120.0,
-    "gemini-3.1-flash-image": 60.0,
+    "gemini-nano-banana-3": 30.0,
 }
 GEMINI_IMAGE_TOKENS_BY_SIZE = {
     "gemini-3-pro-image": {"1K": 1_120, "2K": 1_120, "4K": 2_000},
-    "gemini-3.1-flash-image": {
-        "0.5K": 747,
-        "1K": 1_120,
-        "2K": 1_680,
-        "4K": 2_520,
-    },
+    "gemini-nano-banana-3": {"1K": 1_120, "2K": 1_680, "4K": 3_780},
 }
 
 

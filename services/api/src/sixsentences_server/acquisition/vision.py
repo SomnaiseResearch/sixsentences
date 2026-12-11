@@ -19,14 +19,16 @@ import httpx
 from PIL import Image
 
 from sixsentences_server.config import get_settings
+from sixsentences_server.llm.base import planned_cost_usd
 from sixsentences_server.llm.gemini_pricing import (
     gemini_projected_cost_usd,
     gemini_usage_cost_usd,
     report_gemini_uncertain_cost,
 )
+from sixsentences_server.llm.privacy import PRIVATE_DEFAULT_MODEL
 
 _GOOGLE_ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
-_GOOGLE_MODEL = "gemini-3.5-flash"
+_GOOGLE_MODEL = PRIVATE_DEFAULT_MODEL
 _MAX_EDGE = 2200  # plenty for print-sized type, keeps the call cheap
 ProviderCostCallback = Callable[[str, str, float, str], None]
 ProviderCostGuard = Callable[[float], None]
@@ -123,7 +125,7 @@ def _via_google(
         6_000,
     )
     if before_request is not None:
-        before_request(projected_cost)
+        before_request(planned_cost_usd(projected_cost, provider="gemini"))
     try:
         response = httpx.post(
             _GOOGLE_ENDPOINT.format(model=_GOOGLE_MODEL),

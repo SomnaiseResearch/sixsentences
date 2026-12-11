@@ -253,7 +253,7 @@ def test_interview_lifecycle(corpus: DuckDBCorpus, monkeypatch: pytest.MonkeyPat
     assert detail["analysis"]["quotes_verified"] == 1
     assert detail["audio_available"] is True
     assert seen["provider"] == "google"
-    assert seen["model"] == "gemini-3.5-flash"
+    assert seen["model"] == "gemini-3.6-flash"
     assert seen["guide"] == "Ask about onboarding."
 
     # transcription settles once the transcript landed: 90s -> 2 started
@@ -1339,3 +1339,63 @@ def test_interview_moves_between_projects(
         f"/interviews/{created['id']}", json={"project_id": foreign_project["id"]}
     )
     assert refused.status_code == 404
+
+
+def test_a_recording_queued_with_a_retired_model_transcribes_on_its_successor(
+    corpus: DuckDBCorpus, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client = _authed(create_app())
+    _configure_provider(monkeypatch)
+    _fake_audio_layer(monkeypatch)
+    seen: dict = {}
+    _fake_transcription(monkeypatch, seen)
+    _fake_analysis(monkeypatch, seen)
+    queued: list[tuple] = []
+    patch_api(
+        monkeypatch,
+        "enqueue_job",
+        lambda _background, job, *args, **kwargs: queued.append((job, args)),
+    )
+    created = client.post(
+        "/interviews",
+        json={"filename": "retired-model.m4a", "content_base64": _AUDIO, "language": "en"},
+    ).json()
+    with db_session() as session:
+        row = session.scalar(select(InterviewRow).where(InterviewRow.public_id == created["id"]))
+        assert row is not None
+        row.model = "gemini-3.5-flash"
+    job, args = queued[-1]
+    job(*args)
+    assert seen["model"] == "gemini-3.6-flash"
+    assert client.get(f"/interviews/{created['id']}").json()["status"] == "ready"
+
+
+def test_a_transcription_model_numbers_the_speakers_of_each_part_on(
+    corpus: DuckDBCorpus, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client = _authed(create_app())
+    _configure_provider(monkeypatch)
+    _fake_audio_layer(monkeypatch, duration_ms=1_000_000)
+
+    def fake_cut(source, start_seconds, length_seconds, target, *, command="ffmpeg"):
+        target.write_bytes(b"ID3" + b"\x00" * 64)
+
+    patch_api(monkeypatch, "cut_chunk", fake_cut)
+    seen: dict = {}
+    _fake_transcription(monkeypatch, seen)
+    _fake_analysis(monkeypatch, seen)
+    created = client.post(
+        "/interviews",
+        json={
+            "filename": "two-parts.m4a",
+            "content_base64": _AUDIO,
+            "language": "de",
+            "model": "gemini-transcribe",
+        },
+    ).json()
+
+    detail = client.get(f"/interviews/{created['id']}").json()
+    assert detail["status"] == "ready"
+    assert seen["model"] == "gemini-transcribe-1"
+    assert detail["speakers"] == {"S1": "S1", "S2": "S2", "S3": "S3", "S4": "S4"}
+    assert [segment["speaker"] for segment in detail["segments"]] == ["S1", "S2", "S3", "S4"]

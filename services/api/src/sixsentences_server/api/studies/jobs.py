@@ -51,16 +51,19 @@ from sixsentences_server.interviews.live import (
     execute_project_brainstorm_synthesis,
 )
 from sixsentences_server.interviews.service import (
+    SPEECH_TRANSCRIPTION_MODELS,
     TranscriptionError,
     context_tail,
     default_speaker_names,
     format_timestamp,
     merge_segments,
     resolve_transcribe_model,
+    separate_chunk_speakers,
     transcribe_chunk,
     transcribe_model_ids,
 )
-from sixsentences_server.llm.base import LLMConfigError
+from sixsentences_server.llm.base import LLMConfigError, planned_cost_usd
+from sixsentences_server.llm.lifecycle import current_model
 from sixsentences_server.llm.models import AUTO_ID
 from sixsentences_server.llm.pool import LLMPool
 from sixsentences_server.mail import MailDeliveryError, send_email, voice_session_email
@@ -83,7 +86,7 @@ def _execute_interview(interview_id: int) -> None:
         if row is None:
             return
         language = row.language
-        model = row.model.removeprefix("google/")
+        model = current_model(row.model.removeprefix("google/"))
         if model not in {
             resolve_transcribe_model(picker_id, "google") for picker_id in transcribe_model_ids()
         }:
@@ -178,7 +181,7 @@ def _execute_interview(interview_id: int) -> None:
                 except TypeError as exc:
                     if "unexpected keyword argument" not in str(exc):
                         raise
-                    before_provider_request(0.03)
+                    before_provider_request(planned_cost_usd(0.03, provider="gemini"))
                     segments = transcribe_chunk(
                         part,
                         api_key=api_key,
@@ -194,7 +197,9 @@ def _execute_interview(interview_id: int) -> None:
                     part.unlink(missing_ok=True)
             chunks.append(segments)
             tail = context_tail(segments)
-        merged = merge_segments(chunks)
+        merged = merge_segments(
+            separate_chunk_speakers(chunks) if model in SPEECH_TRANSCRIPTION_MODELS else chunks
+        )
         if not merged:
             raise TranscriptionError(
                 "The recording produced an empty transcript. Check that it contains audible speech and try again."

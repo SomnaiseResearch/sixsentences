@@ -65,13 +65,16 @@ from sixsentences_server.core.plans import Capability
 from sixsentences_server.figures.limits import FIGURE_PROMPT_MAX_CHARACTERS
 from sixsentences_server.figures.service import (
     FigureInputError,
+    figure_model_entry,
     figure_model_ids,
     figure_pipeline,
+    figure_stall_minutes,
     normalize_input_image,
     repair_legacy_output,
     resolve_figure_model,
 )
 from sixsentences_server.jobs import enqueue_job
+from sixsentences_server.llm.lifecycle import current_model
 from sixsentences_server.repositories.schemas import (
     grounding_sha256,
     validated_provenance_snapshot,
@@ -123,7 +126,9 @@ def _expire_stalled_figure(fig: FigureRow) -> None:
     if created_at.tzinfo is None:
         created_at = created_at.replace(tzinfo=UTC)
     review_passes = int((fig.config or {}).get("review_passes", 0))
-    grace_minutes = 5 + review_passes * 4
+    grace_minutes = figure_stall_minutes(
+        current_model((fig.model or "").removeprefix("google/")), review_passes
+    )
     if datetime.now(UTC) - created_at < timedelta(minutes=grace_minutes):
         return
     fig.status = "error"
@@ -206,6 +211,9 @@ def build_router(ctx: AppContext) -> APIRouter:
         if body.model not in figure_model_ids():
             raise HTTPException(422, "unknown figure model")
         resolved_model = resolve_figure_model(body.model, provider, settings.figure_model)
+        figure_mode = figure_model_entry(body.model)
+        resolution = figure_mode.get("resolution", body.resolution)
+        thinking_level = figure_mode.get("thinking")
         with db_session() as session:
             if (
                 body.repository_analysis_id is not None
@@ -216,18 +224,18 @@ def build_router(ctx: AppContext) -> APIRouter:
             assert org is not None
             try:
                 check_capability(org, Capability.STUDIO_BASIC)
-                if body.resolution == "4k" or body.review_passes > 1:
+                if resolution == "4k" or body.review_passes > 1:
                     check_capability(org, Capability.RESEARCH_STUDIO)
                 plan = plan_for_org(org)
                 check_figure_slot(session, org)
-                scale = {"1k": 0.7, "2k": 1.0, "4k": 1.8}[body.resolution]
+                scale = {"1k": 0.7, "2k": 1.0, "4k": 1.8}[resolution]
                 scale += body.review_passes * 0.75
                 cost = max(1, round(figure_cost(plan) * scale))
                 check_credits(session, org, cost)
                 _require_storage(
                     session,
                     ctx,
-                    {"1k": 5000000, "2k": 10000000, "4k": 20000000}[body.resolution],
+                    {"1k": 5000000, "2k": 10000000, "4k": 20000000}[resolution],
                 )
             except EntitlementError as exc:
                 raise _http_402(exc) from exc
@@ -439,9 +447,10 @@ def build_router(ctx: AppContext) -> APIRouter:
                 model=resolved_model,
                 config={
                     "kind": body.kind,
-                    "resolution": body.resolution,
+                    "resolution": resolution,
                     "aspect_ratio": body.aspect_ratio,
                     "review_passes": body.review_passes,
+                    **({"thinking_level": thinking_level} if thinking_level else {}),
                     **({"title": body.title.strip()} if body.title.strip() else {}),
                     "format_version": 2,
                     "pipeline": figure_pipeline(body.review_passes),
