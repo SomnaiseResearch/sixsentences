@@ -594,6 +594,11 @@ class BudgetGovernor:
     def _planned_spent(self) -> float:
         return self.spent_usd if self.planned_spent_usd is None else self.planned_spent_usd
 
+    def available_usd(self) -> float:
+        """What a new reservation may still hold."""
+        with self._lock:
+            return max(0.0, self.limit_usd - self._planned_spent() - self.reserved_usd)
+
     def check(self, projected_cost_usd: float = 0.0) -> None:
         with self._lock:
             planned = self._planned_spent()

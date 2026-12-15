@@ -16,7 +16,7 @@ from typing import Any
 
 from sixsentences_server.core.locale import normalize_language
 from sixsentences_server.figures.limits import FIGURE_PROMPT_MAX_CHARACTERS
-from sixsentences_server.llm.base import TaskType
+from sixsentences_server.llm.base import BudgetExceededError, TaskType
 from sixsentences_server.llm.pool import LLMPool
 
 WORKSPACE_ACTION_TYPES = {
@@ -2437,28 +2437,26 @@ def ground_visual_proposal(
     return _ground_visual_proposal(proposal, request=request, context=context)
 
 
-def propose_workspace_actions(
-    pool: LLMPool,
-    request: str,
-    *,
-    context: str = "",
-) -> list[dict[str, Any]]:
-    """Build complete editable handoff cards from an outcome-level request."""
-    requested_types = workspace_action_types_requested(request)
-    if not requested_types:
-        return []
-    baseline = _fallback_workspace_actions(request, requested_types)
-    # Simple empty destinations already have powerful editors after the
-    # handoff. Surveys, interviews and scientific figures need semantic
-    # structure before the preview is useful, so those three use the bounded
-    # proposal call and fall back safely when it fails.
+_WORKSPACE_PROPOSAL_TOKENS = 1_800
+
+
+def _workspace_proposal_call(
+    request: str, requested_types: tuple[str, ...], context: str
+) -> tuple[str, str] | None:
+    """The system and prompt of the proposal call, or None when the baseline needs none.
+
+    Simple empty destinations already have powerful editors after the
+    handoff. Surveys, interviews and scientific figures need semantic
+    structure before the preview is useful, so those three use the bounded
+    proposal call and fall back safely when it fails.
+    """
     if not {
         "create_survey",
         "create_ai_interview",
         "create_visual",
         "manage_resource",
     }.intersection(requested_types):
-        return baseline
+        return None
     system = (
         "Convert the user's requested research outcome into complete editable "
         "SixSentences_ workspace proposals. The user may not know feature "
@@ -2479,13 +2477,54 @@ def propose_workspace_actions(
     prompt = f"Current user request:\n{request}"
     if context.strip():
         prompt += "\n\nAvailable context to carry forward:\n" + context[:12_000]
+    return system, prompt
+
+
+def workspace_proposal_cost(pool: LLMPool, request: str, *, context: str = "") -> float:
+    """The projected cost of the model call ``propose_workspace_actions`` makes, 0.0 without one."""
+    requested_types = workspace_action_types_requested(request)
+    call = _workspace_proposal_call(request, requested_types, context) if requested_types else None
+    if call is None:
+        return 0.0
+    system, prompt = call
+    return pool.projected_cost(
+        TaskType.CHAT, system=system, prompt=prompt, max_tokens=_WORKSPACE_PROPOSAL_TOKENS
+    )
+
+
+def propose_workspace_actions(
+    pool: LLMPool,
+    request: str,
+    *,
+    context: str = "",
+    allow_model: bool = True,
+    propagate_budget: bool = False,
+) -> list[dict[str, Any]]:
+    """Build complete editable handoff cards from an outcome-level request.
+
+    Without ``allow_model`` the cards are the baseline built from the request
+    alone, as when the proposal call fails. With ``propagate_budget`` a call
+    the budget refuses raises instead of falling back to the baseline.
+    """
+    requested_types = workspace_action_types_requested(request)
+    if not requested_types:
+        return []
+    baseline = _fallback_workspace_actions(request, requested_types)
+    call = _workspace_proposal_call(request, requested_types, context)
+    if call is None or not allow_model:
+        return baseline
+    system, prompt = call
     try:
         response = pool.complete(
             TaskType.CHAT,
             system=system,
             prompt=prompt,
-            max_tokens=1_800,
+            max_tokens=_WORKSPACE_PROPOSAL_TOKENS,
         )
+    except BudgetExceededError:
+        if propagate_budget:
+            raise
+        return baseline
     except Exception:  # noqa: BLE001 - a preview must not sink the reply
         return baseline
     data = _json_object(response.text)

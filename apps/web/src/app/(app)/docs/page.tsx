@@ -607,7 +607,8 @@ const CONTRACTS: Record<string, EndpointContract> = {
   "GET /runs/{run_id}/chat": {
     parameters: [runId],
     success: "200 OK · application/json",
-    response: json([{ id: 501, role: "assistant", content: "The strongest directly supported finding is…", citations: [{ id: "W2741809807", title: "Automated screening for reviews" }], payload: {}, created_at: "2026-08-01T13:30:00+00:00" }]),
+    response: json([{ id: 501, role: "assistant", content: "The strongest directly supported finding is…", citations: [{ id: "W2741809807", title: "Automated screening for reviews" }], payload: { kind: "ask_answer", sources_considered: 12, sources_retrieved: 70, web_sources_considered: 0, skipped: ["table"], stopped_early: [] }, created_at: "2026-08-01T13:30:00+00:00" }]),
+    responseNote: "For a quick answer, payload.sources_considered counts the sources given to the answer and sources_retrieved those the search returned; a tight question budget gives the answer only the strongest ones. skipped and stopped_early name optional steps that did not fit the question's AI capacity, which a sentence below the answer also names.",
   },
   "POST /runs/{run_id}/chat": {
     parameters: [runId],
@@ -615,6 +616,7 @@ const CONTRACTS: Record<string, EndpointContract> = {
     requestNote: "question is required. context_size is adaptive when omitted. selection can ground the answer in a marked PDF passage.",
     success: "200 OK · application/json",
     response: json({ answer: "The strongest directly supported finding is…", citations: [{ id: "W2741809807", title: "Automated screening for reviews" }], sources_considered: 30, tools_used: ["find_papers", "read_paper"], evidence: [{ work_id: "W2741809807", page: 4, quote: "The recall-first configuration…" }], claims_checked: 1, claims_supported: 1, claims_flagged: 0, claim_checks: [{ claim: "The recall-first configuration retained relevant studies.", support: "supported", evidence_ids: ["W2741809807"] }] }),
+    responseNote: "sources_considered counts the sources given to the answer, as in a quick answer's payload.",
   },
   "POST /runs/{run_id}/living": {
     parameters: [runId],

@@ -431,6 +431,34 @@ equivalents for Python package metadata.
 
 ### Fixed
 
+- A quick answer on a tight question budget, such as a deployment's USD 0.05 per
+  question, no longer fails after its research steps. The smallest useful answer, over
+  three sources, is held while optional steps run: a comparison table, reading full
+  texts, opening a paper, web research and a detailed workspace proposal each run only
+  when their projected cost and what they add to the answer fit beside it. A step the
+  user asked for competes only with sources beyond those three, so a requested table is
+  built over as many candidates as fit; a step the planner added on its own competes
+  with every source. The answer then draws on as many ranked sources as the budget left
+  can carry over its exact prompt, attached documents and read full texts included, and
+  the model is told when only the strongest of the retrieved sources are listed. When
+  the budget refuses a call of the answer, such as the pricier route's fallback after an
+  empty answer or the repair of an unusable one, the answer is sized once more for the
+  pricier of its first two routes and written again; an answer that still cannot fit
+  ends the question with a capacity message in the question's language instead of
+  "Something went wrong". Skipped and early-stopped steps, and a claim check the budget
+  refused, are named in one sentence in the answer's language below the answer. A
+  refused second highlight pass keeps the paper's first highlights.
+- A quick answer's `sources_considered` counts the sources given to the answer, with
+  `sources_retrieved` for all the search returned, and capacity settles on the sources
+  given to the answer; a workspace action that needed no answer reports none.
+- A routed model that answers with no visible text gets a fallback for that call only;
+  two such answers in a row set the route aside for the run, so a route that only
+  answers emptily costs at most two calls. Invalid structured output, often JSON cut
+  off at a short output cap, falls back for that call and never sets a route aside.
+  Before, one empty answer of the default model moved every later call of the run to
+  the premium model. The OpenAI-compatible routes say `empty_response` when every retry
+  came back empty, keep `retry_exhausted` for invalid structured output as before, and
+  now report what answered but rejected attempts cost, so the budget records it.
 - The Live Companion and project brainstorm lanes name the default catalog model
   instead of `mistral-small-4`, which the private catalog does not contain and which
   fell back to the default silently while the usage ledger recorded the wrong model.

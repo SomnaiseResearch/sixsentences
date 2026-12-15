@@ -2,7 +2,10 @@
 
 import json
 import re
+from collections.abc import Callable
+from datetime import date
 from types import SimpleNamespace
+from typing import Any
 from uuid import uuid4
 
 import pytest
@@ -36,7 +39,10 @@ from sixsentences_server.chat.service import (
 )
 from sixsentences_server.core.models import WorkRecord
 from sixsentences_server.corpus.duckdb_store import DuckDBCorpus
-from sixsentences_server.llm.mock import mock_pool
+from sixsentences_server.llm.base import BudgetExceededError, BudgetGovernor, ModelRef, TaskType
+from sixsentences_server.llm.mock import MockClient, mock_pool
+from sixsentences_server.llm.pool import LLMPool, RoutingConfig
+from sixsentences_server.llm.privacy import PRIVATE_DEFAULT_MODEL
 from sixsentences_server.llm.providers import ProviderError
 from sixsentences_server.pipeline.ask import (
     AskPlan,
@@ -3092,6 +3098,594 @@ def test_ask_mode_comparison_builds_table_before_optional_paper_actions(
     assert 'title="W1">' in table["payload"]["resource"]["text"]
     assert 'title="W2">' in table["payload"]["resource"]["text"]
     assert "show_chart" not in tools
+
+
+_BUDGET_PLAN = (
+    '{"academic_search": true, "web_search": false, "search_query": "sleep AND exercise", '
+    '"web_query": "", "chart": false, "cite": false, "save_paper": false, '
+    '"compare_count": 2, '
+)
+_SLEEP_WORKS = [
+    WorkRecord(
+        id=f"S{index}",
+        title=f"Sleep study {index}",
+        abstract="x " * 250,
+        year=2024,
+        work_type="article",
+    )
+    for index in range(1, 71)
+]
+_TOPICAL_WORKS = [
+    WorkRecord(
+        id=f"S{index}",
+        title=f"Exercise and sleep quality trial {index}",
+        abstract="Primary randomized trial of exercise and sleep quality in adults. " * 7,
+        year=2024,
+        work_type="article",
+    )
+    for index in range(1, 71)
+]
+_TABLE_REPLY = json.dumps(
+    {"columns": ["Paper", "design"], "rows": [["S1", "trial"], ["S2", "cohort"]]}
+)
+
+
+def _ask_on_a_budget(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    question: str,
+    plan: str,
+    limit: float = 0.05,
+    works: list[WorkRecord] = _SLEEP_WORKS,
+    answer: str = "Regular exercise improves sleep quality [S1] [S2].",
+    replies: Callable[[str], str | None] = lambda _prompt: None,
+    model_replies: Callable[[str, str], str | None] = lambda _model, _prompt: None,
+    fallback: str = PRIVATE_DEFAULT_MODEL,
+    day: date | None = None,
+) -> tuple[dict[str, Any], list[dict[str, Any]], list[str]]:
+    """Ask ``question`` on a question budget of ``limit`` over the priced default model.
+
+    At the 2027 Gemini 3.6 Flash tariff, the answer's projected cost over the
+    seventy default sources is more than a whole USD 0.05 budget, as a Free
+    question's is in the hosted edition. ``replies`` answers the prompts of
+    optional steps; every prompt is returned for assertions.
+    """
+    prompts: list[str] = []
+    if day is not None:
+        monkeypatch.setattr("sixsentences_server.llm.base.pricing_date", lambda: day)
+
+    def handler(model: str, prompt: str) -> str:
+        prompts.append(prompt)
+        if "Web search available:" in prompt and "Attached document:" in prompt:
+            return _BUDGET_PLAN + plan
+        if (reply := model_replies(model, prompt)) is not None:
+            return reply
+        if (reply := replies(prompt)) is not None:
+            return reply
+        if prompt.startswith("CLAIM:") or prompt.startswith("ITEMS:"):
+            return '{"label": "supported", "reason": "ok"}'
+        if _is_answer_prompt(prompt, question):
+            return answer
+        return "exercise AND sleep"
+
+    flash = ModelRef("gemini", PRIVATE_DEFAULT_MODEL)
+    pool = LLMPool(
+        clients={"gemini": MockClient(handler)},
+        routing=RoutingConfig(
+            synthesis=flash, adjudication=ModelRef("gemini", fallback), screening=[flash]
+        ),
+        budget=BudgetGovernor(limit_usd=10.0),
+    )
+    patch_api(monkeypatch, "_build_pool", lambda settings: pool)
+    monkeypatch.setattr(
+        "sixsentences_server.api.shared.models.action_budget",
+        lambda _session, _action_id: BudgetGovernor(limit_usd=limit),
+    )
+    monkeypatch.setattr(
+        "sixsentences_server.pipeline.ask._quick_search",
+        lambda question, primary_query, **kwargs: (list(works), "test-source"),
+    )
+    tag = uuid4().hex[:8]
+    client = _authed(create_app(), f"budget-{tag}@example.org", f"Budget {tag}")
+    run_id = client.post("/runs", json={"question": question, "mode": "ask"}).json()["id"]
+    return client.get(f"/runs/{run_id}").json(), client.get(f"/runs/{run_id}/chat").json(), prompts
+
+
+def _is_answer_prompt(prompt: str, question: str) -> bool:
+    return f"Question: {question}" in prompt and (
+        "Sources (cite by id in [brackets])" in prompt
+        or "No academic or web source could be retrieved" in prompt
+    )
+
+
+def _final_answer(history: list[dict[str, Any]]) -> dict[str, Any]:
+    return next(message for message in reversed(history) if message["role"] == "assistant")
+
+
+def _answer_prompt(prompts: list[str], question: str) -> str:
+    return next(prompt for prompt in reversed(prompts) if _is_answer_prompt(prompt, question))
+
+
+@pytest.mark.parametrize(
+    ("day", "columns"),
+    [(date(2026, 12, 15), ""), (date(2027, 1, 1), ', "table_columns": ["design", "sample"]')],
+)
+def test_quick_answer_builds_a_requested_table_before_it_adds_sources(
+    corpus: DuckDBCorpus, monkeypatch: pytest.MonkeyPatch, day: date, columns: str
+) -> None:
+    """A table the user asked for has priority over sources beyond the smallest answer.
+
+    Before, a table spent first left the answer too little and the question
+    failed after paying for the table. On a USD 0.05 question with seventy
+    sources the table is built now and the answer keeps at least three sources;
+    asked without a table, the same answer draws on more sources.
+    """
+    del corpus
+    question = "Compare two sleep studies in a table."
+
+    def table(prompt: str) -> str | None:
+        return _TABLE_REPLY if "Columns to extract" in prompt else None
+
+    run, history, prompts = _ask_on_a_budget(
+        monkeypatch,
+        question=question,
+        plan='"compare_papers": true, "show_paper": false, "table": true' + columns + "}",
+        replies=table,
+        day=day,
+    )
+
+    assert run["status"] == "completed"
+    assert [prompt for prompt in prompts if "Columns to extract" in prompt]
+    tools = [message["payload"]["tool"] for message in history if message["role"] == "tool"]
+    assert "extract_data" in tools
+    answer = _final_answer(history)
+    assert "skipped" not in answer["payload"]
+    with_table = answer["payload"]["sources_considered"]
+    assert with_table >= 3
+    assert "A structured evidence-comparison table" in _answer_prompt(prompts, question)
+
+    _run, plain_history, _prompts = _ask_on_a_budget(
+        monkeypatch,
+        question="What do sleep studies say about exercise?",
+        plan='"compare_papers": false, "show_paper": false, "table": false}',
+        day=day,
+    )
+    plain = _final_answer(plain_history)["payload"]["sources_considered"]
+    assert plain > with_table or with_table == plain == 70
+    if day.year == 2027:
+        assert with_table < plain
+
+
+def test_quick_answer_skips_a_requested_table_too_large_for_the_question(
+    corpus: DuckDBCorpus, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A five-paper table of five columns does not fit beside a USD 0.05 answer at all."""
+    del corpus
+    question = "Compare five sleep studies in a table."
+    run, history, prompts = _ask_on_a_budget(
+        monkeypatch,
+        question=question,
+        plan='"compare_papers": true, "show_paper": false, "table": true, "compare_count": 5}',
+        replies=lambda prompt: _TABLE_REPLY if "Columns to extract" in prompt else None,
+    )
+
+    assert run["status"] == "completed"
+    assert not [prompt for prompt in prompts if "Columns to extract" in prompt]
+    answer = _final_answer(history)
+    assert answer["content"].endswith(
+        "The comparison table did not fit this question's AI capacity, so it was skipped."
+    )
+    assert answer["payload"]["skipped"] == ["table"]
+    considered = answer["payload"]["sources_considered"]
+    assert 3 <= considered < answer["payload"]["sources_retrieved"] == 70
+    answer_prompt = _answer_prompt(prompts, question)
+    assert f"Only the strongest {considered} of the 70 retrieved sources" in answer_prompt
+    assert "do not mention the missing table" in answer_prompt
+
+
+def test_quick_answer_names_a_table_whose_own_call_the_budget_refused(
+    corpus: DuckDBCorpus, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A refusal inside the table reaches the guard instead of reading as missing evidence."""
+    del corpus
+    monkeypatch.setattr(
+        "sixsentences_server.pipeline.ask.table_extraction_cost", lambda *_a, **_k: 0.0
+    )
+    question = "Compare five sleep studies in a table."
+    run, history, prompts = _ask_on_a_budget(
+        monkeypatch,
+        question=question,
+        plan='"compare_papers": true, "show_paper": false, "table": true, "compare_count": 5}',
+        replies=lambda prompt: _TABLE_REPLY if "Columns to extract" in prompt else None,
+        limit=0.03,
+    )
+
+    assert run["status"] == "completed"
+    answer = _final_answer(history)
+    assert answer["payload"]["skipped"] == ["table"]
+    answer_prompt = _answer_prompt(prompts, question)
+    assert "could not ground any of its substantive" not in answer_prompt
+    assert "did not fit this question's AI capacity" in answer_prompt
+
+
+def test_quick_answer_falls_back_to_the_pricier_route_on_a_tight_budget(
+    corpus: DuckDBCorpus, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """When the cheap route answers empty, the answer is sized again so Pro can still write it."""
+    del corpus
+    question = "Does exercise improve sleep?"
+    answered_by: list[str] = []
+
+    def empty_cheap_answer(model: str, prompt: str) -> str | None:
+        if not _is_answer_prompt(prompt, question):
+            return None
+        answered_by.append(model)
+        if model == PRIVATE_DEFAULT_MODEL:
+            raise ProviderError("no visible text", diagnostic_code="empty_response")
+        return "Regular exercise improves sleep quality [S1] [S2]."
+
+    run, history, _prompts = _ask_on_a_budget(
+        monkeypatch,
+        question=question,
+        plan='"compare_papers": false, "show_paper": false, "table": false}',
+        model_replies=empty_cheap_answer,
+        fallback="gemini-3.1-pro-preview",
+    )
+
+    assert run["status"] == "completed", run["error"]
+    assert answered_by == [PRIVATE_DEFAULT_MODEL, PRIVATE_DEFAULT_MODEL, "gemini-3.1-pro-preview"]
+    answer = _final_answer(history)
+    assert answer["content"] == "Regular exercise improves sleep quality [S1] [S2]."
+    assert 3 <= answer["payload"]["sources_considered"] < 70
+
+
+def test_quick_answer_whose_repair_does_not_fit_ends_with_the_capacity_message(
+    corpus: DuckDBCorpus, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An unusable first answer that used up the budget ends plainly, not with a generic error."""
+    del corpus
+    question = "Does exercise improve sleep?"
+    run, history, _prompts = _ask_on_a_budget(
+        monkeypatch,
+        question=question,
+        plan='"compare_papers": false, "show_paper": false, "table": false}',
+        answer="<tool_call>find_papers</tool_call> " + "x " * 30_000,
+    )
+
+    assert run["status"] == "failed"
+    assert run["error"] == (
+        "This question needs more AI capacity than is left for one answer, so no answer "
+        "was written. Ask a narrower question or try again with more capacity."
+    )
+    assert not [message for message in history if message["role"] == "assistant"]
+
+
+def test_quick_answer_capacity_message_follows_the_question_language(
+    corpus: DuckDBCorpus, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    del corpus
+    run, _history, _prompts = _ask_on_a_budget(
+        monkeypatch,
+        question="Wie wirkt sich regelmäßige körperliche Aktivität auf die Schlafqualität aus?",
+        plan='"compare_papers": false, "show_paper": false, "table": false}',
+        limit=0.02,
+    )
+
+    assert run["status"] == "failed"
+    assert run["error"] == (
+        "Für diese Frage reicht das verbleibende KI-Kontingent einer Antwort nicht aus, "
+        "daher wurde keine Antwort geschrieben. Stelle eine engere Frage oder versuche "
+        "es mit mehr Kontingent erneut."
+    )
+
+
+def test_quick_answer_names_a_skipped_table_and_reader_in_one_german_sentence(
+    corpus: DuckDBCorpus, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    del corpus
+    reader_calls: list[str] = []
+
+    def show_paper(_session, _run, _pool, work_id, _question, _reason):
+        reader_calls.append(work_id)
+        raise AssertionError("the reader must not start")
+
+    monkeypatch.setattr("sixsentences_server.pipeline.ask._show_paper_step", show_paper)
+    run, history, _prompts = _ask_on_a_budget(
+        monkeypatch,
+        question="Vergleiche fünf Studien zur Schlafqualität in einer Tabelle.",
+        plan='"compare_papers": true, "show_paper": true, "table": true, "compare_count": 5}',
+        answer="Regelmäßige Bewegung verbessert die Schlafqualität [S1] [S2].",
+    )
+
+    assert run["status"] == "completed"
+    assert reader_calls == []
+    answer = _final_answer(history)
+    assert answer["content"].endswith(
+        "Die Vergleichstabelle und das Öffnen des Papers passten nicht in das KI-Kontingent "
+        "dieser Frage und wurden übersprungen."
+    )
+    assert answer["content"].count("KI-Kontingent") == 1
+    assert answer["payload"]["skipped"] == ["table", "reader"]
+
+
+def test_quick_answer_falls_back_to_baseline_workspace_cards_it_cannot_detail(
+    corpus: DuckDBCorpus, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    del corpus
+    run, history, prompts = _ask_on_a_budget(
+        monkeypatch,
+        question="Compare two sleep studies and create a survey about sleep quality.",
+        plan='"compare_papers": false, "show_paper": false, "table": false}',
+    )
+
+    assert run["status"] == "completed"
+    assert not [prompt for prompt in prompts if prompt.startswith("Current user request:")]
+    answer = _final_answer(history)
+    assert answer["content"].endswith(
+        "The detailed workspace proposal did not fit this question's AI capacity, "
+        "so it was skipped."
+    )
+
+
+def test_quick_answer_stops_reading_full_texts_it_cannot_afford(
+    corpus: DuckDBCorpus, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Reading full texts stops once the next one no longer fits beside the answer."""
+    del corpus
+    read_calls: list[str] = []
+    page = "Results on exercise and sleep quality in adults: sleep improved. " * 50
+
+    def fake_read(session, run, work_id: str, reason: str, acquirer=None):
+        del session, run, reason, acquirer
+        read_calls.append(work_id)
+        return (
+            ToolStep(
+                tool="read_paper",
+                query=work_id,
+                reason="read the requested primary source",
+                results=[
+                    {
+                        "id": work_id,
+                        "title": work_id,
+                        "document_id": 200 + len(read_calls),
+                        "page_count": 3,
+                        "full_text_available": True,
+                    }
+                ],
+            ),
+            [page, page, page],
+        )
+
+    monkeypatch.setattr("sixsentences_server.pipeline.ask._read_paper_step", fake_read)
+    question = (
+        "Find three primary papers from 2024 on exercise and sleep, read the primary "
+        "sources and compare only supported values."
+    )
+    run, history, prompts = _ask_on_a_budget(
+        monkeypatch,
+        question=question,
+        plan='"compare_papers": true, "show_paper": false, "table": false}',
+        works=_TOPICAL_WORKS,
+        limit=0.035,
+    )
+
+    assert run["status"] == "completed", run["error"]
+    assert 1 <= len(read_calls) < 3
+    answer = _final_answer(history)
+    assert answer["payload"]["stopped_early"] == ["read_sources"]
+    assert "reading the full texts stopped early" in answer["content"].lower()
+    assert "Never attribute full-text values to a paper that was not read" in _answer_prompt(
+        prompts, question
+    )
+
+
+def test_quick_answer_reads_full_texts_that_fit_beside_the_answer(
+    corpus: DuckDBCorpus, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    del corpus
+    read_calls: list[str] = []
+
+    def fake_read(session, run, work_id: str, reason: str, acquirer=None):
+        del session, run, reason, acquirer
+        read_calls.append(work_id)
+        return (
+            ToolStep(
+                tool="read_paper",
+                query=work_id,
+                reason="read the requested primary source",
+                results=[
+                    {
+                        "id": work_id,
+                        "title": work_id,
+                        "document_id": 100 + len(read_calls),
+                        "page_count": 1,
+                        "full_text_available": True,
+                    }
+                ],
+            ),
+            [f"Results for {work_id}: sleep improved by {len(read_calls)} points."],
+        )
+
+    monkeypatch.setattr("sixsentences_server.pipeline.ask._read_paper_step", fake_read)
+    question = (
+        "Find three primary papers from 2024 on exercise and sleep, read the primary "
+        "sources and compare only supported values."
+    )
+    run, history, prompts = _ask_on_a_budget(
+        monkeypatch,
+        question=question,
+        plan='"compare_papers": true, "show_paper": false, "table": false}',
+        works=_TOPICAL_WORKS[:6],
+    )
+
+    assert run["status"] == "completed"
+    assert len(read_calls) == 3
+    assert "read_sources" not in _final_answer(history)["payload"].get("skipped", [])
+    answer_prompt = _answer_prompt(prompts, question)
+    assert all(f"Results for {work_id}" in answer_prompt for work_id in read_calls)
+
+
+@pytest.mark.parametrize("limit", [0.05, 10.0])
+def test_quick_answer_names_web_research_the_budget_cut_short(
+    corpus: DuckDBCorpus, monkeypatch: pytest.MonkeyPatch, limit: float
+) -> None:
+    """Web research runs beside the held share; a call the share leaves no room for is named."""
+    del corpus
+    refused: list[bool] = []
+
+    def agent(_session, _run, pool, *, steps, **_kwargs):
+        try:
+            pool.complete(TaskType.CHAT, system="s", prompt="x" * 20_000, max_tokens=2_000)
+        except BudgetExceededError:
+            refused.append(True)
+            steps.append(
+                ToolStep(
+                    tool="read_webpage",
+                    query="https://example.org/sleep-study",
+                    reason="the user shared this page",
+                    results=[{"error_code": "budget_exceeded", "retryable": False}],
+                    status="failed",
+                )
+            )
+
+    monkeypatch.setattr("sixsentences_server.pipeline.ask._run_quick_answer_research_agent", agent)
+    run, history, _prompts = _ask_on_a_budget(
+        monkeypatch,
+        question="What does https://example.org/sleep-study say about exercise and sleep?",
+        plan='"compare_papers": false, "show_paper": false, "table": false}',
+        limit=limit,
+    )
+
+    assert run["status"] == "completed"
+    notice = "The web research did not fit this question's AI capacity, so it was skipped."
+    assert refused == ([True] if limit < 1 else [])
+    assert _final_answer(history)["content"].endswith(notice) is (limit < 1)
+
+
+def test_quick_answer_sizes_its_sources_beside_an_attached_document(
+    corpus: DuckDBCorpus, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    del corpus
+    attached = WorkRecord(id="W900", title="My attached sleep trial", year=2025)
+    pages = [f"Page {index}: participants slept longer. " * 30 for index in range(1, 6)]
+    monkeypatch.setattr(
+        "sixsentences_server.pipeline.ask._attached_documents",
+        lambda _session, _run: [(attached, pages, " ".join(pages), 9)],
+    )
+    question = "What does my attached trial add to the evidence on exercise and sleep?"
+    run, history, prompts = _ask_on_a_budget(
+        monkeypatch,
+        question=question,
+        plan='"compare_papers": false, "show_paper": false, "table": false}',
+        answer="The attached trial reports longer sleep [W900] [S1].",
+    )
+
+    assert run["status"] == "completed"
+    answer_prompt = _answer_prompt(prompts, question)
+    assert "My attached sleep trial" in answer_prompt and "Page 5" in answer_prompt
+    payload = _final_answer(history)["payload"]
+    considered, retrieved = payload["sources_considered"], payload["sources_retrieved"]
+    assert 3 <= considered < retrieved
+    assert f"Only the strongest {considered} of the {retrieved} retrieved sources" in answer_prompt
+
+
+def test_quick_answer_that_cannot_afford_even_three_sources_says_so(
+    corpus: DuckDBCorpus, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    del corpus
+    run, history, _prompts = _ask_on_a_budget(
+        monkeypatch,
+        question="Does exercise improve sleep?",
+        plan='"compare_papers": false, "show_paper": false, "table": false}',
+        limit=0.02,
+    )
+
+    assert run["status"] == "failed"
+    assert run["error"] == (
+        "This question needs more AI capacity than is left for one answer, so no answer "
+        "was written. Ask a narrower question or try again with more capacity."
+    )
+    assert not [message for message in history if message["role"] == "assistant"]
+
+
+def test_quick_answer_without_sources_still_answers_on_a_tight_budget(
+    corpus: DuckDBCorpus, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    del corpus
+    run, history, _prompts = _ask_on_a_budget(
+        monkeypatch,
+        question="Does exercise improve sleep?",
+        plan='"compare_papers": false, "show_paper": false, "table": false}',
+        works=[],
+        answer="No source could be retrieved for this question.",
+    )
+
+    assert run["status"] == "completed"
+    answer = _final_answer(history)
+    assert answer["payload"]["sources_considered"] == 0
+    assert "skipped" not in answer["payload"]
+
+
+def test_quick_answer_marks_a_claim_check_it_cannot_afford_after_the_answer(
+    corpus: DuckDBCorpus, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A refused claim check is named, not shown as claims the sources failed to support."""
+    del corpus
+    run, history, _prompts = _ask_on_a_budget(
+        monkeypatch,
+        question="Does exercise improve sleep?",
+        plan='"compare_papers": false, "show_paper": false, "table": false}',
+        works=_SLEEP_WORKS[:5],
+        answer="Exercise improves sleep [S1]. " * 700,
+    )
+
+    assert run["status"] == "completed", run["error"]
+    answer = _final_answer(history)
+    assert answer["content"].endswith(
+        "The check of the cited claims did not fit this question's AI capacity, so it was skipped."
+    )
+    assert answer["payload"]["verification"] == {"status": "incomplete", "reason": "capacity"}
+    assert not (answer["payload"].get("claims") or {}).get("flagged")
+
+
+def test_quick_answer_with_room_runs_every_step_and_adds_no_sentence(
+    corpus: DuckDBCorpus, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    del corpus
+    run, history, prompts = _ask_on_a_budget(
+        monkeypatch,
+        question="Compare two sleep studies in a table.",
+        plan='"compare_papers": true, "show_paper": false, "table": true}',
+        limit=10.0,
+        replies=lambda prompt: _TABLE_REPLY if "Columns to extract" in prompt else None,
+    )
+
+    assert run["status"] == "completed"
+    assert [prompt for prompt in prompts if "Columns to extract" in prompt]
+    answer = _final_answer(history)
+    assert answer["content"] == "Regular exercise improves sleep quality [S1] [S2]."
+    assert "skipped" not in answer["payload"]
+    assert answer["payload"]["sources_considered"] == answer["payload"]["sources_retrieved"]
+
+
+def test_quick_answer_does_not_blame_capacity_for_a_table_that_failed_otherwise(
+    corpus: DuckDBCorpus, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    del corpus
+    question = "Compare two sleep studies in a table."
+    run, history, prompts = _ask_on_a_budget(
+        monkeypatch,
+        question=question,
+        plan='"compare_papers": true, "show_paper": false, "table": true}',
+        limit=10.0,
+        replies=lambda prompt: "not a table" if "Columns to extract" in prompt else None,
+    )
+
+    assert run["status"] == "completed"
+    answer = _final_answer(history)
+    assert "skipped" not in answer["payload"]
+    assert "AI capacity" not in answer["content"]
+    assert "could not ground any of its substantive" in _answer_prompt(prompts, question)
 
 
 def test_read_paper_step_returns_real_parsed_pages(monkeypatch: pytest.MonkeyPatch) -> None:
