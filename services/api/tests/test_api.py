@@ -242,7 +242,7 @@ def test_run_lifecycle_with_auth(corpus: DuckDBCorpus) -> None:
     assert run["prisma"]["records_identified"] == 1
     assert run["config"]["snowball_rounds"] == 1
     assert "corpus_version" not in run
-    assert run["config"]["model"] == "gemini-3.5-flash"
+    assert run["config"]["model"] == "gemini-3.6-flash"
     assert "git_revision" not in run["config"]
     events = client.get(f"/runs/{run_id}/events").json()
     assert [e["event"] for e in events][-1] == "run_completed"
@@ -514,7 +514,7 @@ def test_chat_stream_emits_live_deltas_and_persists_answer(
     assert history[-1]["role"] == "assistant"
     assert "focused answer" in history[-1]["content"]
     run = client.get(f"/runs/{run_id}").json()
-    assert run["config"]["chat_model"] == "gemini-3.5-flash"
+    assert run["config"]["chat_model"] == "gemini-3.6-flash"
 
 
 def test_sync_chat_persists_the_authoritative_body_turn_id(

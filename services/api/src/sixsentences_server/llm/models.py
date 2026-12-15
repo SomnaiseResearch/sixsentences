@@ -5,11 +5,19 @@ The research-only catalog remains available for explicitly public server work;
 it is not exposed as a private workspace model selection.
 """
 
+import logging
 from dataclasses import dataclass
+from datetime import date
+from functools import lru_cache
 
 from sixsentences_server.config import get_settings
-from sixsentences_server.llm.base import ModelRef, price_of
-from sixsentences_server.llm.privacy import PRIVATE_DEFAULT_MODEL, PRIVATE_PREMIUM_MODEL
+from sixsentences_server.llm.base import ALL_ANNOUNCED_TARIFFS, ModelRef, price_of
+from sixsentences_server.llm.lifecycle import current_model
+from sixsentences_server.llm.privacy import (
+    PRIVATE_DEFAULT_MODEL,
+    PRIVATE_PREMIUM_MODEL,
+    PRIVATE_SELECTABLE_MODELS,
+)
 
 # Existing clients still send "auto". It resolves to this concrete default,
 # while new clients persist the model id directly.
@@ -25,10 +33,19 @@ AI_TEMPORARILY_UNAVAILABLE_MESSAGE = (
     "The AI assistant is not available right now. Please try again shortly."
 )
 _BLEND_IN, _BLEND_OUT = 4, 1
+_LOG = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
 class ChatModel:
+    """One catalog entry and its relative economics.
+
+    ``input_price``, ``output_price`` and ``multiplier`` use the tariff that
+    applies once every announced price change took effect, so a temporary
+    introductory price does not move the catalog weights for a few weeks. Calls
+    are still priced at the tariff of their day.
+    """
+
     id: str
     label: str
     tagline: str
@@ -74,7 +91,7 @@ def _model(
     reasoning_visible: bool = False,
     provider: str = "openrouter",
 ) -> ChatModel:
-    price_in, price_out = price_of(model)
+    price_in, price_out = price_of(model, on=ALL_ANNOUNCED_TARIFFS)
     return ChatModel(
         id=id,
         label=label,
@@ -239,16 +256,28 @@ PUBLIC_RESEARCH_MODELS: list[ChatModel] = [
 ]
 
 
-def blended_price(model: str, input_tokens: int = 0) -> float:
-    """USD per million tokens at the product's 4:1 input/output mix."""
-    price_in, price_out = price_of(model, input_tokens=input_tokens)
+def blended_price(model: str, input_tokens: int = 0, *, on: date | None = None) -> float:
+    """USD per million tokens at the product's 4:1 input/output mix, at the tariffs of ``on``."""
+    price_in, price_out = price_of(model, input_tokens=input_tokens, on=on)
     return (_BLEND_IN * price_in + _BLEND_OUT * price_out) / (_BLEND_IN + _BLEND_OUT)
+
+
+def catalog_weight(model: str) -> float:
+    """Return a direct Gemini model's capacity weight relative to the default model.
+
+    Reservations use standard short-context economics once every announced
+    tariff change took effect, not a rounded premium tier. Actual per-call
+    token, context and usage tariffs remain enforced by the shared USD governor.
+    """
+    return blended_price(model, on=ALL_ANNOUNCED_TARIFFS) / blended_price(
+        PRIVATE_DEFAULT_MODEL, on=ALL_ANNOUNCED_TARIFFS
+    )
 
 
 CHAT_MODELS: list[ChatModel] = [
     _model(
         PRIVATE_DEFAULT_MODEL,
-        "Gemini 3.5 Flash",
+        "Gemini 3.6 Flash",
         "Direct Gemini processing for everyday workspace research.",
         "Direkte Gemini-Verarbeitung für die tägliche Forschungsarbeit.",
         PRIVATE_DEFAULT_MODEL,
@@ -263,10 +292,29 @@ CHAT_MODELS: list[ChatModel] = [
         "Deeper analysis through the direct Gemini workspace route.",
         "Vertiefte Analyse über die direkte Gemini-Anbindung.",
         PRIVATE_PREMIUM_MODEL,
-        # Reservations use Standard short-context economics (4/3 of Flash),
-        # not a rounded premium tier. Actual per-call token/context/usage
-        # tariffs remain independently enforced by the shared USD governor.
-        blended_price(PRIVATE_PREMIUM_MODEL) / blended_price(PRIVATE_DEFAULT_MODEL),
+        catalog_weight(PRIVATE_PREMIUM_MODEL),
+        locked=True,
+        context_length=1_048_576,
+        provider="gemini",
+    ),
+    _model(
+        PRIVATE_SELECTABLE_MODELS[0],
+        "Gemini 4 Hydrogen",
+        "The fast Gemini 4 model for everyday workspace research.",
+        "Das schnelle Gemini-4-Modell für die tägliche Forschungsarbeit.",
+        PRIVATE_SELECTABLE_MODELS[0],
+        catalog_weight(PRIVATE_SELECTABLE_MODELS[0]),
+        locked=True,
+        context_length=1_048_576,
+        provider="gemini",
+    ),
+    _model(
+        PRIVATE_SELECTABLE_MODELS[1],
+        "Gemini 4 Neon",
+        "Gemini 4 depth for demanding analysis and dense knowledge work.",
+        "Gemini-4-Tiefe für anspruchsvolle Analysen und dichte Wissensarbeit.",
+        PRIVATE_SELECTABLE_MODELS[1],
+        catalog_weight(PRIVATE_SELECTABLE_MODELS[1]),
         locked=True,
         context_length=1_048_576,
         provider="gemini",
@@ -277,7 +325,8 @@ _BY_ID = {entry.id: entry for entry in CHAT_MODELS}
 
 
 def auto_reference_price() -> float:
-    return blended_price(_BY_ID[AUTO_ID].model)
+    """Return the default model's blended standard price, the base of catalog weights."""
+    return blended_price(_BY_ID[AUTO_ID].model, on=ALL_ANNOUNCED_TARIFFS)
 
 
 def available_chat_models() -> list[ChatModel]:
@@ -295,15 +344,26 @@ def resolve_chat_model(model_id: str | None, *, allow_locked: bool = False) -> C
 
     Interactive API entrypoints pass ``allow_locked`` only after checking the
     caller's admin entitlement or the global operator switch. Workers use it
-    for a concrete model id that was validated before the job was queued.
+    for a concrete model id that was validated before the job was queued. A
+    stored id of a retired model resolves to its successor; an id the catalog
+    does not know resolves to the default and is logged.
     """
-    requested = (
-        AUTO_ID if model_id in (None, "", LEGACY_AUTO_ID, PUBLIC_RESEARCH_AUTO_ID) else model_id
-    )
-    entry = _BY_ID.get(requested)
-    if entry is None or (entry.locked and not allow_locked):
+    if not isinstance(model_id, str) or model_id in ("", LEGACY_AUTO_ID, PUBLIC_RESEARCH_AUTO_ID):
+        return _BY_ID[AUTO_ID]
+    entry = _BY_ID.get(current_model(model_id))
+    if entry is None:
+        _note_unknown_model(
+            model_id.replace("\r\n", " ").replace("\n", " ").replace("\r", " ")[:80]
+        )
+        return _BY_ID[AUTO_ID]
+    if entry.locked and not allow_locked:
         return _BY_ID[AUTO_ID]
     return entry
+
+
+@lru_cache(maxsize=256)
+def _note_unknown_model(model_id: str) -> None:
+    _LOG.info("chat model %r is not in the catalog; using %s", model_id, AUTO_ID)
 
 
 def pinned_ref(entry: ChatModel) -> ModelRef:

@@ -1,6 +1,7 @@
 """Offline invariants for the reviewed direct Gemini provider-cost path."""
 
 import json
+from datetime import date
 from typing import Any
 
 import httpx
@@ -59,23 +60,29 @@ def test_direct_pro_context_boundary_is_after_200k(
 
 
 def test_direct_ids_use_standard_not_router_flex_or_unknown_fallback() -> None:
-    assert price_of("gemini-3.5-flash") == (1.5, 9.0)
-    assert cache_read_price_of("gemini-3.5-flash") == 0.15
-    assert cost_usd("gemini-3.5-flash", 10000, 2000) == pytest.approx(0.033)
+    assert price_of("gemini-3.6-flash", on=date(2026, 12, 31)) == (0.75, 3.75)
+    assert cache_read_price_of("gemini-3.6-flash", on=date(2026, 12, 31)) == 0.075
+    assert price_of("gemini-3.6-flash", on=date(2027, 1, 1)) == (1.5, 7.5)
+    assert cache_read_price_of("gemini-3.6-flash", on=date(2027, 1, 1)) == 0.15
+    assert cost_usd("gemini-3.6-flash", 10000, 2000) == pytest.approx(0.03)
+    assert cost_usd("gemini-3.6-flash", 10000, 2000, on=date(2026, 12, 11)) == pytest.approx(0.015)
     assert cost_usd("gemini-3.1-pro-preview", 10000, 2000) == pytest.approx(0.044)
 
 
 @pytest.mark.parametrize("plan", ["community", "community", "community"])
 def test_private_premium_reservations_keep_fractional_price_ratio(plan: str) -> None:
     premium = resolve_chat_model("gemini-3.1-pro-preview", allow_locked=True)
-    assert premium.multiplier == pytest.approx(4 / 3)
+    weight = 4.0 / 2.7
+    assert premium.multiplier == pytest.approx(weight)
     profile = capacity_profile(plan)
-    assert question_cost(premium.multiplier, plan=plan) == round(profile.question * 4 / 3)
+    assert question_cost(premium.multiplier, plan=plan) == round(profile.question * weight)
     assert question_cost(premium.multiplier, plan=plan) < question_cost(3, plan=plan)
     assert agent_tool_cost(4, premium.multiplier, plan=plan) == max(
-        1, round(profile.question * (4 / 3) * (4 * 0.18))
+        1, round(profile.question * weight * (4 * 0.18))
     )
-    assert search_cost(premium.multiplier, plan=plan) == round(profile.search * 1.05)
+    assert search_cost(premium.multiplier, plan=plan) == round(
+        profile.search * (1 + 0.15 * (weight - 1))
+    )
     assert question_settlement_cost(
         premium.multiplier, plan=plan, output_chars=7200
     ) == question_cost(premium.multiplier, plan=plan, output_chars=7200) - question_cost(
@@ -146,10 +153,10 @@ def test_native_standard_tiers_preserve_actual_usage(tier: str | None) -> None:
     usage = parse_gemini_usage(metadata)
     assert usage is not None
     assert (usage.input_tokens, usage.output_tokens, usage.cached_input_tokens) == (100, 7, 50)
-    measured = gemini_usage_cost_usd("gemini-3.5-flash", metadata)
+    measured = gemini_usage_cost_usd("gemini-3.6-flash", metadata)
     assert measured is not None
     assert measured == (
-        cost_usd("gemini-3.5-flash", 100, 7, cached_input_tokens=50),
+        cost_usd("gemini-3.6-flash", 100, 7, cached_input_tokens=50),
         "gemini_usage",
     )
 
@@ -160,7 +167,7 @@ def test_native_standard_tiers_preserve_actual_usage(tier: str | None) -> None:
 def test_nonstandard_or_malformed_tiers_cannot_use_standard_prices(tier: Any) -> None:
     metadata = {"serviceTier": tier, "promptTokenCount": 100, "totalTokenCount": 107}
     assert parse_gemini_usage(metadata) is None
-    assert gemini_usage_cost_usd("gemini-3.5-flash", metadata) is None
+    assert gemini_usage_cost_usd("gemini-3.6-flash", metadata) is None
 
 
 @pytest.mark.parametrize(
@@ -189,19 +196,19 @@ def test_nonstandard_or_malformed_tiers_cannot_use_standard_prices(tier: Any) ->
 )
 def test_missing_or_invalid_usage_never_settles_as_zero(metadata: Any) -> None:
     assert parse_gemini_usage(metadata) is None
-    assert gemini_usage_cost_usd("gemini-3.5-flash", metadata) is None
+    assert gemini_usage_cost_usd("gemini-3.6-flash", metadata) is None
 
 
 def test_blocked_output_can_still_record_observed_prompt_spend() -> None:
     billed = gemini_usage_cost_usd(
-        "gemini-3.5-flash", {"promptTokenCount": 100, "totalTokenCount": 100}
+        "gemini-3.6-flash", {"promptTokenCount": 100, "totalTokenCount": 100}
     )
     assert billed is not None
     assert billed[0] == pytest.approx(0.00015)
 
 
 @pytest.mark.parametrize(
-    "model,image_rate", [("gemini-3-pro-image", 120.0), ("gemini-3.1-flash-image", 60.0)]
+    "model,image_rate", [("gemini-3-pro-image", 120.0), ("gemini-nano-banana-3", 30.0)]
 )
 def test_image_usage_separates_image_output_from_text_and_thinking(
     model: str, image_rate: float
@@ -231,10 +238,9 @@ def test_image_usage_separates_image_output_from_text_and_thinking(
         ("gemini-3-pro-image", "1K", 1120, 0.1344),
         ("gemini-3-pro-image", "2K", 1120, 0.1344),
         ("gemini-3-pro-image", "4K", 2000, 0.24),
-        ("gemini-3.1-flash-image", "0.5K", 747, 0.04482),
-        ("gemini-3.1-flash-image", "1K", 1120, 0.0672),
-        ("gemini-3.1-flash-image", "2K", 1680, 0.1008),
-        ("gemini-3.1-flash-image", "4K", 2520, 0.1512),
+        ("gemini-nano-banana-3", "1K", 1120, 0.0336),
+        ("gemini-nano-banana-3", "2K", 1680, 0.0504),
+        ("gemini-nano-banana-3", "4K", 3780, 0.1134),
     ],
 )
 def test_image_resolution_fallback_is_separately_labelled_and_counts_actual_images(
@@ -255,7 +261,7 @@ def test_image_resolution_fallback_is_separately_labelled_and_counts_actual_imag
 
 
 @pytest.mark.parametrize(
-    "model,rate", [("gemini-3-pro-image", 120.0), ("gemini-3.1-flash-image", 60.0)]
+    "model,rate", [("gemini-3-pro-image", 120.0), ("gemini-nano-banana-3", 30.0)]
 )
 def test_image_projection_covers_multiple_images_within_full_generation_cap(
     model: str, rate: float
@@ -272,13 +278,13 @@ def test_unreviewed_model_and_unitemized_image_usage_require_reserve_fallback() 
         gemini_usage_cost_usd("gemini-3-pro-image", metadata, output_image_count=1, image_size="8K")
         is None
     )
-    assert gemini_usage_cost_usd("gemini-3.5-flash", metadata, output_image_count=1) is None
+    assert gemini_usage_cost_usd("gemini-3.6-flash", metadata, output_image_count=1) is None
     with pytest.raises(ValueError, match="Unreviewed"):
         gemini_projected_cost_usd("unknown-model", 100, 100)
 
 
 def test_reservation_is_uncached_but_settlement_releases_unused_thinking_allowance() -> None:
-    model = "gemini-3.5-flash"
+    model = "gemini-3.6-flash"
     reserve = gemini_projected_cost_usd(model, 10000, 6000)
     budget = BudgetGovernor(limit_usd=reserve)
     budget.check(reserve)
@@ -294,7 +300,7 @@ def test_reservation_is_uncached_but_settlement_releases_unused_thinking_allowan
         cost_source="gemini_usage",
     )
     budget.record(TaskType.CHAT, response)
-    assert budget.spent_usd == pytest.approx(0.003525)
+    assert budget.spent_usd == pytest.approx(0.003075)
     assert budget.spent_usd < reserve
     assert settled_cost_usd(response) == budget.spent_usd
 
@@ -321,13 +327,13 @@ def test_direct_gemini_text_and_multimedia_share_durable_action_and_monthly_ledg
             resource_type="chat",
             resource_id="synthetic",
         )
-        text_cost = cost_usd("gemini-3.5-flash", 1000, 300, cached_input_tokens=500)
+        text_cost = cost_usd("gemini-3.6-flash", 1000, 300, cached_input_tokens=500)
         assert pool.on_usage is not None
         pool.on_usage(
             LLMUsage(
                 task="chat",
                 provider="gemini",
-                model="gemini-3.5-flash",
+                model="gemini-3.6-flash",
                 input_tokens=1000,
                 output_tokens=300,
                 cached_input_tokens=500,
@@ -337,7 +343,7 @@ def test_direct_gemini_text_and_multimedia_share_durable_action_and_monthly_ledg
             )
         )
         media_cost = gemini_usage_cost_usd(
-            "gemini-3.5-flash",
+            "gemini-3.6-flash",
             {
                 "promptTokenCount": 2000,
                 "candidatesTokenCount": 100,
@@ -354,7 +360,7 @@ def test_direct_gemini_text_and_multimedia_share_durable_action_and_monthly_ledg
             resource_id="synthetic",
             task="vision",
             provider="gemini",
-            model="gemini-3.5-flash",
+            model="gemini-3.6-flash",
             cost_usd=media_cost[0],
             cost_source=media_cost[1],
         )
@@ -377,7 +383,7 @@ def test_direct_gemini_text_and_multimedia_share_durable_action_and_monthly_ledg
 @pytest.mark.parametrize(
     "model",
     [
-        "gemini-3.5-flash",
+        "gemini-3.6-flash",
         "gemini-3.1-pro-preview",
         "gemini-3.1-flash-lite",
         "gemini-3.5-flash-lite",
@@ -459,7 +465,7 @@ def test_native_standard_usage_reaches_durable_ledger_without_full_cap_charge(
 def test_native_cost_sources_fit_existing_postgres_ledger_columns() -> None:
     """SQLite accepts oversized VARCHAR values; assert the production bound too."""
     text = gemini_usage_cost_usd(
-        "gemini-3.5-flash", {"promptTokenCount": 100, "candidatesTokenCount": 10}
+        "gemini-3.6-flash", {"promptTokenCount": 100, "candidatesTokenCount": 10}
     )
     image = gemini_usage_cost_usd(
         "gemini-3-pro-image",
@@ -470,7 +476,7 @@ def test_native_cost_sources_fit_existing_postgres_ledger_columns() -> None:
     assert text is not None and image is not None
     sources = [text[1], image[1]]
     report_gemini_uncertain_cost(
-        "gemini-3.5-flash",
+        "gemini-3.6-flash",
         task="transcribe",
         reserved_cost_usd=0.1,
         on_cost=lambda task, model, cost, source: sources.append(source),

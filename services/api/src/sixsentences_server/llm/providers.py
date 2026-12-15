@@ -40,6 +40,36 @@ from sixsentences_server.llm.privacy import (
 _LOG = logging.getLogger(__name__)
 
 
+OPENROUTER_MANDATORY_REASONING_MODELS = frozenset(
+    {
+        "google/gemini-3.6-flash",
+        "google/gemini-3.8-flash",
+        "google/gemini-3.1-pro-preview",
+    }
+)
+
+
+def _requires_reasoning(model: str) -> bool:
+    """Whether an OpenRouter model rejects the economical ``none`` reasoning effort.
+
+    OpenRouter's model metadata marks reasoning as mandatory for these models
+    (read 2026-12-11). Internal steps hide the deliberation but still send a
+    supported effort, so a pinned model never falls through to another route
+    after a preventable 4xx.
+    """
+    return model in OPENROUTER_MANDATORY_REASONING_MODELS
+
+
+def _output_limit_field(provider: str) -> str:
+    """Name the completion limit field a provider accepts.
+
+    OpenAI's reasoning models reject the deprecated ``max_tokens`` and take
+    ``max_completion_tokens``, which also counts their reasoning tokens. Other
+    OpenAI-compatible providers keep ``max_tokens``.
+    """
+    return "max_completion_tokens" if provider == "openai" else "max_tokens"
+
+
 def _openrouter_max_price(model: str) -> dict[str, float]:
     """Build the shared token and optional fixed-request routing ceiling."""
     input_price, output_price = openrouter_price_cap_of(model)
@@ -118,8 +148,9 @@ PROVIDERS: dict[str, ProviderSpec] = {
         kind="openai-compat",
         base_url="https://api.openai.com/v1",
         key_env="OPENAI_API_KEY",
-        cheap="gpt-5-mini",
-        strong="gpt-5",
+        cheap="gpt-6.1-terra",
+        strong="gpt-6.2-sol",
+        extra_body={"reasoning_effort": "low"},
     ),
     "gemini": ProviderSpec(
         "gemini",
@@ -518,7 +549,7 @@ class OpenAICompatClient(LLMClient):
         _raise_if_cancelled(cancel_check)
         body: dict[str, Any] = {
             "model": model,
-            "max_tokens": max_tokens,
+            _output_limit_field(self.provider): max_tokens,
             "messages": [
                 {"role": "system", "content": system},
                 {"role": "user", "content": prompt},
@@ -528,12 +559,7 @@ class OpenAICompatClient(LLMClient):
         if json_response:
             body["response_format"] = {"type": "json_object"}
         if self.provider == "openrouter":
-            if model == "google/gemini-3.7-flash":
-                # Gemini 3.7 Flash has mandatory reasoning on OpenRouter and
-                # rejects the provider-wide economical ``none`` default.
-                # Internal non-streaming steps do not expose deliberation, but
-                # still need a supported effort so a pinned model never falls
-                # through to another route after a preventable 4xx.
+            if _requires_reasoning(model):
                 body["reasoning"] = {"effort": "low", "exclude": True}
             max_price = _openrouter_max_price(model)
             body["provider"] = {
@@ -602,7 +628,7 @@ class OpenAICompatClient(LLMClient):
         _raise_if_cancelled(cancel_check)
         body: dict[str, Any] = {
             "model": model,
-            "max_tokens": max_tokens,
+            _output_limit_field(self.provider): max_tokens,
             "messages": [
                 {"role": "system", "content": system},
                 {"role": "user", "content": prompt},
@@ -616,9 +642,7 @@ class OpenAICompatClient(LLMClient):
                 # Low effort keeps visible deliberation useful without turning
                 # a normal answer into a disproportionately expensive run.
                 body["reasoning"] = {"effort": "low", "exclude": False}
-            elif model == "google/gemini-3.7-flash":
-                # The model requires reasoning even when the caller does not
-                # render reasoning deltas.
+            elif _requires_reasoning(model):
                 body["reasoning"] = {"effort": "low", "exclude": True}
         if self.provider == "openrouter":
             body["provider"] = {

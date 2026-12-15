@@ -1000,7 +1000,7 @@ def test_specialist_format_recovery_uses_reliable_internal_formatter() -> None:
     )
 
     assert pool.primary_calls == 1
-    assert pool.pinned_models == ["gemini:gemini-3.5-flash"]
+    assert pool.pinned_models == ["gemini:gemini-3.6-flash"]
     assert turn.answer == "No responses have been submitted yet."
     assert turn.actions == []
     assert turn.workspace_actions == []

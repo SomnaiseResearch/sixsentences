@@ -30,6 +30,7 @@ from sixsentences_server.llm.base import (
     settled_cost_source,
     settled_cost_usd,
 )
+from sixsentences_server.llm.lifecycle import current_ref
 from sixsentences_server.llm.privacy import (
     PRIVATE_DEFAULT_MODEL,
     PRIVATE_PREMIUM_MODEL,
@@ -66,13 +67,18 @@ class RoutingConfig:
 
     @classmethod
     def from_json(cls, raw: str) -> "RoutingConfig":
+        """Parse ``SIX_LLM_ROUTING``; a retired model id routes to its successor."""
         data = json.loads(raw)
         return cls(
-            synthesis=ModelRef.parse(data["synthesis"]) if data.get("synthesis") else None,
+            synthesis=current_ref(ModelRef.parse(data["synthesis"]))
+            if data.get("synthesis")
+            else None,
             adjudication=(
-                ModelRef.parse(data["adjudication"]) if data.get("adjudication") else None
+                current_ref(ModelRef.parse(data["adjudication"]))
+                if data.get("adjudication")
+                else None
             ),
-            screening=[ModelRef.parse(s) for s in data.get("screening", [])],
+            screening=[current_ref(ModelRef.parse(s)) for s in data.get("screening", [])],
         )
 
     @classmethod
@@ -166,8 +172,9 @@ class LLMPool:
         High-volume screening keeps the economical reviewer route, while
         adjudication and full-text eligibility keep the fixed economical route.
         A premium user choice must never fan out once per candidate record.
-        Usage accounting stays shared.
+        Usage accounting stays shared. A retired model id pins its successor.
         """
+        ref = current_ref(ref)
         require_route_for_scope(ref, self.content_scope)
         clients = dict(self.clients)
         if ref.provider not in clients:

@@ -5,14 +5,16 @@ from typing import Literal
 from sixsentences_server.llm.base import LLMConfigError, ModelRef
 
 ContentScope = Literal["private", "public"]
-PRIVATE_DEFAULT_MODEL = "gemini-3.5-flash"
+PRIVATE_DEFAULT_MODEL = "gemini-3.6-flash"
 PRIVATE_PREMIUM_MODEL = "gemini-3.1-pro-preview"
+PRIVATE_SELECTABLE_MODELS = ("gemini-4-hydrogen", "gemini-4-neon")
 # Internal high-volume reviewers, not additional choices in the chat picker.
 PRIVATE_SCREENING_MODELS = ("gemini-3.1-flash-lite", "gemini-3.5-flash-lite")
 PRIVATE_GEMINI_MODELS = frozenset(
     {
         PRIVATE_DEFAULT_MODEL,
         PRIVATE_PREMIUM_MODEL,
+        *PRIVATE_SELECTABLE_MODELS,
         *PRIVATE_SCREENING_MODELS,
     }
 )

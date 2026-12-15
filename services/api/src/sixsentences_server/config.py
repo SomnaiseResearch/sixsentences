@@ -6,6 +6,8 @@ an explicitly configured direct provider. OpenRouter is restricted to public-top
 search and never receives shared or private workspace content.
 """
 
+import json
+import math
 import os
 import re
 import sys
@@ -19,6 +21,64 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 DEFAULT_OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 _PUBMED_CONTACT_EMAIL = re.compile(r"^[^@\s]+@[^@\s.]+(?:\.[^@\s.]+)+$")
+MAX_PLANNING_FACTOR = 10.0
+PLANNING_FACTOR_PROVIDERS = frozenset(
+    {
+        "anthropic",
+        "deepseek",
+        "gemini",
+        "kimi",
+        "minimax",
+        "mistral",
+        "openai",
+        "openrouter",
+        "qwen",
+    }
+)
+_PLANNING_FACTOR_ALIASES = {"google": "gemini"}
+
+
+@lru_cache(maxsize=8)
+def parse_planning_factors(raw: str) -> tuple[tuple[str, float], ...]:
+    """Parse ``SIX_PROVIDER_PLANNING_FACTORS``, a JSON object of provider names and factors.
+
+    Names are the providers of ``SIX_LLM_ROUTING``; ``google`` stands for
+    ``gemini``, whose direct image, audio and vision costs carry that label. A
+    name the API does not route to, a provider named twice or a factor outside
+    1.0 to ``MAX_PLANNING_FACTOR`` stops the process at startup, so a typo or a
+    slip such as 105 for 1.05 never passes silently and planning never assumes
+    less than a provider charges. Empty means that every provider plans with 1.0.
+    """
+    if not raw:
+        return ()
+    try:
+        data = json.loads(raw)
+    except ValueError as exc:
+        raise ValueError("provider_planning_factors must be a JSON object") from exc
+    if not isinstance(data, dict):
+        raise ValueError("provider_planning_factors must be a JSON object")
+    factors: dict[str, float] = {}
+    for name, factor in data.items():
+        provider = _PLANNING_FACTOR_ALIASES.get(name, name)
+        if provider not in PLANNING_FACTOR_PROVIDERS:
+            raise ValueError(
+                f"provider_planning_factors names {name!r}, which is not a provider; use one of "
+                + ", ".join(sorted(PLANNING_FACTOR_PROVIDERS))
+            )
+        if provider in factors:
+            raise ValueError(f"provider_planning_factors names {provider} twice")
+        if (
+            isinstance(factor, bool)
+            or not isinstance(factor, int | float)
+            or not math.isfinite(factor)
+            or not 1.0 <= factor <= MAX_PLANNING_FACTOR
+        ):
+            raise ValueError(
+                f"the planning factor of {name} must be a number from 1.0 to "
+                f"{MAX_PLANNING_FACTOR:g}"
+            )
+        factors[provider] = float(factor)
+    return tuple(sorted(factors.items()))
 
 
 def _load_local_env() -> None:
@@ -120,12 +180,13 @@ class Settings(BaseSettings):
     # may take hours by design; when the budget trips, the run pauses honestly).
     llm_budget_usd: float = 10.0
     # Task routing override as JSON, e.g.
-    # {"synthesis": "gemini:gemini-3.5-flash",
-    #  "screening": ["gemini:gemini-3.5-flash", "gemini:gemini-3.1-pro-preview"]}
+    # {"synthesis": "gemini:gemini-3.6-flash",
+    #  "screening": ["gemini:gemini-3.6-flash", "gemini:gemini-3.1-pro-preview"]}
     # Empty -> explicitly configured Gemini for every workspace task. Explicit overrides
     # must also stay inside the private Gemini allowlist; old OR routing fails
     # closed rather than bypassing the content boundary.
     llm_routing: str = ""
+    provider_planning_factors: str = ""
     # Target recall for stopping certification (statistical enforcement lands
     # with the Chao estimator in H1; recorded in the audit trail today).
     target_recall: float = 0.95
@@ -193,6 +254,13 @@ class Settings(BaseSettings):
             ord(character) < 32 or ord(character) == 127 for character in normalized
         ):
             raise ValueError("legal document versions have at most 32 printable characters")
+        return normalized
+
+    @field_validator("provider_planning_factors")
+    @classmethod
+    def _validate_provider_planning_factors(cls, value: str) -> str:
+        normalized = str(value or "").strip()
+        parse_planning_factors(normalized)
         return normalized
 
     @field_validator("latex_service_url")
@@ -270,6 +338,12 @@ class Settings(BaseSettings):
         """Whether public server-relayed Gemini Live interviews may run."""
 
         return bool(self.gemini_enabled and self.public_spoken_interviews_enabled)
+
+    @property
+    def planning_factors(self) -> dict[str, float]:
+        """Return the configured planning factor of each provider that has one."""
+
+        return dict(parse_planning_factors(self.provider_planning_factors))
 
     # URL-safe 32-byte Fernet key used only for third-party connector tokens.
     # Generate once, keep in the deployment secret file, never in Git.

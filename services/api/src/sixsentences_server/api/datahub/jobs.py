@@ -43,7 +43,8 @@ from sixsentences_server.figures.service import (
     build_grounding,
     render_figure,
 )
-from sixsentences_server.llm.base import LLMCancelledError, LLMConfigError
+from sixsentences_server.llm.base import LLMCancelledError, LLMConfigError, planned_cost_usd
+from sixsentences_server.llm.lifecycle import current_model
 from sixsentences_server.reporting.exports import works_for_run
 from sixsentences_server.repositories.analyze import analyze_repository_archive
 from sixsentences_server.repositories.ingest import (
@@ -443,7 +444,7 @@ def _execute_figure(figure_id: int) -> None:
             return
         prompt = fig.prompt
         render_prompt = prompt
-        model = (fig.model or settings.figure_model).removeprefix("google/")
+        model = current_model((fig.model or settings.figure_model).removeprefix("google/"))
         fig.model = model
         config = dict(fig.config or {})
         action_id = str(config.get("cost_action_id") or "")
@@ -634,13 +635,14 @@ def _execute_figure(figure_id: int) -> None:
                 review_passes=int(config.get("review_passes", 1)),
                 on_stage=update_stage,
                 source_image=source_image,
+                thinking_level=str(config.get("thinking_level") or "") or None,
                 before_request=before_provider_request,
                 on_cost=record_cost,
             )
         except TypeError as exc:
             if "unexpected keyword argument" not in str(exc):
                 raise
-            before_provider_request(0.35)
+            before_provider_request(planned_cost_usd(0.35, provider="gemini"))
             image = render_figure(
                 render_prompt,
                 api_key=api_key,

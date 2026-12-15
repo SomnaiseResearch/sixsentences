@@ -5,6 +5,7 @@ from collections.abc import Callable
 import pytest
 
 from sixsentences_server.llm.base import (
+    ALL_ANNOUNCED_TARIFFS,
     BudgetGovernor,
     LLMClient,
     LLMConfigError,
@@ -131,10 +132,10 @@ def test_private_multipliers_match_standard_price_without_premium_rounding() -> 
     for entry in CHAT_MODELS:
         if entry.id == AUTO_ID:
             continue
-        ratio = blended_price(entry.model) / baseline
+        ratio = blended_price(entry.model, on=ALL_ANNOUNCED_TARIFFS) / baseline
         assert entry.multiplier == pytest.approx(ratio)
     assert resolve_chat_model(PRIVATE_PREMIUM_MODEL, allow_locked=True).multiplier == pytest.approx(
-        4 / 3,
+        4.0 / 2.7,
     )
 
 
@@ -150,7 +151,7 @@ def test_locked_and_unknown_choices_fall_back_to_default() -> None:
     assert resolve_chat_model("claude-opus").id == AUTO_ID
     assert resolve_chat_model("claude-sonnet-5").id == AUTO_ID
     assert resolve_chat_model("does-not-exist").id == AUTO_ID
-    assert len(available_chat_models()) == 2
+    assert len(available_chat_models()) == 4
     assert sum(not model.locked for model in available_chat_models()) == 1
     assert resolve_chat_model(PRIVATE_PREMIUM_MODEL).id == AUTO_ID
     assert resolve_chat_model(PRIVATE_PREMIUM_MODEL, allow_locked=True).id == PRIVATE_PREMIUM_MODEL

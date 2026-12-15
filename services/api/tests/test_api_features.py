@@ -783,7 +783,9 @@ def test_figures_generation_and_writer_attach(
     picked = client.post(
         "/figures", json={"prompt": "A workflow schematic", "model": "nano-banana-2"}
     ).json()
-    assert seen["model"] == "gemini-3.1-flash-image"
+    assert seen["model"] == "gemini-nano-banana-3"
+    assert picked["config"]["resolution"] == "1k"
+    assert "thinking_level" not in picked["config"]
     assert "model" not in picked
     assert "cost_action_id" not in picked["config"]
     retired = client.post(
@@ -795,7 +797,7 @@ def test_figures_generation_and_writer_attach(
 
     assert (
         resolve_figure_model("nano-banana-2", "google", "gemini-3-pro-image")
-        == "gemini-3.1-flash-image"
+        == "gemini-nano-banana-3"
     )
     assert resolve_figure_model("auto", "google", "gemini-3-pro-image") == "gemini-3-pro-image"
     from sixsentences_server.figures.service import _friendly_provider_error

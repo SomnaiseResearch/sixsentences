@@ -40,6 +40,7 @@ from sixsentences_server.extensions import (
     SignupAttempt,
     SignupDecision,
 )
+from sixsentences_server.llm.base import planned_cost_usd
 from sixsentences_server.mail.service import MailDeliveryError, send_email
 from sixsentences_server.mail.templates import MailLayout, RenderedEmail, community_mail_layout
 from sixsentences_server.migrations import alembic_config
@@ -90,6 +91,7 @@ __all__ = [
     "db_session",
     "erasure_email_digest",
     "get_settings",
+    "planned_cost_usd",
     "purge_unused_workspace",
     "require_auth",
     "require_owner",

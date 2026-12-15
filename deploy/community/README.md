@@ -258,6 +258,83 @@ The confirmation records that the operator accepts Google's processing of the
 content sent to these features under the key's terms; the key alone never enables
 egress. `make doctor` reports the state as `AI models`.
 
+### Models and prices
+
+Every model below runs on the direct Gemini route with the same key. Prices are
+Google's Standard paid tier in USD per million tokens, as published on
+<https://aistudio.google.com/docs/pricing> on 2026-12-11; output includes thinking.
+
+| Use | Model | Price (input / output) |
+| --- | --- | --- |
+| Default for chat, writing help, planning, image reading and transcription | Gemini 3.6 Flash, `gemini-3.6-flash` | 0.75 / 3.75 through 2026-12-31, then 1.50 / 7.50 |
+| Chat choice | Gemini 3.1 Pro Preview, `gemini-3.1-pro-preview` | 2.00 / 12.00; 4.00 / 18.00 above 200,000 prompt tokens |
+| Chat choice | Gemini 4 Hydrogen, `gemini-4-hydrogen` | 1.50 / 7.50 |
+| Chat choice | Gemini 4 Neon, `gemini-4-neon` | 3.00 / 15.00 |
+| Screening reviewers | Gemini 3.1 Flash Lite, `gemini-3.1-flash-lite`; Gemini 3.5 Flash Lite, `gemini-3.5-flash-lite` | 0.25 / 1.50; 0.30 / 2.50 |
+| Figures, default | Nano Banana Pro, `gemini-3-pro-image` | 2.00 / 12.00; images 120.00, about 0.134 per 1K or 2K image and 0.24 per 4K image |
+| Figures | Nano Banana 3, `gemini-nano-banana-3`: high thinking at the requested size, or the fast mode at 1K with minimal thinking | 1.50 / 7.50; images 30.00, about 0.034, 0.050 and 0.113 per 1K, 2K and 4K image |
+| Transcription option | Gemini Transcribe 1, `gemini-transcribe-1` | 1.25 for audio / 7.50 |
+| Spoken interviews | Gemini 3.1 Flash Live Preview, `gemini-3.1-flash-live-preview` | per modality, see the pricing page |
+
+The economical default is open to every account. The other chat models are marked
+locked; without an extension every account may choose them, and an extension's
+model access decides otherwise (see [Extensions](../../docs/EXTENSIONS.md)).
+
+- Calls are priced at the tariff of their day in UTC, so Gemini 3.6 Flash costs the
+  higher rate from 2027-01-01 without a restart.
+- Nano Banana 3 does not take an output cap, so a render reserves 16,384 output
+  tokens at the image rate before it starts, about USD 0.50: four 4K images, or the
+  model's whole 65,536-token output limit as text and thinking. The workspace is
+  charged what Google reports. Its requests ask for PNG and wait up to seven
+  minutes, since a 4K image at high thinking can take minutes. Nano Banana Pro stays
+  the default until a comparison shows the newer model renders dense scientific
+  labels as reliably.
+- Gemini Transcribe 1 takes the audio of each ten-minute part, not instructions. It
+  labels up to eight speakers on up to 15 minutes per request, each request on its
+  own, so every part's speakers get labels of their own: S1 and S2 in the first
+  part, S3 and S4 in the next. Name the labels that belong to one person alike.
+- Google shuts down Gemini 3.1 Flash Lite on 2027-05-07 and names Gemini 3.5 Flash
+  Lite as its replacement; the screening pair changes before then.
+- Google names Gemini 4 Live as the replacement of the spoken-interview model, at the
+  same prices and without a shutdown date. Spoken interviews keep the current model
+  until the interviewer prompt, the transcripts and the relay's cost meter are tested
+  with Gemini 4 Live.
+
+### Retired model ids
+
+Choices stored before a model was retired keep working on the model the provider
+serves or names in its place: chat model choices, queued figures and recordings,
+`SIX_FIGURE_MODEL` and `SIX_LLM_ROUTING`. A routing override that names a retired id
+is logged once, so it can be updated.
+
+| Retired id | Successor |
+| --- | --- |
+| `gemini-3.5-flash` | `gemini-3.6-flash` (Google has routed its requests there since 2026-10-08) |
+| `gemini-3.1-flash-image` and the figure choice `nano-banana-2` | `gemini-nano-banana-3`, fast mode |
+| `gpt-5`, `gpt-5-mini`, `gpt-5-nano` | `gpt-6.2-sol`, `gpt-6.1-terra`, `gpt-6-luna` (OpenAI shut the old ones down on 2026-12-11) |
+
+The adapters for other providers, such as OpenAI, serve explicitly public routes
+and tests only; workspace content goes to Gemini alone. The OpenAI adapter uses
+`gpt-6.1-terra` and `gpt-6.2-sol`.
+
+### Planning factors
+
+A deployment whose provider usage carries an extra percentage charge, such as a
+platform fee, can plan with it:
+
+```console
+SIX_PROVIDER_PLANNING_FACTORS={"openrouter": 1.055}
+```
+
+Each factor is a number from 1.0 to 10.0 for a provider name as in `SIX_LLM_ROUTING`
+(`gemini`, `openrouter`, `openai`, ...; `google` stands for `gemini`); a provider
+without one plans with 1.0, and an unknown name or an invalid value stops the API
+at startup. The factor scales the projected cost of a
+call and the spend a run or an action already used when the next call is admitted.
+Recorded costs, monthly totals and the price limits sent to a provider, such as
+OpenRouter's `max_price`, keep the provider's own amounts. Spoken interviews keep
+their own per-minute reserve.
+
 ## Literature search
 
 Systematic searches, snowballing and the assistant's literature tool use the

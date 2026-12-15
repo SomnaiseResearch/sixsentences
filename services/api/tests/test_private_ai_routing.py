@@ -49,18 +49,19 @@ def _native_client(handler) -> GeminiClient:  # type: ignore[no-untyped-def]
         "deepseek-v4-flash",
         "claude-sonnet-5",
         "google/gemini-3.5-flash",
+        "gemini-3.5-flash",
     ],
 )
 def test_old_model_preferences_resolve_to_actual_direct_default(old: str | None) -> None:
     model = resolve_chat_model(old, allow_locked=True)
     assert model.id == AUTO_ID == PRIVATE_DEFAULT_MODEL
     assert pinned_ref(model) == ModelRef("gemini", PRIVATE_DEFAULT_MODEL)
-    assert model.label == "Gemini 3.5 Flash"
+    assert model.label == "Gemini 3.6 Flash"
 
 
 def test_private_and_public_catalogs_remain_separate() -> None:
     assert {model.provider for model in available_chat_models()} == {"gemini"}
-    assert len(available_chat_models()) == 2
+    assert len(available_chat_models()) == 4
     assert {model.provider for model in public_research_models()} == {"openrouter"}
     assert len(public_research_models()) == 13
 

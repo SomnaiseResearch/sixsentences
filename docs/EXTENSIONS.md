@@ -715,6 +715,18 @@ class Policy(CommunityUsagePolicy):
 The sample's `usage.py` keeps extra capacity in a table of its own and uses it up
 in `record`.
 
+Provider spend reaches `record` and the ledger at the provider's own amounts. A
+deployment whose provider usage carries an extra percentage charge, such as a
+platform fee, sets `SIX_PROVIDER_PLANNING_FACTORS` (for example
+`{"openrouter": 1.055}`) instead of scaling costs in its policy: the community then
+admits each call at its projected cost times the provider's factor and counts the
+spend a run or an action already used the same way, while recorded costs, monthly
+totals and provider price limits stay unscaled. Every provider plans with 1.0 unless
+the setting names it; `planned_cost_usd(amount_usd, provider=...)` from
+`extension_api` gives the scaled amount, for example for an allowance meter that
+should agree with admission
+([self-hosting guide](../deploy/community/README.md#planning-factors)).
+
 ### API key scopes: `api_key_scopes`
 
 Use it to let scripts and integrations call an operation of the extension with an

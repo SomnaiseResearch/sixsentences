@@ -1243,6 +1243,27 @@ def action_ai_spend(session: Session, action_id: str) -> float:
     return llm + other
 
 
+def action_planned_spend(session: Session, action_id: str) -> float:
+    """An action's recorded spend scaled by each provider's planning factor.
+
+    It equals ``action_ai_spend`` unless a deployment sets planning factors;
+    the recorded costs themselves stay at provider amounts.
+    """
+    from sixsentences_server.llm.base import planned_cost_usd
+
+    total = 0.0
+    for table in (LLMCallRow, ProviderCostRow):
+        rows = session.execute(
+            select(table.provider, func.coalesce(func.sum(table.cost_usd), 0.0))
+            .where(table.action_id == action_id)
+            .group_by(table.provider)
+        ).all()
+        total += sum(
+            planned_cost_usd(float(cost or 0.0), provider=str(provider)) for provider, cost in rows
+        )
+    return total
+
+
 def ai_cost_reserved(session: Session, org_id: int) -> float:
     """Unspent dollar ceilings held by active actions in this workspace."""
     rows = session.scalars(
@@ -1266,7 +1287,9 @@ def action_budget(session: Session, action_id: str) -> "BudgetGovernor":
     if row is None:
         raise EntitlementError("This AI action no longer has an active budget.")
     return BudgetGovernor(
-        limit_usd=row.cost_limit_usd, spent_usd=action_ai_spend(session, action_id)
+        limit_usd=row.cost_limit_usd,
+        spent_usd=action_ai_spend(session, action_id),
+        planned_spent_usd=action_planned_spend(session, action_id),
     )
 
 
@@ -1345,14 +1368,18 @@ def attach_action_usage_sink(
 
 
 def check_action_cost(session: Session, action_id: str, projected_cost_usd: float) -> None:
-    """Guard a direct image/audio request before it reaches the provider."""
+    """Guard a direct image/audio request before it reaches the provider.
+
+    ``projected_cost_usd`` is the planned cost of the request; the action's
+    spend so far counts with each provider's planning factor as well.
+    """
     row = session.scalar(
         select(CapacityReservationRow).where(CapacityReservationRow.action_id == action_id)
     )
     if row is None or row.status != "active":
         raise EntitlementError("This AI action is no longer active.")
     if (
-        action_ai_spend(session, action_id) + max(0.0, projected_cost_usd)
+        action_planned_spend(session, action_id) + max(0.0, projected_cost_usd)
         > row.cost_limit_usd + LIVE_COST_EPSILON_USD
     ):
         org = session.get(Org, row.org_id)

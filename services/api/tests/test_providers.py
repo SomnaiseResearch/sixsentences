@@ -3,6 +3,7 @@
 import json
 import threading
 import time
+from typing import Any
 
 import httpx
 import pytest
@@ -31,6 +32,7 @@ from sixsentences_server.llm.base import (
 from sixsentences_server.llm.gemini_client import GeminiClient
 from sixsentences_server.llm.pool import LLMPool, RoutingConfig
 from sixsentences_server.llm.providers import (
+    OPENROUTER_MANDATORY_REASONING_MODELS,
     PROVIDERS,
     OpenAICompatClient,
     ProviderError,
@@ -622,7 +624,8 @@ def test_structured_completion_fails_closed_after_invalid_json_retries() -> None
     assert attempts["count"] == 2
 
 
-def test_openrouter_mandatory_reasoning_model_uses_low_non_streaming() -> None:
+@pytest.mark.parametrize("model", sorted(OPENROUTER_MANDATORY_REASONING_MODELS))
+def test_openrouter_mandatory_reasoning_model_uses_low_non_streaming(model: str) -> None:
     bodies: list[dict[str, object]] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -646,7 +649,7 @@ def test_openrouter_mandatory_reasoning_model_uses_low_non_streaming() -> None:
         extra_body={"reasoning": {"effort": "none"}},
     )
     response = client.complete(
-        "google/gemini-3.7-flash",
+        model,
         system="s",
         prompt="p",
     )
@@ -1248,3 +1251,70 @@ def test_stream_hides_orphan_reasoning_prefix_before_visible_answer() -> None:
 
     assert response.text == "Visible answer"
     assert visible == ["Visible answer"]
+
+
+def test_openai_adapter_defaults_to_models_openai_still_serves() -> None:
+    spec = PROVIDERS["openai"]
+    assert (spec.cheap, spec.strong) == ("gpt-6.1-terra", "gpt-6.2-sol")
+    assert spec.extra_body == {"reasoning_effort": "low"}
+    assert price_of("gpt-6.1-terra") == (1.0, 5.0)
+    assert price_of("gpt-6.2-sol") == (2.0, 10.0)
+    assert price_of("gpt-6.2-sol", 272_000) == (2.0, 10.0)
+    assert price_of("gpt-6.2-sol", 272_001) == (4.0, 15.0)
+    assert "gpt-5" not in PRICES_PER_MTOK and "gpt-5-mini" not in PRICES_PER_MTOK
+
+
+@pytest.mark.parametrize("stream", [False, True])
+def test_openai_adapter_bounds_completion_and_reasoning_tokens_together(stream: bool) -> None:
+    bodies: list[dict[str, Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        bodies.append(json.loads(request.content))
+        if stream:
+            usage = {"prompt_tokens": 3, "completion_tokens": 2}
+            events = [
+                {"choices": [{"delta": {"content": "ok"}}]},
+                {"choices": [], "usage": usage},
+            ]
+            text = "".join(f"data: {json.dumps(event)}\n\n" for event in events)
+            return httpx.Response(200, text=text + "data: [DONE]\n\n")
+        return httpx.Response(
+            200,
+            json={
+                "choices": [{"message": {"content": "ok"}}],
+                "usage": {"prompt_tokens": 3, "completion_tokens": 2},
+            },
+        )
+
+    spec = PROVIDERS["openai"]
+    client = OpenAICompatClient(
+        "openai",
+        spec.base_url,
+        "test",
+        http=httpx.Client(base_url=spec.base_url, transport=httpx.MockTransport(handler)),
+        extra_body=spec.extra_body,
+    )
+    if stream:
+        response = client.complete_stream(
+            spec.cheap, system="s", prompt="p", max_tokens=700, on_delta=lambda _delta: None
+        )
+    else:
+        response = client.complete(spec.cheap, system="s", prompt="p", max_tokens=700)
+
+    assert response.text == "ok"
+    assert bodies[0]["max_completion_tokens"] == 700
+    assert "max_tokens" not in bodies[0]
+    assert bodies[0]["reasoning_effort"] == "low"
+
+
+def test_other_openai_compatible_providers_keep_max_tokens() -> None:
+    bodies: list[dict[str, Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        bodies.append(json.loads(request.content))
+        return httpx.Response(200, json={"choices": [{"message": {"content": "ok"}}]})
+
+    _compat_client(handler).complete("deepseek-v4-flash", system="s", prompt="p", max_tokens=90)
+
+    assert bodies[0]["max_tokens"] == 90
+    assert "max_completion_tokens" not in bodies[0]
