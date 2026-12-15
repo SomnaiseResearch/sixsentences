@@ -80,6 +80,7 @@ from sixsentences_server.core.state import is_terminal, set_status
 from sixsentences_server.jobs import cancel_run_jobs, enqueue_job
 from sixsentences_server.living.monitor import recheck_retractions
 from sixsentences_server.llm.models import AI_NOT_CONFIGURED_MESSAGE, AUTO_ID, resolve_chat_model
+from sixsentences_server.pipeline.ask_budget import CAPACITY_MESSAGES
 from sixsentences_server.reporting.usage import usage_for_run
 from sixsentences_server.screening.frameworks import review_methods
 
@@ -98,6 +99,7 @@ def _public_run_error(value: object) -> str | None:
         _LITERATURE_SEARCH_UNAVAILABLE_MESSAGE,
         _PUBMED_RUNTIME_UNAVAILABLE_MESSAGE,
         AI_NOT_CONFIGURED_MESSAGE,
+        *CAPACITY_MESSAGES,
     }:
         return raw
     return _GENERIC_RUN_FAILURE

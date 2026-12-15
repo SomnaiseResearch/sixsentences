@@ -4093,35 +4093,21 @@ def _metadata_extraction_value(work: WorkRecord, column: str) -> str | None:
     return str(value) if value not in (None, "") else "not reported"
 
 
-def _extract_data_table(
-    pool: LLMPool,
-    works: list[WorkRecord],
-    columns: list[str],
-    evidence: dict[str, str],
-    *,
-    objective: str = "",
-    max_rows: int | None = None,
-) -> dict[str, Any] | None:
-    """Fill a grounded extraction table over a bounded candidate set.
+_TABLE_MAX_WORKS = 50
+_TABLE_BATCH = 8
+_TABLE_CELL_CHARS = 500
+_TABLE_FRAME_CHARS = 1_500
 
-    Larger overviews are extracted in batches so an explicit 15-paper request
-    is not silently truncated by one context window. Every batch must return a
-    parseable row set; otherwise no polished but incomplete table is shown.
-    """
-    requested_columns = _extraction_columns(columns)
-    bounded_works = works[:50]
-    if len(bounded_works) < 2:
-        return None
-    cols = ["Paper", *requested_columns]
-    width = len(cols)
-    rows_by_id: dict[str, dict[str, str]] = {}
-    relevance_by_id: dict[str, str] = {}
-    entity_by_id: dict[str, str] = {}
-    legacy_by_id: dict[str, list[str]] = {}
-    want = ", ".join(requested_columns)
 
-    for offset in range(0, len(bounded_works), 8):
-        batch = bounded_works[offset : offset + 8]
+def _table_requests(
+    works: list[WorkRecord], columns: list[str], evidence: dict[str, str], objective: str
+) -> list[tuple[list[WorkRecord], str, int]]:
+    """Each batch of a table extraction with the prompt and output cap of its call."""
+    want = ", ".join(_extraction_columns(columns))
+    bounded_works = works[:_TABLE_MAX_WORKS]
+    requests: list[tuple[list[WorkRecord], str, int]] = []
+    for offset in range(0, len(bounded_works), _TABLE_BATCH):
+        batch = bounded_works[offset : offset + _TABLE_BATCH]
         evidence_budget = min(6_000, max(2_400, 36_000 // len(batch)))
         blocks: list[str] = []
         for work in batch:
@@ -4137,14 +4123,74 @@ def _extract_data_table(
             f"{objective.strip() or 'the requested evidence dimensions'}\n"
             f"Columns to extract (besides Paper): {want}\n\nPapers:\n\n" + "\n\n".join(blocks)
         )
+        requests.append((batch, prompt, min(4_000, 800 + len(batch) * 300)))
+    return requests
+
+
+def table_extraction_cost(
+    pool: LLMPool,
+    works: list[WorkRecord],
+    columns: list[str],
+    evidence: dict[str, str],
+    *,
+    objective: str = "",
+) -> float:
+    """The projected cost of every call ``_extract_data_table`` makes over these works."""
+    if len(works[:_TABLE_MAX_WORKS]) < 2:
+        return 0.0
+    return sum(
+        pool.projected_cost(TaskType.CHAT, system=_EXTRACT_SYSTEM, prompt=prompt, max_tokens=cap)
+        for _batch, prompt, cap in _table_requests(works, columns, evidence, objective)
+    )
+
+
+def table_output_chars(columns: list[str], rows: int) -> int:
+    """The most characters a finished table of ``rows`` rows can hold, from its cell cap."""
+    return rows * (len(_extraction_columns(columns)) + 1) * _TABLE_CELL_CHARS + _TABLE_FRAME_CHARS
+
+
+def _extract_data_table(
+    pool: LLMPool,
+    works: list[WorkRecord],
+    columns: list[str],
+    evidence: dict[str, str],
+    *,
+    objective: str = "",
+    max_rows: int | None = None,
+    propagate_budget: bool = False,
+) -> dict[str, Any] | None:
+    """Fill a grounded extraction table over a bounded candidate set.
+
+    Larger overviews are extracted in batches so an explicit 15-paper request
+    is not silently truncated by one context window. Every batch must return a
+    parseable row set; otherwise no polished but incomplete table is shown.
+    With ``propagate_budget`` a call the budget refuses raises instead of
+    reading as a table that could not be grounded.
+    """
+    requested_columns = _extraction_columns(columns)
+    bounded_works = works[:_TABLE_MAX_WORKS]
+    if len(bounded_works) < 2:
+        return None
+    cols = ["Paper", *requested_columns]
+    width = len(cols)
+    rows_by_id: dict[str, dict[str, str]] = {}
+    relevance_by_id: dict[str, str] = {}
+    entity_by_id: dict[str, str] = {}
+    legacy_by_id: dict[str, list[str]] = {}
+
+    for batch, prompt, max_tokens in _table_requests(works, columns, evidence, objective):
         try:
             response = pool.complete(
                 TaskType.CHAT,
                 system=_EXTRACT_SYSTEM,
                 prompt=prompt,
-                max_tokens=min(4_000, 800 + len(batch) * 300),
+                max_tokens=max_tokens,
             )
             data = _extract_json_object(response.text)
+        except BudgetExceededError:
+            if propagate_budget:
+                raise
+            return None
         except Exception:  # noqa: BLE001 - never publish a partial matrix
             return None
         if not isinstance(data, dict):
@@ -4205,7 +4251,7 @@ def _extract_data_table(
                 cell = values.get(column.casefold(), "not reported")
             else:
                 cell = legacy[column_index] if column_index < len(legacy) else "not reported"
-            clean_cell = " ".join(str(cell).strip().split())[:500]
+            clean_cell = " ".join(str(cell).strip().split())[:_TABLE_CELL_CHARS]
             row.append(clean_cell or "not reported")
         row = (row + ["not reported"] * width)[:width]
         normalized_rows.append(
@@ -6766,7 +6812,7 @@ def _annotate_once(
             TaskType.CHAT,
             system=ANNOTATE_SYSTEM,
             prompt=prompt,
-            max_tokens=4000,
+            max_tokens=_ANNOTATE_MAX_TOKENS,
         )
     except LLMConfigError:
         return [], 0
@@ -6787,6 +6833,25 @@ def _annotate_once(
             continue  # the model paraphrased — an invented highlight never ships
         verified.append({"page": located, "quote": quote, "note": note})
     return verified, len(raw)
+
+
+_ANNOTATE_MAX_TOKENS = 4000
+
+
+def annotation_cost(pool: LLMPool, focus: str) -> tuple[float, int]:
+    """The projected cost of the first highlight pass over a full paper, and its output cap.
+
+    The pages are not known before the paper is opened, so the prompt is taken
+    at its largest: every page the pass reads, at its full length.
+    """
+    longest = "\n\n".join(
+        f"[page {index + 1}] " + "x" * _ANNOTATE_PAGE_CHARS for index in range(_ANNOTATE_PAGES)
+    )
+    prompt = f"Reader's focus: {focus}\n\n{longest}"
+    cost = pool.projected_cost(
+        TaskType.CHAT, system=ANNOTATE_SYSTEM, prompt=prompt, max_tokens=_ANNOTATE_MAX_TOKENS
+    )
+    return cost, _ANNOTATE_MAX_TOKENS
 
 
 def _annotate_pages(pool: LLMPool, focus: str, pages: list[str]) -> list[dict[str, Any]]:
@@ -6823,7 +6888,10 @@ def _annotate_pages(pool: LLMPool, focus: str, pages: list[str]) -> list[dict[st
             "characters, covering "
             "DIFFERENT findings."
         )
-        second, _ = _annotate_once(pool, retry_prompt, pages)
+        try:
+            second, _ = _annotate_once(pool, retry_prompt, pages)
+        except BudgetExceededError:
+            second = []  # the paid first pass stays; only the correction is refused
         seen = {(h["page"], _norm_ws(h["quote"])) for h in verified}
         verified += [h for h in second if (h["page"], _norm_ws(h["quote"])) not in seen]
     return verified[: requested_count or 12]

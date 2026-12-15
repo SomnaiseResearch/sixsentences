@@ -27,9 +27,14 @@ from sixsentences_server.llm.base import (
     cost_usd,
 )
 from sixsentences_server.llm.gemini_client import GeminiClient
-from sixsentences_server.llm.pool import _GLOBAL_USER_PROSE_STYLE, LLMPool, RoutingConfig
+from sixsentences_server.llm.pool import (
+    _GLOBAL_USER_PROSE_STYLE,
+    EMPTY_ANSWER_LIMIT,
+    LLMPool,
+    RoutingConfig,
+)
 from sixsentences_server.llm.privacy import PRIVATE_DEFAULT_MODEL, PRIVATE_PREMIUM_MODEL
-from sixsentences_server.llm.providers import ProviderError
+from sixsentences_server.llm.providers import OpenAICompatClient, ProviderError
 
 _MODELS = ("gemini-3.1-flash-lite", "gemini-3.5-flash-lite")
 _REFS = tuple(ModelRef("gemini", model) for model in _MODELS)
@@ -334,14 +339,16 @@ def test_invalid_screening_json_is_accounted_without_disabling_or_retrying_model
     assert pool.budget.reserved_usd == 0
 
 
-def test_interactive_invalid_json_keeps_existing_accounted_fallback() -> None:
+@pytest.mark.parametrize("unusable", ["[]", ""])
+def test_interactive_unusable_answer_falls_back_for_that_call_only(unusable: str) -> None:
+    """An empty or invalid answer is billed and retried elsewhere; the route stays."""
     attempts: list[str] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
         attempts.append(request.url.path)
         payload = _payload()
         if len(attempts) == 1:
-            payload["candidates"] = [{"content": {"parts": [{"text": "[]"}]}}]
+            payload["candidates"] = [{"content": {"parts": [{"text": unusable}]}}]
         return httpx.Response(200, json=payload)
 
     pool = _pool(handler, 1)
@@ -349,9 +356,140 @@ def test_interactive_invalid_json_keeps_existing_accounted_fallback() -> None:
     pool.complete(TaskType.CHAT, system="s", prompt="p", max_tokens=_CAP, json_response=True)
     assert len(attempts) == pool.budget.calls == 2
     assert attempts[0] != attempts[1]
-    assert _REFS[0] in pool._unavailable_refs
+    assert pool._unavailable_refs == set()
     assert pool.budget.spent_usd == pytest.approx(sum(cost_usd(m, 20, 10) for m in _MODELS))
     assert pool.budget.reserved_usd == 0
+    pool.complete(TaskType.CHAT, system="s", prompt="p", max_tokens=_CAP, json_response=True)
+    assert attempts[2] == attempts[0]
+
+
+def test_an_outage_still_sets_the_route_aside_for_later_calls() -> None:
+    attempts: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        attempts.append(request.url.path)
+        if len(attempts) == 1:
+            return httpx.Response(503, json={"error": {"message": "unavailable"}})
+        return httpx.Response(200, json=_payload())
+
+    pool = _pool(handler, 1)
+    pool.routing.screening = []
+    pool.complete(TaskType.CHAT, system="s", prompt="p", max_tokens=_CAP)
+    pool.complete(TaskType.CHAT, system="s", prompt="p", max_tokens=_CAP)
+    assert pool._unavailable_refs == {_REFS[0]}
+    assert attempts[1] == attempts[2] != attempts[0]
+
+
+def test_projected_cost_is_the_reservation_complete_holds() -> None:
+    held: list[float] = []
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        held.append(pool.budget.reserved_usd)
+        return httpx.Response(200, json=_payload())
+
+    pool = _pool(handler, 1)
+    projected = pool.projected_cost(
+        TaskType.SCREENING, system="s", prompt="p", max_tokens=_CAP, ref=_REFS[0]
+    )
+    _complete(pool)
+    assert projected == pytest.approx(cost_usd(_MODELS[0], _INPUT_BOUND, _CAP))
+    assert held == [pytest.approx(projected)]
+    assert pool.projected_cost(TaskType.SCREENING, system="s", prompt="p", max_tokens=0) < projected
+
+
+def test_available_is_what_a_new_reservation_may_still_hold() -> None:
+    budget = BudgetGovernor(limit_usd=0.05, spent_usd=0.01)
+    with budget.reserve(0.015):
+        assert budget.available_usd() == pytest.approx(0.025)
+    assert budget.available_usd() == pytest.approx(0.04)
+    assert BudgetGovernor(limit_usd=0.01, spent_usd=0.02).available_usd() == 0.0
+
+
+def test_a_route_answering_empty_twice_in_a_row_is_set_aside() -> None:
+    """A systematically empty route costs a run at most the limit of billed calls."""
+    attempts: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        attempts.append(request.url.path)
+        payload = _payload()
+        if _MODELS[0] in request.url.path:
+            payload["candidates"] = [{"content": {"parts": [{"text": ""}]}}]
+        return httpx.Response(200, json=payload)
+
+    pool = _pool(handler, 1)
+    pool.routing.screening = []
+    for _ in range(4):
+        pool.complete(TaskType.CHAT, system="s", prompt="p", max_tokens=_CAP)
+    empty_calls = [path for path in attempts if _MODELS[0] in path]
+    assert len(empty_calls) == EMPTY_ANSWER_LIMIT
+    assert pool._unavailable_refs == {_REFS[0]}
+    assert len(attempts) == EMPTY_ANSWER_LIMIT + 4
+
+
+def test_a_usable_answer_resets_the_count_of_unusable_ones() -> None:
+    attempts: list[str] = []
+    empty = iter([True, False, True, False, True])
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        attempts.append(request.url.path)
+        payload = _payload()
+        if _MODELS[0] in request.url.path and next(empty):
+            payload["candidates"] = [{"content": {"parts": [{"text": ""}]}}]
+        return httpx.Response(200, json=payload)
+
+    pool = _pool(handler, 1)
+    pool.routing.screening = []
+    for _ in range(5):
+        pool.complete(TaskType.CHAT, system="s", prompt="p", max_tokens=_CAP)
+    assert pool._unavailable_refs == set()
+    assert sum(_MODELS[0] in path for path in attempts) == 5
+
+
+@pytest.mark.parametrize("stream", [False, True])
+def test_an_empty_answer_of_an_openai_compatible_route_falls_back_for_that_call_only(
+    stream: bool,
+) -> None:
+    """OpenRouter and the other compatible routes keep the content code after their retries."""
+    models: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        models.append(body["model"])
+        text = "" if body["model"] == "deepseek/deepseek-v4-flash" and len(models) <= 2 else "ok"
+        if body.get("stream"):
+            chunks = [
+                f"data: {json.dumps({'choices': [{'delta': {'content': text}}]})}",
+                "data: [DONE]",
+            ]
+            return httpx.Response(200, text="\n\n".join(chunks) + "\n\n")
+        return httpx.Response(200, json={"choices": [{"message": {"content": text}}]})
+
+    client = OpenAICompatClient(
+        provider="openrouter",
+        base_url="https://provider.example/v1",
+        api_key="synthetic-test-key",
+        http=httpx.Client(
+            base_url="https://provider.example/v1", transport=httpx.MockTransport(handler)
+        ),
+        max_retries=1,
+        sleeper=lambda _delay: None,
+        jitter=lambda delay: delay,
+    )
+    cheap = ModelRef("openrouter", "deepseek/deepseek-v4-flash")
+    strong = ModelRef("openrouter", "deepseek/deepseek-v4-pro")
+    pool = LLMPool(
+        {"openrouter": client},
+        RoutingConfig(synthesis=cheap, adjudication=strong, screening=[]),
+        BudgetGovernor(limit_usd=1),
+        content_scope="public",
+    )
+    on_delta = (lambda _delta: None) if stream else None
+    first = pool.complete(TaskType.CHAT, system="s", prompt="p", on_delta=on_delta)
+    second = pool.complete(TaskType.CHAT, system="s", prompt="p", on_delta=on_delta)
+
+    assert first.text == second.text == "ok"
+    assert models == [cheap.model, cheap.model, strong.model, cheap.model]
+    assert pool._unavailable_refs == set()
 
 
 def test_reservation_releases_on_base_exception() -> None:
@@ -359,3 +497,71 @@ def test_reservation_releases_on_base_exception() -> None:
     with pytest.raises(KeyboardInterrupt), budget.reserve(0.9):
         raise KeyboardInterrupt
     assert budget.reserved_usd == budget.spent_usd == budget.calls == 0
+
+
+def test_unusable_structured_answers_never_set_a_route_aside() -> None:
+    """JSON cut off at a short cap is the call's fault; later answers keep the cheaper route."""
+    attempts: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        attempts.append(request.url.path)
+        payload = _payload()
+        if len(attempts) in (1, 3):
+            payload["candidates"] = [{"content": {"parts": [{"text": '{"rows": [['}]}}]
+        return httpx.Response(200, json=payload)
+
+    pool = _pool(handler, 1)
+    pool.routing.screening = []
+    for _ in range(2):
+        pool.complete(TaskType.CHAT, system="s", prompt="p", max_tokens=_CAP, json_response=True)
+    pool.complete(TaskType.CHAT, system="s", prompt="p", max_tokens=_CAP)
+
+    assert pool._unavailable_refs == set()
+    assert attempts[4] == attempts[0]
+    assert _MODELS[0] in attempts[4]
+
+
+def _compat_pool(handler: Callable[[httpx.Request], httpx.Response]) -> LLMPool:
+    client = OpenAICompatClient(
+        provider="openrouter",
+        base_url="https://provider.example/v1",
+        api_key="synthetic-test-key",
+        http=httpx.Client(
+            base_url="https://provider.example/v1", transport=httpx.MockTransport(handler)
+        ),
+        max_retries=1,
+        sleeper=lambda _delay: None,
+        jitter=lambda delay: delay,
+    )
+    cheap = ModelRef("openrouter", "deepseek/deepseek-v4-flash")
+    strong = ModelRef("openrouter", "deepseek/deepseek-v4-pro")
+    return LLMPool(
+        {"openrouter": client},
+        RoutingConfig(synthesis=strong, adjudication=cheap, screening=[strong]),
+        BudgetGovernor(limit_usd=1),
+        content_scope="public",
+    )
+
+
+def test_invalid_review_json_of_a_compatible_route_still_moves_to_the_fallback() -> None:
+    """After its own retries, invalid structured output is the outage it always was there."""
+    usage = {"prompt_tokens": 100, "completion_tokens": 20, "cost": 0.001}
+    models: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        model = json.loads(request.content)["model"]
+        models.append(model)
+        content = "not JSON" if model == "deepseek/deepseek-v4-flash" else '{"verdict": "include"}'
+        return httpx.Response(
+            200, json={"choices": [{"message": {"content": content}}], "usage": usage}
+        )
+
+    pool = _compat_pool(handler)
+    response = pool.complete(
+        TaskType.ADJUDICATION, system="s", prompt="p", max_tokens=100, json_response=True
+    )
+
+    assert json.loads(response.text) == {"verdict": "include"}
+    assert models == ["deepseek/deepseek-v4-flash"] * 2 + ["deepseek/deepseek-v4-pro"]
+    assert ModelRef("openrouter", "deepseek/deepseek-v4-flash") in pool._unavailable_refs
+    assert pool.budget.spent_usd == pytest.approx(0.003)

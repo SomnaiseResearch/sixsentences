@@ -124,7 +124,12 @@ def _parse_batch(text: str, expected: int) -> list[EntailmentVerdict]:
     return parsed
 
 
+OVER_CAPACITY = "verifier over capacity"
+
+
 class LLMEntailmentChecker:
+    """Checks claims with the pool; a claim the budget refuses stays neutral as ``OVER_CAPACITY``."""
+
     def __init__(self, pool: LLMPool) -> None:
         self.pool = pool
 
@@ -136,7 +141,9 @@ class LLMEntailmentChecker:
                 prompt=f"CLAIM:\n{claim}\n\nEVIDENCE:\n{evidence[:EVIDENCE_CHARS]}",
                 max_tokens=NLI_SINGLE_OUTPUT_TOKENS,
             )
-        except (BudgetExceededError, LLMConfigError, ProviderError):
+        except BudgetExceededError:
+            return EntailmentVerdict(label=Support.NEUTRAL, reason=OVER_CAPACITY)
+        except (LLMConfigError, ProviderError):
             # Verification is a trust annotation around an already grounded
             # answer. A transient verifier outage must never discard that
             # answer or leave the turn running forever; it remains explicitly
@@ -173,10 +180,14 @@ class LLMEntailmentChecker:
                         len(chunk) * (NLI_BATCH_OUTPUT_TOKENS // NLI_BATCH_SIZE),
                     ),
                 )
-            except (BudgetExceededError, LLMConfigError, ProviderError):
+            except (BudgetExceededError, LLMConfigError, ProviderError) as exc:
+                reason = (
+                    OVER_CAPACITY
+                    if isinstance(exc, BudgetExceededError)
+                    else "verifier unavailable"
+                )
                 verdicts.extend(
-                    EntailmentVerdict(label=Support.NEUTRAL, reason="verifier unavailable")
-                    for _ in chunk
+                    EntailmentVerdict(label=Support.NEUTRAL, reason=reason) for _ in chunk
                 )
                 continue
             verdicts.extend(_parse_batch(response.text, len(chunk)))

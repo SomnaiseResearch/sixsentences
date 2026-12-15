@@ -141,25 +141,41 @@ def test_started_stream_keeps_fail_fast_policy_and_safe_interruption_code() -> N
 
 
 @pytest.mark.parametrize(
-    ("payload", "json_response", "expected_code"),
+    ("payload", "json_response", "expected_code", "outer_code"),
     [
-        ({"choices": []}, False, "unexpected_response_shape"),
-        ({"choices": [{"message": {"content": ""}}]}, False, "empty_response"),
+        ({"choices": []}, False, "unexpected_response_shape", "retry_exhausted"),
+        ({"choices": [{"message": {"content": ""}}]}, False, "empty_response", "empty_response"),
         (
             {"choices": [{"message": {"content": "not JSON"}}]},
             True,
             "invalid_structured_response",
+            "retry_exhausted",
         ),
     ],
 )
 def test_terminal_response_validation_retains_its_safe_cause(
-    payload: dict[str, object], json_response: bool, expected_code: str
+    payload: dict[str, object], json_response: bool, expected_code: str, outer_code: str
 ) -> None:
+    """Retries that only ever got empty answers say so; every other exhausted retry is one."""
     client = _client(lambda _request: httpx.Response(200, json=payload))
     with pytest.raises(ProviderError) as caught:
         client.complete(_MODEL, system="private", prompt="private", json_response=json_response)
-    assert provider_failure_diagnostics(caught.value) == ("retry_exhausted", 200)
+    assert provider_failure_diagnostics(caught.value) == (outer_code, 200)
     assert provider_failure_diagnostics(caught.value.__cause__) == (expected_code, 200)
+
+
+def test_an_outage_among_empty_answers_is_an_exhausted_retry() -> None:
+    responses = iter(
+        [
+            httpx.Response(200, json={"choices": [{"message": {"content": ""}}]}),
+            httpx.Response(503, json={}),
+            httpx.Response(200, json={"choices": [{"message": {"content": ""}}]}),
+        ]
+    )
+    client = _client(lambda _request: next(responses))
+    with pytest.raises(ProviderError) as caught:
+        client.complete(_MODEL, system="private", prompt="private")
+    assert provider_failure_diagnostics(caught.value)[0] == "retry_exhausted"
 
 
 def test_pool_logs_only_allowlisted_codes_and_status_not_exception_contents(
@@ -191,3 +207,57 @@ def test_pool_logs_only_allowlisted_codes_and_status_not_exception_contents(
         assert record.exc_info is None
         assert record.stack_info is None
         assert all(not isinstance(argument, BaseException) for argument in record.args)
+
+
+def test_answered_but_rejected_attempts_carry_what_they_cost() -> None:
+    usage = {"prompt_tokens": 100, "completion_tokens": 40, "cost": 0.002}
+    empty = {"choices": [{"message": {"content": ""}}], "usage": usage}
+    client = _client(lambda _request: httpx.Response(200, json=empty))
+    with pytest.raises(ProviderError) as caught:
+        client.complete(_MODEL, system="private", prompt="private")
+    incurred = caught.value.incurred_response
+    assert incurred is not None
+    assert (incurred.input_tokens, incurred.output_tokens) == (200, 80)
+    assert incurred.cost_usd == pytest.approx(0.004)
+
+
+def test_a_rejected_attempt_without_usage_is_charged_at_the_request_bounds() -> None:
+    client = _client(
+        lambda _request: httpx.Response(200, json={"choices": [{"message": {"content": ""}}]})
+    )
+    with pytest.raises(ProviderError) as caught:
+        client.complete(_MODEL, system="s" * 40, prompt="p" * 40, max_tokens=300)
+    incurred = caught.value.incurred_response
+    assert incurred is not None
+    assert incurred.output_tokens == 600 and incurred.input_tokens == 2 * 20
+    assert incurred.cost_usd is None and incurred.cost_source == "uncertain"
+
+
+def test_an_answer_after_a_rejected_attempt_counts_both() -> None:
+    usage = {"prompt_tokens": 100, "completion_tokens": 40, "cost": 0.002}
+    replies = iter(
+        [
+            {"choices": [{"message": {"content": ""}}], "usage": usage},
+            {"choices": [{"message": {"content": "ok"}}], "usage": usage},
+        ]
+    )
+    client = _client(lambda _request: httpx.Response(200, json=next(replies)))
+    response = client.complete(_MODEL, system="private", prompt="private")
+    assert response.text == "ok"
+    assert (response.input_tokens, response.output_tokens) == (200, 80)
+    assert response.cost_usd == pytest.approx(0.004)
+
+
+def test_an_empty_stream_carries_what_it_cost() -> None:
+    usage = {"prompt_tokens": 50, "completion_tokens": 10, "cost": 0.001}
+    events = [
+        f"data: {json.dumps({'choices': [{'delta': {'content': ''}}]})}",
+        f"data: {json.dumps({'choices': [], 'usage': usage})}",
+        "data: [DONE]",
+    ]
+    client = _client(lambda _request: httpx.Response(200, text="\n\n".join(events) + "\n\n"))
+    with pytest.raises(ProviderError) as caught:
+        client.complete_stream(_MODEL, system="s", prompt="p", on_delta=lambda _delta: None)
+    assert provider_failure_diagnostics(caught.value)[0] == "empty_response"
+    assert caught.value.incurred_response is not None
+    assert caught.value.incurred_response.cost_usd == pytest.approx(0.002)

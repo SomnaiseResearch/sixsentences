@@ -14,8 +14,9 @@ import random
 import re
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from contextlib import suppress
+from dataclasses import replace
 from typing import Any
 
 import httpx
@@ -259,6 +260,93 @@ class ProviderError(RuntimeError):
         # Some failures happen after billable provider egress. This is only
         # token/cost metadata, never a failed answer or private prompt.
         self.incurred_response = incurred_response
+
+
+def _retries_exhausted(
+    provider: str,
+    last_error: Exception | None,
+    empty_only: bool,
+    paid: Sequence[LLMResponse] = (),
+) -> ProviderError:
+    """The error after the last attempt, carrying what the answered attempts cost.
+
+    A route whose every attempt answered without visible text works, so the
+    error says ``empty_response`` and the pool can fall back for that call
+    alone. Any other exhausted retry, invalid structured output included,
+    stays ``retry_exhausted``, the outage it always was for the pool.
+    """
+    return ProviderError(
+        f"{provider}: retries exhausted: {last_error}",
+        diagnostic_code="empty_response" if empty_only and paid else "retry_exhausted",
+        http_status=provider_failure_diagnostics(last_error)[1],
+        incurred_response=_combined(paid),
+    )
+
+
+def _usage_of(response: httpx.Response) -> object:
+    try:
+        payload = response.json()
+    except ValueError:
+        return None
+    return payload.get("usage") if isinstance(payload, dict) else None
+
+
+def _empty_answer(error: Exception) -> bool:
+    return isinstance(error, ProviderError) and error.diagnostic_code == "empty_response"
+
+
+def _paid_attempt(provider: str, body: dict[str, object], usage: object) -> LLMResponse:
+    """What one answered but unusable attempt cost: its usage, or the request's bounds."""
+    model = str(body.get("model") or "")
+    if not isinstance(usage, dict) or not usage:
+        messages = body.get("messages")
+        sent = (
+            sum(len(str(message.get("content") or "")) for message in messages)
+            if isinstance(messages, list)
+            else 0
+        )
+        cap = body.get(_output_limit_field(provider))
+        return LLMResponse(
+            text="",
+            model=model,
+            provider=provider,
+            input_tokens=max(1, (sent + 3) // 4),
+            output_tokens=cap if isinstance(cap, int) else 0,
+            cost_source="uncertain",
+        )
+    provider_cost = usage.get("cost") if provider == "openrouter" else None
+    try:
+        billed = float(provider_cost) if provider_cost is not None else None
+    except (TypeError, ValueError):
+        billed = None
+    input_tokens = int(usage.get("prompt_tokens") or 0)
+    return LLMResponse(
+        text="",
+        model=model,
+        provider=provider,
+        input_tokens=input_tokens,
+        output_tokens=int(usage.get("completion_tokens") or 0),
+        cached_input_tokens=_cached_input_tokens(usage, input_tokens),
+        cost_usd=billed,
+        cost_source="provider" if billed is not None else "catalog",
+    )
+
+
+def _combined(responses: Sequence[LLMResponse]) -> LLMResponse | None:
+    """One response holding the tokens and cost of several paid attempts, the last one's text."""
+    if not responses:
+        return None
+    costs = [response.cost_usd for response in responses]
+    known = all(cost is not None for cost in costs)
+    sources = {response.cost_source for response in responses}
+    return replace(
+        responses[-1],
+        input_tokens=sum(response.input_tokens for response in responses),
+        output_tokens=sum(response.output_tokens for response in responses),
+        cached_input_tokens=sum(response.cached_input_tokens for response in responses),
+        cost_usd=sum(cost for cost in costs if cost is not None) if known else None,
+        cost_source="provider" if known else ("uncertain" if "uncertain" in sources else "catalog"),
+    )
 
 
 def provider_failure_diagnostics(error: BaseException | None) -> tuple[str, int | None]:
@@ -577,6 +665,7 @@ class OpenAICompatClient(LLMClient):
                 "max_price": max_price,
                 **({"require_parameters": True} if json_response else {}),
             }
+        paid: list[LLMResponse] = []
         response = self._post_with_retry(
             body,
             validate=lambda candidate: self._validate_completion_response(
@@ -584,6 +673,7 @@ class OpenAICompatClient(LLMClient):
                 require_json=json_response,
             ),
             cancel_check=cancel_check,
+            paid=paid,
         )
         _raise_if_cancelled(cancel_check)
         data = response.json()
@@ -602,7 +692,7 @@ class OpenAICompatClient(LLMClient):
         except (TypeError, ValueError):
             billed_cost = None
         input_tokens = int(usage.get("prompt_tokens") or 0)
-        return LLMResponse(
+        answered = LLMResponse(
             text=text,
             model=str(data.get("model") or model),
             provider=self.provider,
@@ -612,6 +702,7 @@ class OpenAICompatClient(LLMClient):
             cost_usd=billed_cost,
             cost_source="provider" if billed_cost is not None else "catalog",
         )
+        return _combined([*paid, answered]) or answered
 
     def complete_stream(
         self,
@@ -653,6 +744,8 @@ class OpenAICompatClient(LLMClient):
             }
 
         last_error: Exception | None = None
+        empty_only = True
+        paid: list[LLMResponse] = []
         for attempt in range(self.max_retries + 1):
             _raise_if_cancelled(cancel_check)
             visible_received = False
@@ -730,6 +823,7 @@ class OpenAICompatClient(LLMClient):
                 _raise_if_cancelled(cancel_check)
                 text = _strip_think("".join(parts))
                 if not text:
+                    paid.append(_paid_attempt(self.provider, body, usage))
                     raise _TransientProviderError(
                         f"{self.provider}: empty streamed completion",
                         diagnostic_code="empty_response",
@@ -741,7 +835,7 @@ class OpenAICompatClient(LLMClient):
                 except (TypeError, ValueError):
                     billed_cost = None
                 input_tokens = int(usage.get("prompt_tokens") or 0)
-                return LLMResponse(
+                answered = LLMResponse(
                     text=text,
                     model=response_model,
                     provider=self.provider,
@@ -752,6 +846,7 @@ class OpenAICompatClient(LLMClient):
                     cost_source="provider" if billed_cost is not None else "catalog",
                     reasoning="\n".join(reasoning_parts) or None,
                 )
+                return _combined([*paid, answered]) or answered
             except LLMCancelledError:
                 raise
             except (
@@ -768,6 +863,7 @@ class OpenAICompatClient(LLMClient):
                 # output turns the interruption into a fail-fast error.
                 visible.finish()
                 last_error = exc
+                empty_only = empty_only and _empty_answer(exc)
                 if visible_received:
                     raise ProviderError(
                         f"{self.provider}: stream interrupted after output began",
@@ -780,11 +876,7 @@ class OpenAICompatClient(LLMClient):
                 break
             except ProviderError:
                 raise
-        raise ProviderError(
-            f"{self.provider}: retries exhausted: {last_error}",
-            diagnostic_code="retry_exhausted",
-            http_status=provider_failure_diagnostics(last_error)[1],
-        ) from last_error
+        raise _retries_exhausted(self.provider, last_error, empty_only, paid) from last_error
 
     # Statuses that signal a permanent problem with the request or the key:
     # retrying only burns time and budget, so these fail fast. Direct MiniMax
@@ -893,8 +985,12 @@ class OpenAICompatClient(LLMClient):
         *,
         validate: Callable[[httpx.Response], None] | None = None,
         cancel_check: Callable[[], bool] | None = None,
+        paid: list[LLMResponse] | None = None,
     ) -> httpx.Response:
+        """POST with retries; ``paid`` collects what answered but rejected attempts cost."""
+        paid = [] if paid is None else paid
         last_error: Exception | None = None
+        empty_only = True
         for attempt in range(self.max_retries + 1):
             _raise_if_cancelled(cancel_check)
             try:
@@ -918,7 +1014,11 @@ class OpenAICompatClient(LLMClient):
                         http_status=response.status_code,
                     )
                 if validate is not None:
-                    validate(response)
+                    try:
+                        validate(response)
+                    except _TransientProviderError:
+                        paid.append(_paid_attempt(self.provider, body, _usage_of(response)))
+                        raise
                 _raise_if_cancelled(cancel_check)
                 return response
             except LLMCancelledError:
@@ -926,15 +1026,12 @@ class OpenAICompatClient(LLMClient):
             except (_TransientProviderError, httpx.TransportError) as exc:
                 _raise_if_cancelled(cancel_check)
                 last_error = exc
+                empty_only = empty_only and _empty_answer(exc)
                 if self._can_retry(attempt, exc):
                     self._sleep_before_retry(attempt, exc, cancel_check=cancel_check)
                     continue
                 break
-        raise ProviderError(
-            f"{self.provider}: retries exhausted: {last_error}",
-            diagnostic_code="retry_exhausted",
-            http_status=provider_failure_diagnostics(last_error)[1],
-        ) from last_error
+        raise _retries_exhausted(self.provider, last_error, empty_only, paid) from last_error
 
 
 def build_client(spec: ProviderSpec) -> LLMClient:

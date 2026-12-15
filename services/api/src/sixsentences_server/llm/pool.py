@@ -58,6 +58,18 @@ _GLOBAL_USER_PROSE_STYLE = (
     "identifiers, quotations, structured data and LaTeX syntax."
 )
 
+EMPTY_ANSWER_LIMIT = 2
+
+
+def _projection(target: ModelRef, system: str, prompt: str, max_tokens: int) -> float:
+    """The cost a call to ``target`` reserves before the provider accepts it."""
+    input_tokens = (
+        len(system.encode("utf-8")) + len(prompt.encode("utf-8")) + 256
+        if target.provider == "gemini"
+        else max(1, (len(system) + len(prompt) + 3) // 4)
+    )
+    return projected_cost_usd(target.model, input_tokens, max_tokens, provider=target.provider)
+
 
 @dataclass
 class RoutingConfig:
@@ -128,6 +140,7 @@ class LLMPool:
         # while an individual call may still provide an explicit override.
         self.cancel_check: Callable[[], bool] | None = None
         self._unavailable_refs: set[ModelRef] = set()
+        self._empty_answers: dict[ModelRef, int] = {}
 
     # -- construction -------------------------------------------------------
 
@@ -197,6 +210,7 @@ class LLMPool:
         clone._usage_lock = self._usage_lock
         clone.cancel_check = self.cancel_check
         clone._unavailable_refs = self._unavailable_refs
+        clone._empty_answers = self._empty_answers
         return clone
 
     # -- capability checks ---------------------------------------------------
@@ -265,8 +279,30 @@ class LLMPool:
                 refs.append(ref)
         return refs
 
+    def _sets_aside(self, ref: ModelRef, diagnostic_code: str) -> bool:
+        """Whether a failed call sets its route aside for the rest of the pool's life.
+
+        An outage does. Invalid structured output does not: it is a property of
+        the call, often JSON cut off at a short output cap, not of the route. An
+        empty answer does once it is the ``EMPTY_ANSWER_LIMIT``-th in a row, so
+        a route that only answers emptily costs a run at most that many calls,
+        while one empty answer, which a model's thinking can cause on a short
+        cap, falls back for that call alone.
+        """
+        if diagnostic_code == "invalid_structured_response":
+            return False
+        if diagnostic_code != "empty_response":
+            return True
+        with self._usage_lock:
+            count = self._empty_answers.get(ref, 0) + 1
+            self._empty_answers[ref] = count
+        return count >= EMPTY_ANSWER_LIMIT
+
     def mark_unavailable(self, ref: ModelRef) -> None:
-        """Stop retrying a precision route that exhausted provider recovery."""
+        """Stop retrying a precision route that exhausted provider recovery.
+
+        ``complete`` decides with ``_sets_aside`` which failures land here.
+        """
         self._unavailable_refs.add(ref)
 
     def _routing_diagnostic_counts(
@@ -294,6 +330,30 @@ class LLMPool:
         )
 
     # -- calls ---------------------------------------------------------------
+
+    def projected_cost(
+        self,
+        task: TaskType,
+        *,
+        system: str,
+        prompt: str,
+        max_tokens: int,
+        ref: ModelRef | None = None,
+        fallback: bool = False,
+    ) -> float:
+        """The cost ``complete`` would reserve for this call, 0.0 without a route.
+
+        That is the first route's reservation, or with ``fallback`` the larger
+        of the first two routes', so a call sized by it can still fall back.
+        """
+        costs = [
+            _projection(target, system + _GLOBAL_USER_PROSE_STYLE, prompt, max_tokens)
+            for target in self._completion_candidates(task, ref)[:2]
+            if target.provider in self.clients
+        ]
+        if not costs:
+            return 0.0
+        return max(costs) if fallback else costs[0]
 
     def complete(
         self,
@@ -334,17 +394,7 @@ class LLMPool:
             client = self.clients.get(target.provider)
             if client is None:
                 continue
-            projected_input_tokens = (
-                len(system.encode("utf-8")) + len(prompt.encode("utf-8")) + 256
-                if target.provider == "gemini"
-                else max(1, (len(system) + len(prompt) + 3) // 4)
-            )
-            projected_cost = projected_cost_usd(
-                target.model,
-                projected_input_tokens,
-                max_tokens,
-                provider=target.provider,
-            )
+            projected_cost = _projection(target, system, prompt, max_tokens)
             budget = self.budget
             with budget.reserve(projected_cost) as reservation:
                 start = time.perf_counter()
@@ -432,9 +482,12 @@ class LLMPool:
                         if on_stream_reset is None:
                             raise
                         on_stream_reset()
-                    self.mark_unavailable(target)
+                    if self._sets_aside(target, exc.diagnostic_code):
+                        self.mark_unavailable(target)
                     continue
                 self._record_response(task, response, start, budget, reservation)
+                with self._usage_lock:
+                    self._empty_answers.pop(target, None)
                 # A provider response is billable even if cancellation wins while
                 # the request is in flight. Persist accounting before suppressing
                 # the now-stale result so spend never disappears from the ledger.
