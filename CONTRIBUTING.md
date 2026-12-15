@@ -80,6 +80,33 @@ Use the committed lockfiles. Supported runtimes are Python 3.12–3.14, Node.js
 22.9 or newer, Xcode 16.4 / Swift 5.10 or newer, `uv`, npm, and Docker Compose
 2.33.1 or newer. Companion CI also pins Xcode 26.1.1 to cover SpeechAnalyzer.
 
+### Which checks to run for the area you touched
+
+Run the commands for the area you changed before you push. They are copied from
+`.github/workflows/ci.yml`, so run them from the directory shown. A full run of
+the API suite takes about five minutes; the rows below are the minimum that
+CI will exercise for that area.
+
+| Area you touched | Run before pushing (from the directory shown) |
+| --- | --- |
+| `src/`, `tests/`, `.github/scripts/` (research engine) | `uv sync --frozen --group dev`, then `uv run ruff check src tests .github/scripts`, `uv run ruff format --check src tests .github/scripts`, `uv run mypy src/sixsentences`, `uv run pytest -q` (repo root) |
+| `services/api/` (application API and worker) | `uv sync --frozen --extra dev`, then `uv run --frozen --no-sync ruff check src scripts tests`, `uv run --frozen --no-sync mypy src`, `uv run --frozen --no-sync pytest -q`, `uv run --frozen --no-sync python scripts/audit_community_export.py .`, `uv run --frozen --no-sync python scripts/check_web_contracts.py --require-complete` (`services/api`) |
+| `apps/web/` | `npm ci`, then `npm run typecheck`, `npm run test:security`, `npm run test:ui`, `npm run build` (`apps/web`) |
+| `apps/browser-extension/` | `npm ci`, then `npm test` (`apps/browser-extension`) |
+| `apps/companion-macos/` (macOS only) | `bash apps/companion-macos/Scripts/audit-community-source.sh`, then `swift test --package-path apps/companion-macos --disable-sandbox` (repo root) |
+| `deploy/community/` | `bash deploy/community/test.sh` (repo root) |
+
+Two couplings are easy to miss:
+
+- **Export manifest.** A change under `services/api/` also has to rewrite
+  `COMMUNITY_EXPORT_MANIFEST.json`, or CI fails on a file-set mismatch. Run
+  `uv run --frozen --no-sync python scripts/audit_community_export.py --refresh-manifest`
+  from `services/api` after your change, and commit the updated manifest.
+- **Root `pyproject.toml`.** A change to the root `pyproject.toml` (or `uv.lock`)
+  can break `services/api`, because the API pins some of the same packages and
+  depends on the engine by path. Run the `services/api` rows as well as the
+  research-engine rows whenever you touch the root project files.
+
 ### Research engine
 
 ```console
