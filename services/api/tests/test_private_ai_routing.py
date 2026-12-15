@@ -226,6 +226,63 @@ def test_native_stream_preserves_visible_deltas_and_final_usage_only() -> None:
     assert response.input_tokens == 30
     assert response.output_tokens == 17
     assert response.cost_source == "gemini_usage"
+    assert response.finish_reason is None
+
+
+@pytest.mark.parametrize(("finish", "thoughts"), [("STOP", 380), ("MAX_TOKENS", 1262)])
+def test_native_stream_reports_the_finish_reason_of_the_last_chunk_that_carries_one(
+    finish: str, thoughts: int
+) -> None:
+    """A stream cut off at the cap ends with MAX_TOKENS after thinking spent most of it."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert json.loads(request.content)["generationConfig"]["maxOutputTokens"] == 1300
+        events: list[dict[str, object]] = [
+            {"candidates": [{"content": {"parts": [{"text": "Regular exercise "}]}}]},
+            {
+                "candidates": [
+                    {
+                        "content": {"parts": [{"text": "improves sleep [S1]."}]},
+                        "finishReason": finish,
+                    }
+                ],
+                "usageMetadata": {
+                    "serviceTier": "standard",
+                    "promptTokenCount": 4000,
+                    "candidatesTokenCount": 38,
+                    "thoughtsTokenCount": thoughts,
+                    "totalTokenCount": 4038 + thoughts,
+                },
+            },
+            {"candidates": [{"content": {"parts": [{"text": ""}]}}]},
+        ]
+        return httpx.Response(
+            200, text="".join(f"data: {json.dumps(event)}\n\n" for event in events)
+        )
+
+    response = _native_client(handler).complete_stream(
+        PRIVATE_DEFAULT_MODEL,
+        system="system",
+        prompt="private",
+        max_tokens=1300,
+        on_delta=lambda _delta: None,
+    )
+
+    assert response.text == "Regular exercise improves sleep [S1]."
+    assert response.finish_reason == finish
+    assert response.output_tokens == 38 + thoughts
+
+
+@pytest.mark.parametrize("finish", ["STOP", "MAX_TOKENS", None])
+def test_native_completion_reports_the_candidate_finish_reason(finish: str | None) -> None:
+    candidate: dict[str, object] = {"content": {"parts": [{"text": "A short answer."}]}}
+    if finish is not None:
+        candidate["finishReason"] = finish
+    client = _native_client(lambda _: httpx.Response(200, json={"candidates": [candidate]}))
+
+    response = client.complete(PRIVATE_DEFAULT_MODEL, system="s", prompt="p", max_tokens=100)
+
+    assert response.finish_reason == finish
 
 
 def test_missing_usage_uses_conservative_reserve_not_zero() -> None:

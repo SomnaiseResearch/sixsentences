@@ -10,12 +10,13 @@ from sixsentences_server.core.answer_output import (
     complete_public_answer,
     contains_internal_tool_syntax,
 )
-from sixsentences_server.llm.base import LLMCancelledError, LLMResponse
+from sixsentences_server.llm.base import BudgetExceededError, LLMCancelledError, LLMResponse
 from sixsentences_server.llm.pool import LLMPool
+from sixsentences_server.llm.providers import ProviderError
 
 
 class DraftPool:
-    def __init__(self, drafts: list[str | Exception]) -> None:
+    def __init__(self, drafts: list[str | LLMResponse | Exception]) -> None:
         self.drafts = iter(drafts)
         self.requests: list[dict[str, Any]] = []
 
@@ -24,10 +25,27 @@ class DraftPool:
         draft = next(self.drafts)
         if isinstance(draft, Exception):
             raise draft
+        response = (
+            draft if isinstance(draft, LLMResponse) else LLMResponse(draft, "mock", "mock", 1, 1)
+        )
         sink = cast(Callable[[str], None], kwargs["on_delta"])
-        for offset in range(0, len(draft), 3):
-            sink(draft[offset : offset + 3])
-        return LLMResponse(draft, "mock", "mock", 1, 1)
+        for offset in range(0, len(response.text), 3):
+            sink(response.text[offset : offset + 3])
+        return response
+
+
+_CUT_OFF = "Regular exercise improves sleep quality in adults [S1]."
+_COMPLETE = (
+    "Regular exercise improves sleep quality in adults [S1]. Moderate aerobic training "
+    "shortens the time it takes to fall asleep [S2], and resistance training helps older "
+    "adults sleep longer [S3]. The effects are strongest after several weeks [S4]."
+)
+
+
+def _answered(text: str, output_tokens: int, finish_reason: str | None) -> LLMResponse:
+    return LLMResponse(
+        text, "gemini-3.6-flash", "gemini", 4_000, output_tokens, finish_reason=finish_reason
+    )
 
 
 @pytest.mark.parametrize(
@@ -156,3 +174,69 @@ def test_ordinary_planning_requests_keep_existing_behavior() -> None:
         ).text
         == answer
     )
+
+
+@pytest.mark.parametrize(
+    ("output_tokens", "finish_reason"),
+    [(1300, "MAX_TOKENS"), (1300, "length"), (1300, None), (1284, None)],
+)
+def test_an_answer_the_output_limit_cut_off_is_written_again(
+    output_tokens: int, finish_reason: str | None
+) -> None:
+    """Gemini counts thinking as output, so thinking can spend the cap before the answer ends."""
+    pool = DraftPool(
+        [_answered(_CUT_OFF, output_tokens, finish_reason), _answered(_COMPLETE, 620, "STOP")]
+    )
+
+    response = complete_public_answer(cast(LLMPool, pool), system="s", prompt="p", max_tokens=1300)
+
+    assert response.text == _COMPLETE
+    assert len(pool.requests) == 2
+    assert pool.requests[0]["prompt"] == pool.requests[1]["prompt"]
+    assert all(request["max_tokens"] == 1300 for request in pool.requests)
+
+
+@pytest.mark.parametrize(("output_tokens", "finish_reason"), [(1300, "stop"), (1283, None)])
+def test_an_answer_that_ended_on_its_own_is_published_at_once(
+    output_tokens: int, finish_reason: str | None
+) -> None:
+    pool = DraftPool([_answered(_COMPLETE, output_tokens, finish_reason)])
+
+    response = complete_public_answer(cast(LLMPool, pool), system="s", prompt="p", max_tokens=1300)
+
+    assert response.text == _COMPLETE
+    assert len(pool.requests) == 1
+
+
+@pytest.mark.parametrize(
+    "repair",
+    [
+        _answered("Regular exercise", 1300, "MAX_TOKENS"),
+        '<invoke name="web_search">',
+        BudgetExceededError("the question budget is spent"),
+        ProviderError("all routed models failed"),
+    ],
+)
+def test_a_cut_off_answer_stays_the_result_when_no_complete_one_follows(
+    repair: LLMResponse | str | Exception,
+) -> None:
+    pool = DraftPool([_answered(_CUT_OFF, 1300, "MAX_TOKENS"), repair])
+
+    response = complete_public_answer(cast(LLMPool, pool), system="s", prompt="p", max_tokens=1300)
+
+    assert response.text == _CUT_OFF
+    assert len(pool.requests) == 2
+
+
+def test_a_refused_repair_of_an_unusable_answer_still_reaches_the_budget_guard() -> None:
+    pool = DraftPool(['<invoke name="web_search">', BudgetExceededError("refused")])
+
+    with pytest.raises(BudgetExceededError):
+        complete_public_answer(cast(LLMPool, pool), system="s", prompt="p", max_tokens=1300)
+
+
+def test_a_cancelled_repair_never_publishes_the_cut_off_answer() -> None:
+    pool = DraftPool([_answered(_CUT_OFF, 1300, "MAX_TOKENS"), LLMCancelledError("stopped")])
+
+    with pytest.raises(LLMCancelledError):
+        complete_public_answer(cast(LLMPool, pool), system="s", prompt="p", max_tokens=1300)
