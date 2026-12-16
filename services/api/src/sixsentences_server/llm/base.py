@@ -64,6 +64,9 @@ class LLMResponse:
     # Provider-returned, user-visible reasoning. Encrypted/signature payloads
     # and hidden scratchpads are never exposed here.
     reasoning: str | None = None
+    # Why the provider ended the output, in its own words: native Gemini says
+    # MAX_TOKENS and OpenAI-compatible routes say length when the cap ended it.
+    finish_reason: str | None = None
 
 
 @dataclass(frozen=True)

@@ -27,7 +27,9 @@ from sixsentences_server.core.models import WorkRecord
 from sixsentences_server.llm.base import BudgetExceededError, TaskType
 from sixsentences_server.llm.pool import LLMPool
 
-ANSWER_MAX_TOKENS = 1300
+# Native Gemini counts thinking as output, so the cap holds both; at 1,300
+# tokens low thinking sometimes left room for only one sentence.
+ANSWER_MAX_TOKENS = 2048
 MIN_ANSWER_SOURCES = 3
 CHARS_PER_OUTPUT_TOKEN = 4
 SOURCES_HEADER = "Sources (cite by id in [brackets]):\n"

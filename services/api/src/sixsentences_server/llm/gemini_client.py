@@ -74,6 +74,15 @@ def _text(payload: dict[str, Any]) -> str:
     )
 
 
+def _finish_reason(payload: dict[str, Any]) -> str | None:
+    """The first candidate's finishReason, such as STOP or MAX_TOKENS, if the payload has one."""
+    candidates = payload.get("candidates")
+    if not isinstance(candidates, list) or not candidates or not isinstance(candidates[0], dict):
+        return None
+    reason = candidates[0].get("finishReason")
+    return reason if isinstance(reason, str) and reason else None
+
+
 def _result(
     model: str,
     text: str,
@@ -81,6 +90,7 @@ def _result(
     *,
     input_estimate: int,
     output_cap: int,
+    finish_reason: str | None,
 ) -> LLMResponse:
     # Native candidates and thoughts are distinct fields. Never add thought
     # tokens to totalTokenCount, which already includes them and the input.
@@ -93,6 +103,7 @@ def _result(
         output_tokens=parsed.output_tokens if parsed else output_cap,
         cached_input_tokens=parsed.cached_input_tokens if parsed else 0,
         cost_source="gemini_usage" if parsed else "gemini_estimate",
+        finish_reason=finish_reason,
     )
 
 
@@ -212,6 +223,7 @@ class GeminiClient(LLMClient):
                     usage,
                     input_estimate=len(system.encode()) + len(prompt.encode()) + 256,
                     output_cap=max_tokens,
+                    finish_reason=_finish_reason(payload),
                 )
             except (ProviderError, httpx.TransportError, ValueError) as exc:
                 if not _no_billable_egress(exc):
@@ -265,6 +277,7 @@ class GeminiClient(LLMClient):
             _raise_if_cancelled(cancel_check)
             chunks: list[str] = []
             usage: dict[str, Any] = {}
+            finish_reason: str | None = None
             watcher: _StreamCancellationWatcher | None = None
             try:
                 with self.http.stream(
@@ -285,6 +298,7 @@ class GeminiClient(LLMClient):
                                 raise ValueError("Invalid response")
                             if isinstance(payload.get("usageMetadata"), dict):
                                 usage.update(payload["usageMetadata"])
+                            finish_reason = _finish_reason(payload) or finish_reason
                             if delta := _text(payload):
                                 chunks.append(delta)
                                 on_delta(delta)
@@ -300,6 +314,7 @@ class GeminiClient(LLMClient):
                     usage,
                     input_estimate=len(system.encode()) + len(prompt.encode()) + 256,
                     output_cap=max_tokens,
+                    finish_reason=finish_reason,
                 )
             except (
                 ProviderError,

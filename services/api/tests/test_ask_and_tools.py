@@ -3,6 +3,7 @@
 import json
 import re
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import date
 from types import SimpleNamespace
 from typing import Any
@@ -39,7 +40,13 @@ from sixsentences_server.chat.service import (
 )
 from sixsentences_server.core.models import WorkRecord
 from sixsentences_server.corpus.duckdb_store import DuckDBCorpus
-from sixsentences_server.llm.base import BudgetExceededError, BudgetGovernor, ModelRef, TaskType
+from sixsentences_server.llm.base import (
+    BudgetExceededError,
+    BudgetGovernor,
+    LLMResponse,
+    ModelRef,
+    TaskType,
+)
 from sixsentences_server.llm.mock import MockClient, mock_pool
 from sixsentences_server.llm.pool import LLMPool, RoutingConfig
 from sixsentences_server.llm.privacy import PRIVATE_DEFAULT_MODEL
@@ -60,6 +67,7 @@ from sixsentences_server.pipeline.ask import (
     _stream_ask_completion,
     _web_search_query,
 )
+from sixsentences_server.pipeline.ask_budget import ANSWER_MAX_TOKENS
 
 
 def test_cancelled_quick_answer_cannot_finalize_a_stale_worker() -> None:
@@ -234,7 +242,7 @@ def test_interrupted_stream_restarts_with_a_distinct_fallback_attempt() -> None:
             on_delta("discarded draft " * 6)
             on_stream_reset()
             on_delta("Grounded fallback answer.")
-            return SimpleNamespace(text="Grounded fallback answer.", reasoning=None)
+            return LLMResponse("Grounded fallback answer.", "mock", "mock", 1, 1)
 
     recorder = Recorder()
     response = _stream_ask_completion(
@@ -3142,13 +3150,15 @@ def _ask_on_a_budget(
     model_replies: Callable[[str, str], str | None] = lambda _model, _prompt: None,
     fallback: str = PRIVATE_DEFAULT_MODEL,
     day: date | None = None,
+    client: Callable[[Callable[[str, str], str]], MockClient] = MockClient,
 ) -> tuple[dict[str, Any], list[dict[str, Any]], list[str]]:
     """Ask ``question`` on a question budget of ``limit`` over the priced default model.
 
     At the 2027 Gemini 3.6 Flash tariff, the answer's projected cost over the
     seventy default sources is more than a whole USD 0.05 budget, as a Free
     question's is in the hosted edition. ``replies`` answers the prompts of
-    optional steps; every prompt is returned for assertions.
+    optional steps; every prompt is returned for assertions. ``client`` builds
+    the route's mock client around the prompt handler.
     """
     prompts: list[str] = []
     if day is not None:
@@ -3170,7 +3180,7 @@ def _ask_on_a_budget(
 
     flash = ModelRef("gemini", PRIVATE_DEFAULT_MODEL)
     pool = LLMPool(
-        clients={"gemini": MockClient(handler)},
+        clients={"gemini": client(handler)},
         routing=RoutingConfig(
             synthesis=flash, adjudication=ModelRef("gemini", fallback), screening=[flash]
         ),
@@ -3207,18 +3217,22 @@ def _answer_prompt(prompts: list[str], question: str) -> str:
 
 
 @pytest.mark.parametrize(
-    ("day", "columns"),
-    [(date(2026, 12, 15), ""), (date(2027, 1, 1), ', "table_columns": ["design", "sample"]')],
+    ("day", "columns", "limit"),
+    [
+        (date(2026, 12, 15), "", 0.05),
+        (date(2027, 1, 1), ', "table_columns": ["design", "sample"]', 0.055),
+    ],
 )
 def test_quick_answer_builds_a_requested_table_before_it_adds_sources(
-    corpus: DuckDBCorpus, monkeypatch: pytest.MonkeyPatch, day: date, columns: str
+    corpus: DuckDBCorpus, monkeypatch: pytest.MonkeyPatch, day: date, columns: str, limit: float
 ) -> None:
     """A table the user asked for has priority over sources beyond the smallest answer.
 
     Before, a table spent first left the answer too little and the question
     failed after paying for the table. On a USD 0.05 question with seventy
     sources the table is built now and the answer keeps at least three sources;
-    asked without a table, the same answer draws on more sources.
+    asked without a table, the same answer draws on more sources. At the 2027
+    tariff the answer's share leaves a two-column table room from USD 0.055.
     """
     del corpus
     question = "Compare two sleep studies in a table."
@@ -3232,6 +3246,7 @@ def test_quick_answer_builds_a_requested_table_before_it_adds_sources(
         plan='"compare_papers": true, "show_paper": false, "table": true' + columns + "}",
         replies=table,
         day=day,
+        limit=limit,
     )
 
     assert run["status"] == "completed"
@@ -3249,6 +3264,7 @@ def test_quick_answer_builds_a_requested_table_before_it_adds_sources(
         question="What do sleep studies say about exercise?",
         plan='"compare_papers": false, "show_paper": false, "table": false}',
         day=day,
+        limit=limit,
     )
     plain = _final_answer(plain_history)["payload"]["sources_considered"]
     assert plain > with_table or with_table == plain == 70
@@ -3360,6 +3376,90 @@ def test_quick_answer_whose_repair_does_not_fit_ends_with_the_capacity_message(
     assert not [message for message in history if message["role"] == "assistant"]
 
 
+def _cutting_off_the_first_answer(
+    question: str, cut_off: str, caps: list[int] | None = None
+) -> Callable[[Callable[[str, str], str]], MockClient]:
+    """A route whose first answer to ``question`` stops at the output cap after ``cut_off``.
+
+    ``caps`` collects the output cap of every answer call.
+    """
+
+    class CutOff(MockClient):
+        answered = False
+
+        def complete(
+            self, model: str, *, system: str, prompt: str, max_tokens: int = 2048, **kwargs: Any
+        ) -> LLMResponse:
+            response = super().complete(
+                model, system=system, prompt=prompt, max_tokens=max_tokens, **kwargs
+            )
+            if not _is_answer_prompt(prompt, question):
+                return response
+            if caps is not None:
+                caps.append(max_tokens)
+            if self.answered:
+                return response
+            self.answered = True
+            return replace(
+                response, text=cut_off, output_tokens=max_tokens, finish_reason="MAX_TOKENS"
+            )
+
+    return CutOff
+
+
+def test_quick_answer_rewrites_an_answer_the_output_limit_cut_off(
+    corpus: DuckDBCorpus, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Thinking that spends the output cap no longer leaves a one-sentence answer behind.
+
+    Native Gemini counts thinking as output. At 1,300 tokens, low thinking
+    sometimes spent the cap after one sentence; the answer now has 2,048.
+    """
+    del corpus
+    question = "Does exercise improve sleep?"
+    caps: list[int] = []
+    complete = (
+        "Regular exercise improves sleep quality [S1]. Aerobic training shortens the time "
+        "it takes to fall asleep [S2], and resistance training helps older adults [S3]."
+    )
+    run, history, prompts = _ask_on_a_budget(
+        monkeypatch,
+        question=question,
+        plan='"compare_papers": false, "show_paper": false, "table": false}',
+        limit=1.0,
+        answer=complete,
+        client=_cutting_off_the_first_answer(
+            question, "Regular exercise improves sleep [S1].", caps
+        ),
+    )
+
+    assert run["status"] == "completed", run["error"]
+    answer = _final_answer(history)
+    assert answer["content"] == complete
+    assert len([prompt for prompt in prompts if _is_answer_prompt(prompt, question)]) == 2
+    assert caps == [ANSWER_MAX_TOKENS] * 2 and ANSWER_MAX_TOKENS == 2048
+
+
+def test_quick_answer_keeps_a_cut_off_answer_whose_repair_the_budget_refuses(
+    corpus: DuckDBCorpus, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A Free question sized for one answer keeps the paid cut-off text, not a capacity error."""
+    del corpus
+    question = "Does exercise improve sleep?"
+    cut_off = "Regular exercise improves sleep [S1]."
+    run, history, prompts = _ask_on_a_budget(
+        monkeypatch,
+        question=question,
+        plan='"compare_papers": false, "show_paper": false, "table": false}',
+        client=_cutting_off_the_first_answer(question, cut_off),
+        day=date(2027, 1, 1),
+    )
+
+    assert run["status"] == "completed", run["error"]
+    assert _final_answer(history)["content"].startswith(cut_off)
+    assert len([prompt for prompt in prompts if _is_answer_prompt(prompt, question)]) == 1
+
+
 def test_quick_answer_capacity_message_follows_the_question_language(
     corpus: DuckDBCorpus, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -3466,7 +3566,7 @@ def test_quick_answer_stops_reading_full_texts_it_cannot_afford(
         question=question,
         plan='"compare_papers": true, "show_paper": false, "table": false}',
         works=_TOPICAL_WORKS,
-        limit=0.035,
+        limit=0.042,
     )
 
     assert run["status"] == "completed", run["error"]

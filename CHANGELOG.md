@@ -431,6 +431,19 @@ equivalents for Python package metadata.
 
 ### Fixed
 
+- A quick answer or chat answer that the output cap cut off is written again instead
+  of being published as finished. Native Gemini counts thinking as output, so thinking
+  could spend the cap and leave a single sentence that the run stored as a complete
+  answer. `LLMResponse` now carries the provider's `finish_reason` (`MAX_TOKENS` on
+  Gemini, `length` on OpenAI-compatible routes), and where a route reports none, an
+  output count within 16 tokens of the cap counts as cut off. The repair is the same
+  metered call as for other unusable answers; a cut-off answer stays the result only
+  when no complete one follows, for instance when the question's budget cannot carry
+  the repair. A quick answer's output cap rises from 1,300 to 2,048 tokens, so its
+  projected cost, and the share it holds while optional steps run, grows by up to
+  USD 0.0028 at the current Gemini 3.6 Flash tariff and USD 0.0056 from 2027-01-01.
+  On a USD 0.05 question at the 2027 tariff, that can leave a requested comparison
+  table too little room; it is then skipped and named below the answer.
 - A quick answer on a tight question budget, such as a deployment's USD 0.05 per
   question, no longer fails after its research steps. The smallest useful answer, over
   three sources, is held while optional steps run: a comparison table, reading full

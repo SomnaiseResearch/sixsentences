@@ -332,6 +332,12 @@ def _paid_attempt(provider: str, body: dict[str, object], usage: object) -> LLMR
     )
 
 
+def _choice_finish_reason(choice: object) -> str | None:
+    """A chat-completions choice's finish_reason, such as stop or length, if it has one."""
+    reason = choice.get("finish_reason") if isinstance(choice, dict) else None
+    return reason if isinstance(reason, str) and reason else None
+
+
 def _combined(responses: Sequence[LLMResponse]) -> LLMResponse | None:
     """One response holding the tokens and cost of several paid attempts, the last one's text."""
     if not responses:
@@ -678,7 +684,8 @@ class OpenAICompatClient(LLMClient):
         _raise_if_cancelled(cancel_check)
         data = response.json()
         try:
-            text = _strip_think(data["choices"][0]["message"]["content"] or "")
+            choice = data["choices"][0]
+            text = _strip_think(choice["message"]["content"] or "")
             usage = data.get("usage") or {}
         except (KeyError, IndexError) as exc:
             raise ProviderError(
@@ -701,6 +708,7 @@ class OpenAICompatClient(LLMClient):
             cached_input_tokens=_cached_input_tokens(usage, input_tokens),
             cost_usd=billed_cost,
             cost_source="provider" if billed_cost is not None else "catalog",
+            finish_reason=_choice_finish_reason(choice),
         )
         return _combined([*paid, answered]) or answered
 
@@ -754,6 +762,7 @@ class OpenAICompatClient(LLMClient):
             emitted_reasoning_phases: set[str] = set()
             usage: dict[str, Any] = {}
             response_model = model
+            finish_reason: str | None = None
 
             def emit_visible(delta: str) -> None:
                 nonlocal visible_received
@@ -805,6 +814,7 @@ class OpenAICompatClient(LLMClient):
                             choices = event.get("choices") or []
                             if not choices:
                                 continue
+                            finish_reason = _choice_finish_reason(choices[0]) or finish_reason
                             delta = choices[0].get("delta") or {}
                             reasoning_phase = _reasoning_phase(delta)
                             if reasoning_phase and reasoning_phase not in emitted_reasoning_phases:
@@ -845,6 +855,7 @@ class OpenAICompatClient(LLMClient):
                     cost_usd=billed_cost,
                     cost_source="provider" if billed_cost is not None else "catalog",
                     reasoning="\n".join(reasoning_parts) or None,
+                    finish_reason=finish_reason,
                 )
                 return _combined([*paid, answered]) or answered
             except LLMCancelledError:

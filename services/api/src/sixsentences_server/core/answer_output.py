@@ -5,7 +5,7 @@ from collections.abc import Callable
 from dataclasses import replace
 from html import unescape
 
-from sixsentences_server.llm.base import LLMResponse, TaskType
+from sixsentences_server.llm.base import BudgetExceededError, LLMResponse, TaskType
 from sixsentences_server.llm.pool import LLMPool
 from sixsentences_server.llm.providers import ProviderError
 
@@ -56,6 +56,23 @@ class PublicAnswerError(ProviderError):
     """A bounded synthesis retry still did not produce a public answer."""
 
 
+_OUTPUT_LIMIT_REASONS = frozenset({"length", "max_tokens"})
+_OUTPUT_LIMIT_MARGIN = 16
+
+
+def _stopped_at_output_limit(response: LLMResponse, max_tokens: int) -> bool:
+    """Whether the output cap, not the model, ended ``response``.
+
+    A reported finish reason decides: ``length`` on OpenAI-compatible routes,
+    ``MAX_TOKENS`` on native Gemini. Without one, an output count within a few
+    tokens of the cap counts as cut off, since native Gemini output includes
+    thinking that can spend the cap before the visible answer ends.
+    """
+    if response.finish_reason is not None:
+        return response.finish_reason.lower() in _OUTPUT_LIMIT_REASONS
+    return response.output_tokens >= max_tokens - _OUTPUT_LIMIT_MARGIN
+
+
 def contains_internal_tool_syntax(text: str) -> bool:
     """Recognize complete, escaped and truncated model-only tool envelopes."""
 
@@ -79,26 +96,48 @@ def complete_public_answer(
     an answer. The caller still owns citation/claim checks and final formatting.
     Every completion goes through the same metered, cancellable pool; no tool
     execution or fresh retrieval is available to the repair call.
+
+    An answer the output cap cut off is repaired too, but stays the result when
+    no complete answer follows: when the repair is cut off or unusable as well,
+    or when the budget or the provider refuses it. A refused repair of any
+    other unusable answer still raises, so the caller can size the answer anew.
     """
 
+    cut_off: LLMResponse | None = None
     for attempt in range(2):
-        response = pool.complete(
-            TaskType.CHAT,
-            system=system if attempt == 0 else system + _ANSWER_REPAIR,
-            prompt=prompt,
-            max_tokens=max_tokens,
-            on_delta=lambda _delta: None,
-            on_stream_reset=on_stream_reset,
-        )
+        try:
+            response = pool.complete(
+                TaskType.CHAT,
+                system=system if attempt == 0 else system + _ANSWER_REPAIR,
+                prompt=prompt,
+                max_tokens=max_tokens,
+                on_delta=lambda _delta: None,
+                on_stream_reset=on_stream_reset,
+            )
+        except (BudgetExceededError, ProviderError):
+            if cut_off is None:
+                raise
+            break
         if (
             not response.text.strip()
             or contains_internal_tool_syntax(response.text)
             or (require_completed_research_answer and contains_only_research_meta(response.text))
         ):
             continue
-        if response.reasoning and contains_internal_tool_syntax(response.reasoning):
-            response = replace(response, reasoning=None)
-        if response.reasoning and on_reasoning is not None:
-            on_reasoning(response.reasoning)
-        return response
+        if _stopped_at_output_limit(response, max_tokens):
+            if cut_off is None or len(response.text) > len(cut_off.text):
+                cut_off = response
+            continue
+        return _published(response, on_reasoning)
+    if cut_off is not None:
+        return _published(cut_off, on_reasoning)
     raise PublicAnswerError("The answer could not be completed. Please try again shortly.")
+
+
+def _published(response: LLMResponse, on_reasoning: Callable[[str], None] | None) -> LLMResponse:
+    """``response`` as published, its reasoning forwarded unless it holds a tool envelope."""
+    if response.reasoning and contains_internal_tool_syntax(response.reasoning):
+        response = replace(response, reasoning=None)
+    if response.reasoning and on_reasoning is not None:
+        on_reasoning(response.reasoning)
+    return response

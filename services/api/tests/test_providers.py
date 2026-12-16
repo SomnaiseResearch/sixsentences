@@ -1307,6 +1307,34 @@ def test_openai_adapter_bounds_completion_and_reasoning_tokens_together(stream: 
     assert bodies[0]["reasoning_effort"] == "low"
 
 
+@pytest.mark.parametrize("stream", [False, True])
+@pytest.mark.parametrize("finish", ["stop", "length", None])
+def test_openai_compat_reports_the_choice_finish_reason(stream: bool, finish: str | None) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        usage = {"prompt_tokens": 3, "completion_tokens": 90}
+        if stream:
+            events = [
+                {"choices": [{"delta": {"content": "A short "}, "finish_reason": None}]},
+                {"choices": [{"delta": {"content": "answer."}, "finish_reason": finish}]},
+                {"choices": [], "usage": usage},
+            ]
+            text = "".join(f"data: {json.dumps(event)}\n\n" for event in events)
+            return httpx.Response(200, text=text + "data: [DONE]\n\n")
+        choice = {"message": {"content": "A short answer."}, "finish_reason": finish}
+        return httpx.Response(200, json={"choices": [choice], "usage": usage})
+
+    client = _compat_client(handler)
+    if stream:
+        response = client.complete_stream(
+            "deepseek-v4-flash", system="s", prompt="p", max_tokens=90, on_delta=lambda _d: None
+        )
+    else:
+        response = client.complete("deepseek-v4-flash", system="s", prompt="p", max_tokens=90)
+
+    assert response.text == "A short answer."
+    assert response.finish_reason == finish
+
+
 def test_other_openai_compatible_providers_keep_max_tokens() -> None:
     bodies: list[dict[str, Any]] = []
 

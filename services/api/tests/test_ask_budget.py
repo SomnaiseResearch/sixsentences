@@ -27,6 +27,7 @@ from sixsentences_server.llm.mock import MockClient
 from sixsentences_server.llm.pool import LLMPool, RoutingConfig
 from sixsentences_server.llm.privacy import PRIVATE_DEFAULT_MODEL
 from sixsentences_server.pipeline.ask_budget import (
+    ANSWER_MAX_TOKENS,
     CAPACITY_MESSAGES,
     MIN_ANSWER_SOURCES,
     AnswerBudget,
@@ -284,7 +285,11 @@ def test_a_fallback_fit_sizes_the_answer_for_the_pricier_route() -> None:
     assert MIN_ANSWER_SOURCES <= fallback < first
     prompt = "\n\n".join([budget.sources(_WORKS, fallback), _parts()[1]])
     pro = budget.pool.projected_cost(
-        TaskType.CHAT, system=budget.system, prompt=prompt, max_tokens=1300, fallback=True
+        TaskType.CHAT,
+        system=budget.system,
+        prompt=prompt,
+        max_tokens=ANSWER_MAX_TOKENS,
+        fallback=True,
     )
     assert pro == budget.cost(prompt, fallback=True) > budget.cost(prompt)
 
