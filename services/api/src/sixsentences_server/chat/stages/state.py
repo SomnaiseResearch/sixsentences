@@ -2,13 +2,13 @@
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Literal
 
 from sqlalchemy.orm import Session
 
 from sixsentences_server.acquisition.service import Acquirer
 from sixsentences_server.chat.discovery.constraints import PaperDiscoveryConstraints
-from sixsentences_server.chat.types import ChatEventSink, ToolStep
+from sixsentences_server.chat.types import ChatAnswer, ChatEventSink, ToolStep
 from sixsentences_server.connectors.websearch import WebSearchCallBudget
 from sixsentences_server.core.db import Run
 from sixsentences_server.core.models import WorkRecord
@@ -99,3 +99,28 @@ class ToolPlan:
     hard_tool_limit: int
     special_tool_request: bool
     evidence_request: bool
+
+
+@dataclass(frozen=True)
+class ToolRound:
+    """One tool round: its index, the router's decision, the chosen tool and its reason."""
+
+    round_index: int
+    decision: dict[str, Any]
+    tool: str
+    reason: str
+
+
+@dataclass(frozen=True)
+class RoundOutcome:
+    """How a tool round ends.
+
+    NEXT is what the tool loop does after the round; an ANSWER ends the turn with it.
+    """
+
+    next: Literal["continue", "break"]
+    answer: ChatAnswer | None = None
+
+
+NEXT_ROUND = RoundOutcome("continue")
+STOP_ROUNDS = RoundOutcome("break")

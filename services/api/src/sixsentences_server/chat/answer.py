@@ -17,7 +17,6 @@ from sqlalchemy.orm import Session
 from sixsentences_server.acquisition.service import Acquirer
 from sixsentences_server.acquisition.upload import is_verified_work_id
 from sixsentences_server.agent.actions import (
-    bind_workspace_actions,
     normalize_workspace_actions_for_request,
     propose_workspace_actions,
 )
@@ -30,15 +29,10 @@ from sixsentences_server.chat.discovery.constraints import (
     paper_discovery_satisfying_works,
 )
 from sixsentences_server.chat.discovery.routing import _paper_discovery_routing_decision
-from sixsentences_server.chat.editing.resources import (
-    _apply_pdf_comment_mutation,
-    _apply_table_mutation,
-)
 from sixsentences_server.chat.editing.tables import _extract_data_table
 from sixsentences_server.chat.intents import (
     _CITE_FORMAT,
     _CONTEXTUAL_SHOW_PAPER_ASK,
-    _DELETE_VERB,
     _PAPER_OVERVIEW_ASK,
     _SAVE_PAPER_ASK,
     _SHOW_PAPER_ASK,
@@ -74,6 +68,7 @@ from sixsentences_server.chat.sources.works import (
 )
 from sixsentences_server.chat.stages.context import gather_context
 from sixsentences_server.chat.stages.finish import finish_turn
+from sixsentences_server.chat.stages.handlers.dispatch import ROUND_HANDLERS
 from sixsentences_server.chat.stages.opening import open_turn, read_shared_urls
 from sixsentences_server.chat.stages.planning import (
     count_tool_rounds,
@@ -81,7 +76,7 @@ from sixsentences_server.chat.stages.planning import (
     research_before_rounds,
 )
 from sixsentences_server.chat.stages.request import validate_request
-from sixsentences_server.chat.stages.state import ToolLoopState
+from sixsentences_server.chat.stages.state import ToolLoopState, ToolRound
 from sixsentences_server.chat.tools.catalog import (
     _enable_work_tools,
 )
@@ -90,7 +85,6 @@ from sixsentences_server.chat.tools.decision import (
     _extension_allowed,
     _search_call_count,
     _tool_decision_signature,
-    _valid_questions,
     _web_search_call_count,
 )
 from sixsentences_server.chat.tools.execution import (
@@ -128,8 +122,6 @@ from sixsentences_server.chat.types import (
 from sixsentences_server.chat.ui import (
     CHART_KINDS,
     build_chart,
-    clarify_form,
-    followups_form,
 )
 from sixsentences_server.chat.work_ids import (
     _WORK_ID_IN,
@@ -709,124 +701,14 @@ def answer_question(
         reason = str(decision.get("reason", ""))
         _raise_if_chat_cancelled(pool)
 
-        if tool == "edit_table":
-            raw_message_id = decision.get("message_id")
-            raw_revision = decision.get("expected_revision")
-            try:
-                message_id = int(raw_message_id) if raw_message_id not in (None, "") else None
-                expected_revision = int(raw_revision) if raw_revision not in (None, "") else None
-            except (TypeError, ValueError):
-                message_id = None
-                expected_revision = None
-            operations = [
-                dict(operation)
-                for operation in (decision.get("operations") or [])
-                if isinstance(operation, dict)
-            ]
-            pending_row = _start_tool_step_live(
-                session,
-                run,
-                tool,
-                str(raw_message_id or "latest table"),
-                reason,
-                round_index + 1,
-            )
-            try:
-                result = _apply_table_mutation(
-                    session,
-                    run,
-                    message_id=message_id,
-                    expected_revision=expected_revision,
-                    operations=operations,
-                    allow_delete=bool(_DELETE_VERB.search(question)),
-                )
-                step = ToolStep(
-                    tool=tool,
-                    query=str(raw_message_id or "latest table"),
-                    reason=reason,
-                    results=[result],
-                )
-            except (TypeError, ValueError) as exc:
-                step = ToolStep(
-                    tool=tool,
-                    query=str(raw_message_id or "latest table"),
-                    reason=reason,
-                    results=[{"error": str(exc)}],
-                    status="failed",
-                )
-            state.steps.append(step)
-            _finish_tool_step_live(
-                session,
-                pending_row,
-                step,
-                iteration=round_index + 1,
-                extra_payload={"kind": "table_mutation"},
-            )
-            state.tools.pop("edit_table", None)
-            continue
-
-        if tool == "edit_pdf_comment":
-            document_candidates = context.editable_resources.get("documents") or []
-            raw_document_id = decision.get("document_id")
-            raw_annotation_id = decision.get("annotation_id")
-            try:
-                document_id = int(
-                    raw_document_id
-                    if raw_document_id not in (None, "")
-                    else document_candidates[0]["document_id"]
-                )
-                annotation_id = (
-                    int(raw_annotation_id) if raw_annotation_id not in (None, "") else None
-                )
-            except (IndexError, KeyError, TypeError, ValueError):
-                document_id = 0
-                annotation_id = None
-            operation = str(decision.get("operation") or "").strip().lower()
-            pending_row = _start_tool_step_live(
-                session,
-                run,
-                tool,
-                operation or "PDF comment",
-                reason,
-                round_index + 1,
-            )
-            try:
-                result = _apply_pdf_comment_mutation(
-                    session,
-                    run,
-                    operation=operation,
-                    document_id=document_id,
-                    annotation_id=annotation_id,
-                    expected_state=str(decision.get("expected_state") or ""),
-                    page=decision.get("page"),
-                    quote=str(decision.get("quote") or ""),
-                    note=(str(decision.get("note")) if decision.get("note") is not None else None),
-                    color=str(decision.get("color") or "").strip().lower(),
-                    allow_delete=bool(_DELETE_VERB.search(question)),
-                )
-                step = ToolStep(
-                    tool=tool,
-                    query=operation,
-                    reason=reason,
-                    results=[result],
-                )
-            except (TypeError, ValueError) as exc:
-                step = ToolStep(
-                    tool=tool,
-                    query=operation or "PDF comment",
-                    reason=reason,
-                    results=[{"error": str(exc)}],
-                    status="failed",
-                )
-            state.steps.append(step)
-            _finish_tool_step_live(
-                session,
-                pending_row,
-                step,
-                iteration=round_index + 1,
-                extra_payload={"kind": "annotation_mutation"},
-            )
-            state.tools.pop("edit_pdf_comment", None)
+        tool_round = ToolRound(round_index=round_index, decision=decision, tool=tool, reason=reason)
+        handler = ROUND_HANDLERS.get(tool)
+        if handler is not None:
+            outcome = handler(request, context, state, tool_round)
+            if outcome.answer is not None:
+                return outcome.answer
+            if outcome.next == "break":
+                break
             continue
 
         if tool == "verify_claim":
@@ -847,46 +729,6 @@ def answer_question(
             )
             state.tools.pop("verify_claim", None)
             continue
-
-        if tool == "suggest_followups":
-            suggestions = [
-                str(q).strip() for q in (decision.get("questions") or []) if str(q).strip()
-            ][:4]
-            if len(suggestions) < 2:
-                break
-            step = ToolStep(
-                tool="suggest_followups",
-                query="",
-                reason=reason,
-                results=[{"question": q} for q in suggestions],
-            )
-            resource = followups_form(suggestions, run.id)
-            _persist_agent_work_update(
-                session,
-                run,
-                stage="complete",
-                label="Prepared the next research choices",
-                items=["Turned the available paths into concrete follow up options"],
-                completion_reason="The next useful step requires the user's choice.",
-                iteration=round_index + 1,
-                event_sink=event_sink,
-            )
-            session.add(
-                ChatMessageRow(
-                    org_id=run.org_id,
-                    run_id=run.id,
-                    role="tool",
-                    content="Suggested where to go next",
-                    payload=_chat_message_payload({**step.model_dump(), **resource.payload()}),
-                )
-            )
-            session.commit()
-            return ChatAnswer(
-                answer="",
-                citations=[],
-                sources_considered=len(context.works + state.extra_works),
-                tools_used=["suggest_followups"],
-            )
 
         if tool == "read_paper":
             work_id = str(decision.get("work_id", "")).strip()
@@ -1259,128 +1101,6 @@ def answer_question(
             )
             state.tools.pop("translate_passage", None)  # one translation per turn
             continue  # the answer can add brief context around the translation
-
-        if tool == "start_search":
-            proposal_question = str(decision.get("question", "")).strip() or question
-            step = ToolStep(
-                tool="start_search",
-                query=proposal_question,
-                reason=reason,
-                results=[
-                    {
-                        "question": proposal_question,
-                        "query": str(decision.get("query", "")).strip(),
-                    }
-                ],
-            )
-            state.steps.append(step)
-            session.add(
-                ChatMessageRow(
-                    org_id=run.org_id,
-                    run_id=run.id,
-                    role="tool",
-                    content=step.summary,
-                    payload=_chat_message_payload(
-                        {
-                            **step.model_dump(),
-                            "kind": "search_proposal",
-                            "project_id": run.project_id,
-                        }
-                    ),
-                )
-            )
-            session.commit()
-            state.tools.pop("start_search", None)  # one proposal per turn
-            continue  # the closing answer invites the click, never claims a start
-
-        if tool == "workspace_action":
-            raw_proposals = decision.get("proposals")
-            if not isinstance(raw_proposals, list):
-                legacy_proposal = decision.get("proposal")
-                raw_proposals = [legacy_proposal] if isinstance(legacy_proposal, dict) else []
-            proposals = normalize_workspace_actions_for_request(
-                raw_proposals,
-                context.workspace_action_request or question,
-            )
-            if not proposals:
-                break
-            bound = bind_workspace_actions(
-                proposals,
-                project_id=run.project_id,
-                source_type="research_chat",
-                source_id=run.public_id,
-                source_title=run.title or run.question,
-                source_numeric_id=run.id,
-                request=context.workspace_action_request or question,
-                evidence_context="\n".join(
-                    f"[{work.id}] {work.title}\n{(work.abstract or '')[:700]}"
-                    for work in [*context.works, *state.extra_works][:12]
-                ),
-            )
-            step = ToolStep(
-                tool="workspace_action",
-                query=str(bound[0].get("title") or bound[0].get("type") or ""),
-                reason=reason,
-                results=bound,
-            )
-            state.steps.append(step)
-            session.add(
-                ChatMessageRow(
-                    org_id=run.org_id,
-                    run_id=run.id,
-                    role="tool",
-                    content=step.summary,
-                    payload=_chat_message_payload(
-                        {
-                            **step.model_dump(),
-                            "kind": "workspace_action",
-                            "workspace_actions": bound,
-                        }
-                    ),
-                )
-            )
-            session.commit()
-            state.tools.pop("workspace_action", None)
-            # One workspace_action call already contains every requested
-            # destination and complete editable defaults. Continuing the tool
-            # loop here lets the router ask a redundant clarification or
-            # render an unrelated analytical chart after the useful handoff.
-            break
-
-        if tool == "clarify":
-            questions = _valid_questions(decision.get("questions"))
-            if not questions:
-                break
-            step = ToolStep(tool="clarify", query="", reason=reason, results=questions)
-            resource = clarify_form(questions, run.id)
-            _persist_agent_work_update(
-                session,
-                run,
-                stage="complete",
-                label="Paused for one necessary decision",
-                items=["Prepared the smallest set of questions needed to continue safely"],
-                completion_reason="The requested result would be ambiguous without this input.",
-                iteration=round_index + 1,
-                event_sink=event_sink,
-            )
-            session.add(
-                ChatMessageRow(
-                    org_id=run.org_id,
-                    run_id=run.id,
-                    role="tool",
-                    content=step.summary,
-                    payload=_chat_message_payload({**step.model_dump(), **resource.payload()}),
-                )
-            )
-            session.commit()
-            # the form IS the turn's output: the user's picks come back as the
-            # next message, so there is no assistant answer to verify yet
-            return ChatAnswer(
-                answer="",
-                citations=[],
-                sources_considered=len(context.works + state.extra_works),
-                tools_used=["clarify"],
-            )
 
         if tool == "show_chart":
             kind = str(decision.get("chart", "")).strip()

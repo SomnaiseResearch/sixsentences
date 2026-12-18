@@ -323,6 +323,18 @@ equivalents for Python package metadata.
 
 ### Changed
 
+- Moved the first six tool handlers out of the tool loop of `answer_question`: table
+  edits and PDF comments (`stages/handlers/edits.py`), follow-up choices, systematic
+  search proposals, workspace destinations and clarification forms
+  (`stages/handlers/interaction.py`). Each handler receives the turn's request, context,
+  loop state and a frozen `ToolRound` and returns a `RoundOutcome`; the loop looks the
+  tool up in `ROUND_HANDLERS` where the first of those blocks stood and continues, stops
+  or returns the answer as the outcome says. Behaviour is unchanged: each handler body
+  equals its former block apart from reading the round's values as attributes and
+  returning `NEXT_ROUND`, `STOP_ROUNDS` or `RoundOutcome("break", answer=...)` where the
+  block continued, stopped or returned, which a check of their syntax trees confirms;
+  the tool names are distinct and every block ended the round, so the lookup selects the
+  same code. `answer.py` shrinks from 1,555 to 1,275 lines.
 - Moved the phase before the tool loop out of `answer_question`. `stages/opening.py`
   attributes the turn's model spend, stores and publishes the user message, returns the
   conversation history and reads the URLs the user shared; `stages/planning.py` settles
