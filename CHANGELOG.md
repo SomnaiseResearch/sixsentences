@@ -323,6 +323,22 @@ equivalents for Python package metadata.
 
 ### Changed
 
+- Moved the tool loop and the shared retrieval out of `answer_question`, which is now a
+  short orchestration of the stages: validate the request, gather the context, open the
+  turn, read shared URLs and plan the tools, run the rounds, finish. `stages/rounds.py`
+  runs the rounds (decide, dispatch to a handler or retrieve) and returns the answer a
+  handler ended the turn with; `stages/retrieval.py` runs searches, page reads and
+  citation-graph lookups, including the read_webpage and citation_graph arguments that
+  become the one query, records their findings and retries failed paper actions once a
+  later step finds an open-access copy. Behaviour is unchanged: each moved statement
+  equals its original apart from reading the turn's values as attributes, the loop exits
+  of the retrieval return `STOP_ROUNDS` or `NEXT_ROUND`, and its end, where the round went
+  on with the next one, returns `NEXT_ROUND`, which a check of their syntax trees
+  confirms. `answer.py` shrinks from 296 to 112 lines. Tests patch `_execute_tool_live`
+  and `_show_paper_step` in `chat.stages.retrieval` instead of `chat.answer`. New tests
+  cover the retrieval exits no test reached: a page read or citation lookup without a
+  target stops the rounds, a repeated citation lookup stops them, and a dry web search
+  below the minimum number of searches goes on with the next round.
 - Moved the decision at the start of each tool round out of `answer_question` into
   `stages/decision.py`. `decide_round` routes the round, applies the guarantees for
   explicit requests one rule at a time (search coverage, required sources, charts,

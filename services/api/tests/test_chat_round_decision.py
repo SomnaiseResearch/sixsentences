@@ -51,7 +51,7 @@ def _rounds_decided(
     monkeypatch.setattr(
         "sixsentences_server.chat.answer.count_tool_rounds", lambda *_args: tool_rounds
     )
-    monkeypatch.setattr("sixsentences_server.chat.answer.decide_round", decide)
+    monkeypatch.setattr("sixsentences_server.chat.stages.rounds.decide_round", decide)
     init_db()
     pool = mock_pool(_chat_handler)
     with db_session() as session:

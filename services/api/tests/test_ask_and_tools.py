@@ -1531,8 +1531,8 @@ def test_ask_mode_recovers_an_arxiv_pdf_when_index_metadata_is_stale(
         lambda question, primary_query, **kwargs: ([stale], "corpus"),
     )
     for patch_target in (
-        "sixsentences_server.chat.answer._execute_tool_live",
         "sixsentences_server.chat.stages.opening._execute_tool_live",
+        "sixsentences_server.chat.stages.retrieval._execute_tool_live",
         "sixsentences_server.chat.tools.execution._execute_tool_live",
     ):
         monkeypatch.setattr(patch_target, fake_live)
@@ -2828,8 +2828,8 @@ def test_exact_arxiv_recovery_opens_and_highlights_the_requested_paper(
 
     monkeypatch.setattr("sixsentences_server.chat.tools.execution._execute_tool", fake_execute)
     for patch_target in (
-        "sixsentences_server.chat.answer._show_paper_step",
         "sixsentences_server.chat.stages.handlers.papers._show_paper_step",
+        "sixsentences_server.chat.stages.retrieval._show_paper_step",
     ):
         monkeypatch.setattr(patch_target, fake_show)
     client = _authed(create_app(), email="arxiv-reader@example.org", org="Arxiv Reader")
@@ -2905,8 +2905,8 @@ def test_terse_followup_opens_the_paper_named_in_the_previous_answer(
         )
 
     for patch_target in (
-        "sixsentences_server.chat.answer._show_paper_step",
         "sixsentences_server.chat.stages.handlers.papers._show_paper_step",
+        "sixsentences_server.chat.stages.retrieval._show_paper_step",
     ):
         monkeypatch.setattr(patch_target, fake_show)
     client = _authed(create_app(), email="context-reader@example.org", org="Context Reader")
