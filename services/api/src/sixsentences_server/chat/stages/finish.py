@@ -78,15 +78,23 @@ class ClaimVerification:
 def finish_turn(
     request: TurnRequest,
     context: TurnContext,
+    history: str,
+    evidence_request: bool,
     steps: list[ToolStep],
     extra_works: list[WorkRecord],
 ) -> ChatAnswer:
-    """Write the answer of a turn whose tool rounds are over, check its claims and store it."""
+    """Write the answer of a turn whose tool rounds are over, check its claims and store it.
+
+    HISTORY is the conversation before this turn; EVIDENCE_REQUEST says whether the question
+    asked for evidence, so missing evidence is named in the prompt.
+    """
 
     all_works = list({work.id: work for work in context.works + extra_works}.values())
     by_id = {w.id: w for w in all_works}
     synthesis_research_steps = [*context.coverage_research_receipts, *steps]
-    synthesis = build_synthesis_prompt(request, context, steps, all_works, synthesis_research_steps)
+    synthesis = build_synthesis_prompt(
+        request, context, history, evidence_request, steps, all_works, synthesis_research_steps
+    )
     response = _write_answer(request, synthesis.prompt, steps, all_works)
     formatted = _format_answer(
         request, context.evidence_docs, response, steps, by_id, synthesis.workspace_actions

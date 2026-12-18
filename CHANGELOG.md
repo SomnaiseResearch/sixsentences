@@ -323,6 +323,17 @@ equivalents for Python package metadata.
 
 ### Changed
 
+- Moved the setup of a chat turn out of `answer_question` into the `chat/stages`
+  package. `stages/request.py` checks the call's arguments and settles their defaults
+  into the `TurnRequest`; `stages/context.py` gathers the marked passage, the works and
+  documents in play, what the question asks for and the tool menu that allows, and
+  returns the `TurnContext` with that menu. `TurnContext` now holds the setup's 23
+  values, none of which changes later; the conversation history and the evidence flag,
+  which later phases compute, go to `finish_turn` as arguments. Behaviour is unchanged:
+  each of the 78 statements from the start of `answer_question` to the end of its tool
+  loop equals its original apart from reading the turn's values from those objects, which
+  a check of their syntax trees confirms. `answer.py` shrinks from 2,079 to 1,789 lines.
+  Tests patch `_context_works` in `chat.stages.context`.
 - Moved the end of a chat turn out of the 2,560-line `answer_question` in
   `services/api/src/sixsentences_server/chat/answer.py` into the new `chat/stages`
   package, the first step of breaking that function into stage functions.

@@ -118,14 +118,16 @@ class SynthesisPrompt:
 def build_synthesis_prompt(
     request: TurnRequest,
     context: TurnContext,
+    history: str,
+    evidence_request: bool,
     steps: list[ToolStep],
     all_works: list[WorkRecord],
     synthesis_research_steps: list[ToolStep],
 ) -> SynthesisPrompt:
     """Assemble the answer prompt from the turn's material and its completed tool steps."""
 
-    prompt_parts = _material_parts(request, context, all_works)
-    prompt_parts.extend(_web_parts(context, steps, all_works, synthesis_research_steps))
+    prompt_parts = _material_parts(request, context, history, all_works)
+    prompt_parts.extend(_web_parts(evidence_request, steps, all_works, synthesis_research_steps))
     prompt_parts.extend(_finding_parts(steps))
     prompt_parts.extend(_discovery_contract_parts(context, all_works, synthesis_research_steps))
     prompt_parts.extend(_search_card_parts(steps))
@@ -148,7 +150,7 @@ def build_synthesis_prompt(
 
 
 def _material_parts(
-    request: TurnRequest, context: TurnContext, all_works: list[WorkRecord]
+    request: TurnRequest, context: TurnContext, history: str, all_works: list[WorkRecord]
 ) -> list[str]:
     """Run record, conversation, saved tables, the marked passage, full texts and sources."""
 
@@ -157,8 +159,8 @@ def _material_parts(
         "source set below, not this metadata):\n"
         + _run_record_context(request.session, request.run)
     ]
-    if context.history:
-        prompt_parts.append("Earlier in this conversation:\n" + context.history)
+    if history:
+        prompt_parts.append("Earlier in this conversation:\n" + history)
     if request.web_search_query is not None:
         prompt_parts.append(
             "The user confirmed these exact public web search terms for this turn "
@@ -205,7 +207,7 @@ def _material_parts(
 
 
 def _web_parts(
-    context: TurnContext,
+    evidence_request: bool,
     steps: list[ToolStep],
     all_works: list[WorkRecord],
     synthesis_research_steps: list[ToolStep],
@@ -245,7 +247,7 @@ def _web_parts(
         )
     missing_evidence = (
         _missing_evidence_note(steps)
-        if context.evidence_request and not (all_works or web_findings or page_reads)
+        if evidence_request and not (all_works or web_findings or page_reads)
         else ""
     )
     if missing_evidence:

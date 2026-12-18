@@ -216,7 +216,9 @@ def test_exact_follow_up_reuses_stopped_turn_and_keeps_reader_and_table_assets(
         )
 
     patch_api(monkeypatch, "_build_pool", lambda _settings: mock_pool(handler))
-    monkeypatch.setattr("sixsentences_server.chat.answer._context_works", lambda *_args: [work])
+    monkeypatch.setattr(
+        "sixsentences_server.chat.stages.context._context_works", lambda *_args: [work]
+    )
 
     def show_paper(*_args: object, **_kwargs: object) -> tuple[ToolStep, dict[str, object]]:
         result = {
