@@ -13,20 +13,24 @@ from sixsentences_server.agent.events import agent_event_sink, safe_event_value
 from sixsentences_server.agent.loop import AgentObservation
 from sixsentences_server.core.models import WorkRecord
 from sixsentences_server.llm.base import LLMCancelledError
-from sixsentences_server.writer.assistant import (
-    _clarify_pending_writer_review,
-    _manuscript_structure_report,
+from sixsentences_server.writer.assistant.evidence_tools import _writer_evidence_tools
+from sixsentences_server.writer.assistant.intents import (
     _project_only_rewrite_request,
-    _remaining_cleanup_markers,
     _requests_manuscript_mutation,
     _requests_template_cleanup,
-    _writer_agent_tools,
-    _writer_evidence_tools,
-    _writer_public_update,
-    _WriterRepairState,
     is_local_writer_edit_request,
-    run_assistant_turn,
 )
+from sixsentences_server.writer.assistant.project_tools import _writer_agent_tools
+from sixsentences_server.writer.assistant.repair import _WriterRepairState
+from sixsentences_server.writer.assistant.replies import (
+    _clarify_pending_writer_review,
+    _writer_public_update,
+)
+from sixsentences_server.writer.assistant.structure import (
+    _manuscript_structure_report,
+    _remaining_cleanup_markers,
+)
+from sixsentences_server.writer.assistant.turn import run_assistant_turn
 
 
 class _SequencePool:

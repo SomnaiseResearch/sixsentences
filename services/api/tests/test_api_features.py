@@ -1288,7 +1288,7 @@ def test_writer_assistant_and_assets(corpus: DuckDBCorpus, monkeypatch: pytest.M
         f"/writer/{doc['id']}/assets", json={"filename": "paper.pdf", "content_base64": blank_pdf}
     ).json()
     assert pdf_asset["readable"] is False
-    from sixsentences_server.writer.assistant import build_context
+    from sixsentences_server.writer.assistant.context import build_context
 
     ctx = build_context(
         {"main.tex": "src"},

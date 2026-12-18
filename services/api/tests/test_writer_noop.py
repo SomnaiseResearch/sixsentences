@@ -7,11 +7,9 @@ from typing import Any
 import pytest
 
 from sixsentences_server.agent.events import agent_event_sink
-from sixsentences_server.writer.assistant import (
-    AssistantTurn,
-    _writer_identity_receipts,
-    run_assistant_turn,
-)
+from sixsentences_server.writer.assistant.protocol import AssistantTurn
+from sixsentences_server.writer.assistant.structure import _writer_identity_receipts
+from sixsentences_server.writer.assistant.turn import run_assistant_turn
 
 _PASSAGE = (
     "These synthetic observations describe five fictional tasks. "

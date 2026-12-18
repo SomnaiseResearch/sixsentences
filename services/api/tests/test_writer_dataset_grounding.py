@@ -10,7 +10,7 @@ import pytest
 
 from sixsentences_server.agent.events import agent_event_sink
 from sixsentences_server.research_data import dataset_context, parse_dataset
-from sixsentences_server.writer.assistant import run_assistant_turn
+from sixsentences_server.writer.assistant.turn import run_assistant_turn
 from sixsentences_server.writer.context_scope import resolve_writer_evidence_scope
 from sixsentences_server.writer.dataset_context import (
     _profile_response_language,

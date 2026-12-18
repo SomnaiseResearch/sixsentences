@@ -22,12 +22,12 @@ from sixsentences_server.datasets.service import run_dataset_agent
 from sixsentences_server.interviews.analysis import run_interview_agent
 from sixsentences_server.surveys.service import run_survey_agent
 from sixsentences_server.voice.agent import run_study_agent
-from sixsentences_server.writer.assistant import (
-    is_local_writer_edit_request,
+from sixsentences_server.writer.assistant.context import (
     local_writer_project_context_chars,
-    run_assistant_turn,
     writer_selection_prompt,
 )
+from sixsentences_server.writer.assistant.intents import is_local_writer_edit_request
+from sixsentences_server.writer.assistant.turn import run_assistant_turn
 
 
 class _ActionPool:

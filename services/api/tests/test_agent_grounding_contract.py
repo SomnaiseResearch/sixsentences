@@ -11,7 +11,7 @@ from sixsentences_server.interviews.analysis import run_interview_agent
 from sixsentences_server.llm.providers import ProviderError
 from sixsentences_server.surveys.service import run_survey_agent
 from sixsentences_server.voice.agent import run_study_agent
-from sixsentences_server.writer.assistant import run_assistant_turn
+from sixsentences_server.writer.assistant.turn import run_assistant_turn
 
 
 class _FixedPool:

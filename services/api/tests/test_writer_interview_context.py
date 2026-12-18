@@ -21,7 +21,7 @@ from sixsentences_server.core.db import (
 )
 from sixsentences_server.core.study_participation import voice_study_scope_fingerprint
 from sixsentences_server.corpus.duckdb_store import DuckDBCorpus
-from sixsentences_server.writer.assistant import AssistantTurn
+from sixsentences_server.writer.assistant.protocol import AssistantTurn
 from sixsentences_server.writer.interview_context import prepare_interview_evidence
 
 
