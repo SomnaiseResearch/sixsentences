@@ -323,6 +323,25 @@ equivalents for Python package metadata.
 
 ### Changed
 
+- Moved the setup of a Writer turn out of the 2,194-line `run_assistant_turn` in
+  `services/api/src/sixsentences_server/writer/assistant/turn.py` into the new
+  `writer/assistant/stages` package, the first step of breaking that function into stage
+  functions. `stages/request.py` classifies the request (a local rewrite, a
+  manuscript-only rewrite, research and dataset scope), narrows the linked datasets to
+  that scope and answers a plain dataset-profile question from the saved statistics;
+  `stages/context.py` builds the prompts and derives the contracts the request sets
+  (template cleanup, required dataset reads, the visual outcome, named edit targets and
+  the token budget). `stages/state.py` holds the frozen `WriterRequest`, the call's 20
+  arguments and 5 request flags, and `WriterContext`, the 17 setup values, which carry
+  them into the rest of the turn. Behaviour is unchanged: each of the 48 moved statements
+  equals its original apart from reading the call's values as attributes, and the 72
+  that stay read those values the same way, which a check of their syntax trees
+  confirms. The setup statements the nested functions of the turn depend on stay in
+  `run_assistant_turn` until a later change gives them a state object: the two receipt
+  sets the tools fill, `try_completion` and the loop variables, eight of which nested
+  functions rebind with `nonlocal`.
+  `turn.py` shrinks from 2,319 to 2,126 lines. Tests patch `render_model_aware_context`
+  in `writer.assistant.stages.context`, its only reader now.
 - Moved the tool loop and the shared retrieval out of `answer_question`, which is now a
   short orchestration of the stages: validate the request, gather the context, open the
   turn, read shared URLs and plan the tools, run the rounds, finish. `stages/rounds.py`
