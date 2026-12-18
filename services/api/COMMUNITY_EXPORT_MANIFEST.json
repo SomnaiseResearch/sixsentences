@@ -895,10 +895,10 @@
       "sha256": "e86297e394f7bcd6aa965a316aa3fe623c56a63e47146504949c1c4a60c895e4"
     },
     {
-      "bytes": 12072,
+      "bytes": 4313,
       "mode": "0644",
       "path": "src/sixsentences_server/chat/answer.py",
-      "sha256": "abce3754059689e6c01a9964fda8f4f8ca5fb13bdca4142b4e254c47b3d386e3"
+      "sha256": "41e7195730b5f469084d01af3e1e5b5cfe63ba811122cfc73f99bd5db73f1699"
     },
     {
       "bytes": 64,
@@ -1139,6 +1139,18 @@
       "mode": "0644",
       "path": "src/sixsentences_server/chat/stages/request.py",
       "sha256": "418ac2e212c4b6996c6b5e1f379ed842e80a53e4ba1e06b5d60051e461102aab"
+    },
+    {
+      "bytes": 8194,
+      "mode": "0644",
+      "path": "src/sixsentences_server/chat/stages/retrieval.py",
+      "sha256": "a4a476cd22fab68d142684688aa513e1e104502aa32b928b10d0291959d6c8d6"
+    },
+    {
+      "bytes": 1668,
+      "mode": "0644",
+      "path": "src/sixsentences_server/chat/stages/rounds.py",
+      "sha256": "8dff66eb804ad3056f83a27273d2c4386ba5cd43614c521b9d2ae6fbe35053fb"
     },
     {
       "bytes": 3955,
@@ -2659,10 +2671,10 @@
       "sha256": "b2504d078b32a692303f3a2166e84a20b5244ee54c648c4c73d4d905d6f988d6"
     },
     {
-      "bytes": 184559,
+      "bytes": 184589,
       "mode": "0644",
       "path": "tests/test_ask_and_tools.py",
-      "sha256": "5a6bf4d3e867a0a1b79f6dc2ed0acde693d99e05a6653e20072533b879df166f"
+      "sha256": "4d39dce180e794724113209fd51c1099e97e332a42d325c899abc7ade15013ad"
     },
     {
       "bytes": 11887,
@@ -2725,10 +2737,16 @@
       "sha256": "a3f73a675a24a8cf99af61b1216777ec0df5e700a457ff1c2b10e5dd45c7ec34"
     },
     {
-      "bytes": 4901,
+      "bytes": 4908,
       "mode": "0644",
       "path": "tests/test_chat_round_decision.py",
-      "sha256": "ba76b490fabbe5cd8346c6ed5b298cf3f19d2a600291028da56cc4a952b2e0a9"
+      "sha256": "e0e656eecf5e7e84b8e5b3906e6f9103cc6336488286c0df675927c545e1f4b6"
+    },
+    {
+      "bytes": 3755,
+      "mode": "0644",
+      "path": "tests/test_chat_round_retrieval.py",
+      "sha256": "b92e2e2193e27158f33251fc80351dd5cae523260daac69b4789bd3beaaf7924"
     },
     {
       "bytes": 2463,
@@ -3445,10 +3463,10 @@
       "sha256": "10343cb28c3c3c6f65a42cb2613d472c91a8156497cfd85680388a2669d4ea6f"
     },
     {
-      "bytes": 12746,
+      "bytes": 12756,
       "mode": "0644",
       "path": "tests/test_quick_answer_context.py",
-      "sha256": "3b1d1cd6570b431e7a3e3f8415de2722c6be45f2623d7fdcffdf34d9b57d359b"
+      "sha256": "397accb83e23de6f96e451c6a40fb52c52125053ab9b797dd513ed03c543197d"
     },
     {
       "bytes": 3855,
