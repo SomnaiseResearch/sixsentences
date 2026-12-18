@@ -214,7 +214,7 @@ def test_writer_context_renderer_receives_current_request_and_current_saved_sele
             )
 
     monkeypatch.setattr(
-        "sixsentences_server.writer.assistant.turn.render_model_aware_context",
+        "sixsentences_server.writer.assistant.stages.context.render_model_aware_context",
         capture_context,
     )
     run_assistant_turn(

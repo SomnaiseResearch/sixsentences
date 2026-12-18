@@ -2467,16 +2467,40 @@
       "sha256": "525e756685c7fcf826b6b1faeef5a817be4540e2899439160a3907eebcc37f88"
     },
     {
+      "bytes": 72,
+      "mode": "0644",
+      "path": "src/sixsentences_server/writer/assistant/stages/__init__.py",
+      "sha256": "0dd436f9efa2626c0c7a48cdd60f0cbc696ea26f4b1669dc156752a94001e1b1"
+    },
+    {
+      "bytes": 11254,
+      "mode": "0644",
+      "path": "src/sixsentences_server/writer/assistant/stages/context.py",
+      "sha256": "f8901cef8a7a0fe3d9d8a2979769d83a2afc70a71cb4bf7a021c2063f6fc75c1"
+    },
+    {
+      "bytes": 5033,
+      "mode": "0644",
+      "path": "src/sixsentences_server/writer/assistant/stages/request.py",
+      "sha256": "e981cfe5052becb9d47cc76d49937d9fef7e338680ef696d857f4656b8201a7c"
+    },
+    {
+      "bytes": 2203,
+      "mode": "0644",
+      "path": "src/sixsentences_server/writer/assistant/stages/state.py",
+      "sha256": "b4ca136d495ba2264f0e4e9cce0bafddee20d319c9a6e8f1cd4c06d10d080c44"
+    },
+    {
       "bytes": 16719,
       "mode": "0644",
       "path": "src/sixsentences_server/writer/assistant/structure.py",
       "sha256": "37cbe8b1214671d1fca6abe5fdd1c13cc171dc359750056151d5480d186172a0"
     },
     {
-      "bytes": 102298,
+      "bytes": 95865,
       "mode": "0644",
       "path": "src/sixsentences_server/writer/assistant/turn.py",
-      "sha256": "d28c53a710dba7ddbbe8ba208d6ca1c925fd6200d790abf14f92d5776ba3bdf7"
+      "sha256": "ae6cab3cf6f04cc34cfc08285485d7e075e79ee42a759d3fd881fe325605a60d"
     },
     {
       "bytes": 3160,
@@ -3997,10 +4021,10 @@
       "sha256": "ea43e94df3a5f7f3508e36d680d777df0821a8c48a2d0af97870bd16b015e579"
     },
     {
-      "bytes": 9009,
+      "bytes": 9019,
       "mode": "0644",
       "path": "tests/test_writer_context_continuity.py",
-      "sha256": "81f8062f51702d9f934104dba9cfe257cb0d2fd35d8130d78552b1954bccfaf0"
+      "sha256": "8093e209637e1632dfe20b86d871ce40a914484719a7036b45851fff4ebe265c"
     },
     {
       "bytes": 23167,
