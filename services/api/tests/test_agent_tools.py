@@ -735,10 +735,10 @@ def test_confirmed_chat_web_queries_never_reuse_private_conversation_context(
         )
 
     for patch_target in (
-        "sixsentences_server.chat.answer.formulate_search_query",
         "sixsentences_server.chat.discovery.routing.formulate_search_query",
         "sixsentences_server.chat.output.claims.formulate_search_query",
         "sixsentences_server.chat.public_web.formulate_search_query",
+        "sixsentences_server.chat.stages.decision.formulate_search_query",
         "sixsentences_server.chat.tools.execution.formulate_search_query",
         "sixsentences_server.chat.tools.quick_research.formulate_search_query",
     ):
