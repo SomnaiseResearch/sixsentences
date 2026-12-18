@@ -15,7 +15,6 @@ from typing import Any, Literal
 from sqlalchemy.orm import Session
 
 from sixsentences_server.acquisition.service import Acquirer
-from sixsentences_server.acquisition.upload import is_verified_work_id
 from sixsentences_server.agent.actions import (
     normalize_workspace_actions_for_request,
     propose_workspace_actions,
@@ -29,7 +28,6 @@ from sixsentences_server.chat.discovery.constraints import (
     paper_discovery_satisfying_works,
 )
 from sixsentences_server.chat.discovery.routing import _paper_discovery_routing_decision
-from sixsentences_server.chat.editing.tables import _extract_data_table
 from sixsentences_server.chat.intents import (
     _CITE_FORMAT,
     _CONTEXTUAL_SHOW_PAPER_ASK,
@@ -46,10 +44,6 @@ from sixsentences_server.chat.limits import (
     RESEARCH_SEARCH_MIN,
     WEB_SEARCH_MAX,
 )
-from sixsentences_server.chat.output.claims import _translate_text, _verify_claim_step
-from sixsentences_server.chat.output.evidence import (
-    _evidence_texts,
-)
 from sixsentences_server.chat.public_web import (
     _OFFICIAL_WEB_VERIFICATION,
     _confirmed_public_web_query,
@@ -62,9 +56,7 @@ from sixsentences_server.chat.sources.works import (
     _arxiv_discovery_from_tool_step,
     _arxiv_works_from_web_step,
     _attach_discovered_works,
-    _enrich_unverified_work,
     _hydrate_open_access_from_discovery,
-    _work_record,
 )
 from sixsentences_server.chat.stages.context import gather_context
 from sixsentences_server.chat.stages.finish import finish_turn
@@ -92,17 +84,10 @@ from sixsentences_server.chat.tools.execution import (
     _pool_web_search_runtime,
 )
 from sixsentences_server.chat.tools.papers import (
-    _cite_step,
-    _read_paper_step,
     _save_paper_step,
     _show_paper_step,
 )
 from sixsentences_server.chat.tools.quick_research import _pending_public_web_read
-from sixsentences_server.chat.tools.search import (
-    _recall_history_step,
-    _search_documents_step,
-    _search_library_step,
-)
 from sixsentences_server.chat.tools.steps import (
     _allowed_read_webpage_urls,
     _finish_tool_step_live,
@@ -110,18 +95,12 @@ from sixsentences_server.chat.tools.steps import (
     _start_tool_step_live,
 )
 from sixsentences_server.chat.turns import (
-    _chat_message_payload,
     _raise_if_chat_cancelled,
 )
 from sixsentences_server.chat.types import (
     ChatAnswer,
     ChatEventSink,
-    ToolStep,
     _emit_chat_event,
-)
-from sixsentences_server.chat.ui import (
-    CHART_KINDS,
-    build_chart,
 )
 from sixsentences_server.chat.work_ids import (
     _WORK_ID_IN,
@@ -131,10 +110,8 @@ from sixsentences_server.connectors.websearch import (
     WebSearchCallBudget,
     web_search_failure_is_terminal,
 )
-from sixsentences_server.core.db import ChatMessageRow, Run
-from sixsentences_server.core.evidence_type import filter_primary_research
+from sixsentences_server.core.db import Run
 from sixsentences_server.llm.pool import LLMPool
-from sixsentences_server.reporting.exports import works_for_run
 
 
 def answer_question(
@@ -710,426 +687,6 @@ def answer_question(
             if outcome.next == "break":
                 break
             continue
-
-        if tool == "verify_claim":
-            claim = str(decision.get("claim") or question).strip()
-            pending_row = _start_tool_step_live(session, run, tool, claim, reason, round_index + 1)
-            step, found = _verify_claim_step(
-                session, run, pool, claim, reason, context.works + state.extra_works
-            )
-            state.steps.append(step)
-            known = {work.id for work in context.works} | {work.id for work in state.extra_works}
-            state.extra_works.extend(work for work in found if work.id not in known)
-            _finish_tool_step_live(
-                session,
-                pending_row,
-                step,
-                iteration=round_index + 1,
-                extra_payload={"kind": "claim_verification"},
-            )
-            state.tools.pop("verify_claim", None)
-            continue
-
-        if tool == "read_paper":
-            work_id = str(decision.get("work_id", "")).strip()
-            pool_of_works = {w.id: w for w in works_for_run(session, run.id)}
-            pool_of_works.update({w.id: w for w in state.extra_works})
-            target = pool_of_works.get(work_id)
-            if target is None:
-                break
-            pending_row = _start_tool_step_live(
-                session,
-                run,
-                tool,
-                work_id,
-                reason,
-                round_index + 1,
-            )
-            step, _pages = _read_paper_step(session, run, work_id, reason)
-            step.iteration = round_index + 1
-            state.steps.append(step)
-            if target.id not in {w.id for w in context.works} | {w.id for w in state.extra_works}:
-                state.extra_works.append(target)
-            _finish_tool_step_live(session, pending_row, step, iteration=round_index + 1)
-            continue  # stored full text enters the synthesis context below
-
-        if tool == "cite":
-            cite_id = str(decision.get("work_id", "")).strip()
-            pool_works = context.works + state.extra_works
-            target = next((w for w in pool_works if w.id == cite_id), None)
-            if target is None and cite_id:
-                target = _work_record(session, cite_id)
-            if target is None and pool_works:
-                target = pool_works[0]
-            if target is not None and not is_verified_work_id(target.id):
-                # Never export a private upload title. Only a strong public
-                # identifier already stored on the work may be resolved.
-                target, _, enrich_steps = _enrich_unverified_work(session, target)
-                for enrich_step in enrich_steps:
-                    state.steps.append(enrich_step)
-                    session.add(
-                        ChatMessageRow(
-                            org_id=run.org_id,
-                            run_id=run.id,
-                            role="tool",
-                            content=enrich_step.summary,
-                            payload=_chat_message_payload(enrich_step.model_dump()),
-                        )
-                    )
-                session.commit()
-            cited = _cite_step(session, run, pool_works, cite_id, reason, target=target)
-            if cited is None:
-                break
-            step, card_payload = cited
-            state.steps.append(step)
-            session.add(
-                ChatMessageRow(
-                    org_id=run.org_id,
-                    run_id=run.id,
-                    role="tool",
-                    content=step.summary,
-                    payload=_chat_message_payload({**step.model_dump(), **card_payload}),
-                )
-            )
-            session.commit()
-            state.tools.pop("cite", None)  # one card per turn
-            continue  # the closing answer points at the card
-
-        if tool == "show_paper":
-            work_id = str(decision.get("work_id", "")).strip()
-            if not work_id:
-                work_id = _requested_reader_work_id(
-                    session,
-                    run,
-                    question,
-                    context.works + state.extra_works,
-                )
-            if not work_id:
-                break
-            pending_row = _start_tool_step_live(
-                session, run, tool, work_id, reason, round_index + 1
-            )
-            step, panel = _show_paper_step(
-                session,
-                run,
-                pool,
-                work_id,
-                str(decision.get("focus", "")).strip() or question,
-                reason,
-                acquirer=acquirer,
-            )
-            state.steps.append(step)
-            _finish_tool_step_live(
-                session,
-                pending_row,
-                step,
-                iteration=round_index + 1,
-                extra_payload=panel or {},
-            )
-            state.tools.pop("show_paper", None)  # one reader panel per turn
-            continue  # the closing answer walks through the highlights
-
-        if tool == "save_paper":
-            work_id = str(decision.get("work_id", "")).strip()
-            if not work_id:
-                break
-            pending_row = _start_tool_step_live(
-                session, run, tool, work_id, reason, round_index + 1
-            )
-            step, saved = _save_paper_step(
-                session,
-                run,
-                work_id,
-                reason,
-                acquirer=acquirer,
-            )
-            state.steps.append(step)
-            _finish_tool_step_live(
-                session,
-                pending_row,
-                step,
-                iteration=round_index + 1,
-                extra_payload=saved or {},
-            )
-            state.tools.pop("save_paper", None)
-            continue
-
-        if tool == "search_in_document":
-            probe = str(decision.get("query", "")).strip()
-            if not probe:
-                break
-            pending_row = _start_tool_step_live(session, run, tool, probe, reason, round_index + 1)
-            step = _search_documents_step(session, run, probe, reason)
-            state.steps.append(step)
-            _finish_tool_step_live(session, pending_row, step, iteration=round_index + 1)
-            continue  # even zero matches is an answerable, honest finding
-
-        if tool == "search_library":
-            probe = str(decision.get("query", "")).strip() or question
-            pending_row = _start_tool_step_live(session, run, tool, probe, reason, round_index + 1)
-            step, found = _search_library_step(session, run, probe, reason)
-            state.steps.append(step)
-            known = {work.id for work in context.works} | {work.id for work in state.extra_works}
-            state.extra_works.extend(work for work in found if work.id not in known)
-            _finish_tool_step_live(session, pending_row, step, iteration=round_index + 1)
-            state.tools.pop("search_library", None)
-            if context.library_inventory_request and context.workspace_action_request is None:
-                break
-            continue
-
-        if tool == "recall_history":
-            step = _recall_history_step(
-                session,
-                run,
-                str(decision.get("query", "")).strip(),
-                reason,
-                viewer_user_id=viewer_user_id,
-            )
-            state.steps.append(step)
-            session.add(
-                ChatMessageRow(
-                    org_id=run.org_id,
-                    run_id=run.id,
-                    role="tool",
-                    content=step.summary,
-                    payload=_chat_message_payload({**step.model_dump(), "kind": "runs"}),
-                )
-            )
-            session.commit()
-            state.tools.pop("recall_history", None)  # one recall per turn
-            continue  # the answer walks through the recalled searches
-
-        if tool == "export_works":
-            fmt = str(decision.get("format", "bibtex")).strip().lower()
-            if fmt not in ("bibtex", "ris", "csl"):
-                fmt = "bibtex"
-            export_pool = works_for_run(session, run.id, included_only=True, org_id=run.org_id)
-            included_only = bool(export_pool)
-            if not export_pool:
-                export_pool = works_for_run(session, run.id, org_id=run.org_id)
-            if not export_pool:
-                break
-            step = ToolStep(
-                tool="export_works",
-                query=fmt,
-                reason=reason,
-                results=[
-                    {
-                        "format": fmt,
-                        "count": len(export_pool),
-                        "included_only": included_only,
-                    }
-                ],
-            )
-            state.steps.append(step)
-            session.add(
-                ChatMessageRow(
-                    org_id=run.org_id,
-                    run_id=run.id,
-                    role="tool",
-                    content=step.summary,
-                    payload=_chat_message_payload({**step.model_dump(), "kind": "export"}),
-                )
-            )
-            session.commit()
-            state.tools.pop("export_works", None)  # one download card per turn
-            continue  # the closing answer points at the card
-
-        if tool == "compare_papers":
-            ids = [str(x).strip() for x in (decision.get("work_ids") or []) if str(x).strip()][:3]
-            if len(ids) < 2:
-                break
-            pool_of_works = {w.id: w for w in works_for_run(session, run.id)}
-            pool_of_works.update({w.id: w for w in state.extra_works})
-            targets = []
-            for wid in ids:
-                candidate = pool_of_works.get(wid) or _work_record(session, wid)
-                if candidate is not None:
-                    targets.append(candidate)
-            targets, _omitted_secondary = filter_primary_research(
-                f"{run.question}\n{question}", targets
-            )
-            if len(targets) < 2:
-                break
-            step = ToolStep(
-                tool="compare_papers",
-                query=" vs ".join(t.id for t in targets),
-                reason=reason,
-                results=[
-                    {
-                        "id": t.id,
-                        "title": t.title,
-                        "year": t.year,
-                        "venue": t.venue,
-                        "doi": t.doi,
-                        "cited_by_count": t.cited_by_count,
-                        "authors": t.authors[:6],
-                        "abstract": (t.abstract or "")[:2000],
-                    }
-                    for t in targets
-                ],
-            )
-            state.steps.append(step)
-            known_ids = {w.id for w in context.works} | {w.id for w in state.extra_works}
-            state.extra_works.extend(t for t in targets if t.id not in known_ids)
-            session.add(
-                ChatMessageRow(
-                    org_id=run.org_id,
-                    run_id=run.id,
-                    role="tool",
-                    content=step.summary,
-                    payload=_chat_message_payload(step.model_dump()),
-                )
-            )
-            session.commit()
-            continue  # the answer weighs them against each other
-
-        if tool == "extract_data":
-            requested = [str(c).strip() for c in (decision.get("columns") or []) if str(c).strip()][
-                :8
-            ]
-            wanted_ids = [
-                str(x).strip() for x in (decision.get("work_ids") or []) if str(x).strip()
-            ]
-            pool_of_works = {w.id: w for w in works_for_run(session, run.id)}
-            pool_of_works.update({w.id: w for w in state.extra_works})
-            if wanted_ids:
-                table_works = []
-                for wid in wanted_ids:
-                    candidate = pool_of_works.get(wid) or _work_record(session, wid)
-                    if candidate is not None:
-                        table_works.append(candidate)
-            else:  # default to the run's included works, else the context works
-                included = list(
-                    works_for_run(session, run.id, included_only=True, org_id=run.org_id)
-                )
-                table_works = included or list(context.works)
-            table_works, _omitted_secondary = filter_primary_research(
-                f"{run.question}\n{question}", table_works
-            )
-            pending_query = ", ".join(requested) or "extraction table"
-            pending_row = _start_tool_step_live(
-                session, run, tool, pending_query, reason, round_index + 1
-            )
-            if len(table_works) < 2:
-                failed = ToolStep(
-                    tool=tool,
-                    query=pending_query,
-                    reason=reason,
-                    results=[{"error": "at least two grounded papers are required"}],
-                    status="failed",
-                )
-                state.steps.append(failed)
-                _finish_tool_step_live(session, pending_row, failed, iteration=round_index + 1)
-                break
-            evidence = _evidence_texts(session, run.id, table_works)
-            table = _extract_data_table(
-                pool,
-                table_works,
-                requested,
-                evidence,
-                objective=question,
-            )
-            if table is None:
-                failed = ToolStep(
-                    tool=tool,
-                    query=pending_query,
-                    reason=reason,
-                    results=[{"error": "the evidence table could not be completed"}],
-                    status="failed",
-                )
-                state.steps.append(failed)
-                _finish_tool_step_live(session, pending_row, failed, iteration=round_index + 1)
-                break
-            step = ToolStep(
-                tool="extract_data",
-                query=pending_query,
-                reason=reason,
-                results=[table],
-            )
-            state.steps.append(step)
-            _finish_tool_step_live(
-                session,
-                pending_row,
-                step,
-                iteration=round_index + 1,
-                extra_payload={"kind": "table"},
-            )
-            state.tools.pop("extract_data", None)  # one table per turn
-            continue  # the answer narrates what the table shows
-
-        if tool == "translate_passage":
-            target_language = str(decision.get("target_language", "")).strip() or "English"
-            source = str(decision.get("text", "")).strip()
-            if not source and request.selection:  # fall back to the marked passage
-                source = str(request.selection.get("quote", "")).strip()
-            if not source:
-                break  # nothing to translate
-            pending_row = _start_tool_step_live(
-                session, run, tool, target_language, reason, round_index + 1
-            )
-            translation = _translate_text(pool, source, target_language)
-            if translation is None:
-                failed = ToolStep(
-                    tool=tool,
-                    query=target_language,
-                    reason=reason,
-                    results=[{"error": "the passage could not be translated"}],
-                    status="failed",
-                )
-                _finish_tool_step_live(session, pending_row, failed, iteration=round_index + 1)
-                break
-            step = ToolStep(
-                tool="translate_passage",
-                query=target_language,
-                reason=reason,
-                results=[
-                    {
-                        "target_language": target_language,
-                        "original": source[:2000],
-                        "translation": translation[:2000],
-                    }
-                ],
-            )
-            state.steps.append(step)
-            _finish_tool_step_live(
-                session,
-                pending_row,
-                step,
-                iteration=round_index + 1,
-                extra_payload={"kind": "translation"},
-            )
-            state.tools.pop("translate_passage", None)  # one translation per turn
-            continue  # the answer can add brief context around the translation
-
-        if tool == "show_chart":
-            kind = str(decision.get("chart", "")).strip()
-            if kind not in CHART_KINDS:
-                break
-            scope = str(decision.get("scope") or _chart_scope_for(question)).strip().lower()
-            if scope not in {"all", "included", "excluded", "unsure"}:
-                scope = _chart_scope_for(question)
-            chart, summary = build_chart(kind, session, run, scope=scope)
-            step = ToolStep(
-                tool="show_chart",
-                query=f"{kind}:{scope}",
-                reason=reason,
-                results=[summary],
-                status="completed" if chart is not None else "failed",
-            )
-            state.steps.append(step)
-            payload = {**step.model_dump(), **chart.payload()} if chart else step.model_dump()
-            session.add(
-                ChatMessageRow(
-                    org_id=run.org_id,
-                    run_id=run.id,
-                    role="tool",
-                    content=step.summary,
-                    payload=_chat_message_payload(payload),
-                )
-            )
-            session.commit()
-            continue  # the closing answer narrates the chart or its honest limitation
 
         # tools with richer arguments flatten into the dispatcher's one query
         if tool == "read_webpage":

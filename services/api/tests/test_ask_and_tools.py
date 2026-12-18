@@ -2827,7 +2827,11 @@ def test_exact_arxiv_recovery_opens_and_highlights_the_requested_paper(
         )
 
     monkeypatch.setattr("sixsentences_server.chat.tools.execution._execute_tool", fake_execute)
-    monkeypatch.setattr("sixsentences_server.chat.answer._show_paper_step", fake_show)
+    for patch_target in (
+        "sixsentences_server.chat.answer._show_paper_step",
+        "sixsentences_server.chat.stages.handlers.papers._show_paper_step",
+    ):
+        monkeypatch.setattr(patch_target, fake_show)
     client = _authed(create_app(), email="arxiv-reader@example.org", org="Arxiv Reader")
     _grant_web_search_access(client)
     project = client.post("/projects", json={"name": "rag-reader"}).json()
@@ -2900,7 +2904,11 @@ def test_terse_followup_opens_the_paper_named_in_the_previous_answer(
             },
         )
 
-    monkeypatch.setattr("sixsentences_server.chat.answer._show_paper_step", fake_show)
+    for patch_target in (
+        "sixsentences_server.chat.answer._show_paper_step",
+        "sixsentences_server.chat.stages.handlers.papers._show_paper_step",
+    ):
+        monkeypatch.setattr(patch_target, fake_show)
     client = _authed(create_app(), email="context-reader@example.org", org="Context Reader")
     project = client.post("/projects", json={"name": "terraform-reader"}).json()
     run_id = client.post(

@@ -17,6 +17,8 @@ from sixsentences_server.chat.discovery import topics as chat_discovery_topics
 from sixsentences_server.chat.output import claims as chat_output_claims
 from sixsentences_server.chat.sources import context as chat_sources_context
 from sixsentences_server.chat.sources import reader as chat_sources_reader
+from sixsentences_server.chat.stages.handlers import outputs as chat_stages_handlers_outputs
+from sixsentences_server.chat.stages.handlers import papers as chat_stages_handlers_papers
 from sixsentences_server.chat.tools import execution as chat_tools_execution
 from sixsentences_server.chat.tools import quick_research as chat_tools_quick_research
 from sixsentences_server.config import Settings
@@ -279,7 +281,11 @@ def test_exact_source_reference_is_pinned_only_within_the_current_run(
 ) -> None:
     preferred = WorkRecord(id="W10", title="Terraform overview")
     referenced = WorkRecord(id="W1234", title="State evidence")
-    for chat_module in (chat_answer, chat_sources_context):
+    for chat_module in (
+        chat_sources_context,
+        chat_stages_handlers_outputs,
+        chat_stages_handlers_papers,
+    ):
         monkeypatch.setattr(chat_module, "works_for_run", lambda *_args: [preferred, referenced])
     monkeypatch.setattr(
         chat_sources_context,
@@ -306,7 +312,11 @@ def test_exact_pubmed_reference_is_pinned_within_the_current_run(
         source="pubmed",
         title="Clinical state evidence",
     )
-    for chat_module in (chat_answer, chat_sources_context):
+    for chat_module in (
+        chat_sources_context,
+        chat_stages_handlers_outputs,
+        chat_stages_handlers_papers,
+    ):
         monkeypatch.setattr(chat_module, "works_for_run", lambda *_args: [preferred, referenced])
     monkeypatch.setattr(
         chat_sources_context,
