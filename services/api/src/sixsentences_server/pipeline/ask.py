@@ -38,52 +38,61 @@ from sixsentences_server.agent.search_query import (
     formulate_search_query,
     query_requires_formulation,
 )
-from sixsentences_server.chat.knowledge import CAPABILITY_ASK, CAPABILITY_SYSTEM
-from sixsentences_server.chat.service import (
-    _CITE_FORMAT,
-    _DOC_CONTEXT_CHARS,
-    _EVIDENCE_INSTRUCTION,
-    _SAVE_PAPER_ASK,
-    _SHOW_PAPER_ASK,
-    RESEARCH_SEARCH_MAX,
-    RESEARCH_SEARCH_MIN,
-    WEB_SEARCH_MAX,
-    ToolStep,
-    _arxiv_discovery_from_tool_step,
-    _attach_discovered_works,
-    _available_tools,
-    _cite_step,
-    _enrich_unverified_work,
-    _evidence_texts,
-    _extract_data_table,
-    _full_text_block,
-    _library_inventory_request,
-    _multi_paper_followup_query,
-    _normalize_work_id,
-    _read_paper_step,
-    _render_web_findings,
-    _research_tool_call_limits,
-    _run_quick_answer_research_agent,
-    _save_paper_step,
-    _search_library_step,
-    _show_paper_step,
-    _split_evidence,
-    _strip_selfmade_citations,
-    _tidy_citations,
-    _web_citation_key,
-    _web_evidence_texts,
-    _work_from_shared_url,
-    _work_record,
-    annotation_cost,
-    explicit_paper_discovery_request,
+from sixsentences_server.chat.discovery.constraints import (
     paper_discovery_constraints,
+    paper_discovery_satisfying_works,
+)
+from sixsentences_server.chat.discovery.routing import (
+    _multi_paper_followup_query,
     paper_discovery_followup_query,
     paper_discovery_has_clear_match,
-    paper_discovery_satisfying_works,
+)
+from sixsentences_server.chat.discovery.topics import explicit_paper_discovery_request
+from sixsentences_server.chat.editing.annotation import annotation_cost
+from sixsentences_server.chat.editing.tables import (
+    _extract_data_table,
     table_extraction_cost,
     table_output_chars,
 )
+from sixsentences_server.chat.intents import (
+    _CITE_FORMAT,
+    _SAVE_PAPER_ASK,
+    _SHOW_PAPER_ASK,
+    _library_inventory_request,
+)
+from sixsentences_server.chat.knowledge import CAPABILITY_ASK, CAPABILITY_SYSTEM
+from sixsentences_server.chat.limits import RESEARCH_SEARCH_MAX, RESEARCH_SEARCH_MIN, WEB_SEARCH_MAX
+from sixsentences_server.chat.output.answer_text import _strip_selfmade_citations, _tidy_citations
+from sixsentences_server.chat.output.evidence import (
+    _DOC_CONTEXT_CHARS,
+    _EVIDENCE_INSTRUCTION,
+    _evidence_texts,
+    _full_text_block,
+    _render_web_findings,
+    _split_evidence,
+    _web_evidence_texts,
+)
+from sixsentences_server.chat.sources.web_pages import _web_citation_key
+from sixsentences_server.chat.sources.works import (
+    _arxiv_discovery_from_tool_step,
+    _attach_discovered_works,
+    _enrich_unverified_work,
+    _work_from_shared_url,
+    _work_record,
+)
+from sixsentences_server.chat.tools.catalog import _available_tools
+from sixsentences_server.chat.tools.decision import _research_tool_call_limits
+from sixsentences_server.chat.tools.execution import _run_quick_answer_research_agent
+from sixsentences_server.chat.tools.papers import (
+    _cite_step,
+    _read_paper_step,
+    _save_paper_step,
+    _show_paper_step,
+)
+from sixsentences_server.chat.tools.search import _search_library_step
+from sixsentences_server.chat.types import ToolStep
 from sixsentences_server.chat.ui import build_chart, data_table
+from sixsentences_server.chat.work_ids import _normalize_work_id
 from sixsentences_server.config import get_settings
 from sixsentences_server.connectors.openalex import (
     OpenAlexClient,

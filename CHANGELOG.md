@@ -323,6 +323,25 @@ equivalents for Python package metadata.
 
 ### Changed
 
+- Split the 10,605-line `services/api/src/sixsentences_server/chat/service.py` into 29
+  domain modules. The chat package keeps the answer turn and the modules every part
+  shares (`answer`, `types`, `turns`, `limits`, `work_ids`, `intents`,
+  `public_web`, `model_json`); the rest sit in five subpackages, layered so each
+  imports only from those before it: `discovery` (paper discovery topics,
+  constraints and routing), `sources` (prompt context, reader focus, works and web
+  pages), `editing` (editable resources, extracted tables and PDF annotations),
+  `tools` (tool catalog, next-tool decision, execution, live steps, searches, paper
+  steps and the quick-answer research pool) and `output` (evidence, answer text,
+  claim checks and summaries). Each of the 282 top-level definitions moved
+  unchanged, which a check of every definition's syntax tree and source text
+  confirms; `answer.py` holds `answer_question` whole until a later change breaks it
+  up. `chat/service.py` stays as a facade for the public chat API (`answer_question`,
+  `summarize_completed_run`, `chat_history`, `ChatAnswer`, `ChatError` and the other
+  public names callers imported), so
+  `from sixsentences_server.chat.service import answer_question` keeps working; code
+  in this repository imports from the defining modules, and tests patch a dependency
+  in every chat module that reads it. The warning about a failed answer synthesis now
+  comes from the logger `sixsentences_server.chat.answer`.
 - The default chat, planner, vision and transcription model is Gemini 3.6 Flash
   (`gemini-3.6-flash`). Google retired `gemini-3.5-flash` on 2026-10-08 and has served
   its requests with 3.6 Flash since, so the label and tariff now name the model that

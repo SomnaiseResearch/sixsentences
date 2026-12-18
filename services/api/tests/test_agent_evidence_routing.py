@@ -14,14 +14,10 @@ from typing import Any
 
 import pytest
 
-from sixsentences_server.chat.service import (
-    CHAT_SYSTEM,
-    FORCED_SEARCH_ATTEMPTS,
-    FORCED_SEARCH_TIMEOUT_SECONDS,
-    ToolStep,
-    _attach_discovered_works,
-    answer_question,
-)
+from sixsentences_server.chat.answer import CHAT_SYSTEM, answer_question
+from sixsentences_server.chat.limits import FORCED_SEARCH_ATTEMPTS, FORCED_SEARCH_TIMEOUT_SECONDS
+from sixsentences_server.chat.sources.works import _attach_discovered_works
+from sixsentences_server.chat.types import ToolStep
 from sixsentences_server.config import Settings, get_settings
 from sixsentences_server.connectors.openalex import OpenAlexClient, OpenAlexError
 from sixsentences_server.connectors.websearch import WebSearchClient, WebSearchService
@@ -196,7 +192,7 @@ def research(monkeypatch: pytest.MonkeyPatch) -> ResearchTools:
     """Replace research tool execution with the scripted recorder."""
 
     tools = ResearchTools()
-    monkeypatch.setattr("sixsentences_server.chat.service._execute_tool", tools.execute)
+    monkeypatch.setattr("sixsentences_server.chat.tools.execution._execute_tool", tools.execute)
     return tools
 
 
@@ -335,7 +331,12 @@ def test_without_consent_the_real_executor_never_builds_the_web_search_client(
             index = len(searched)
             return [WorkRecord(id=f"W27418096{index:02d}", title=f"Terraform study {index}")]
 
-    monkeypatch.setattr("sixsentences_server.chat.service.OpenAlexClient", FakeOpenAlex)
+    for patch_target in (
+        "sixsentences_server.chat.output.claims.OpenAlexClient",
+        "sixsentences_server.chat.sources.works.OpenAlexClient",
+        "sixsentences_server.chat.tools.execution.OpenAlexClient",
+    ):
+        monkeypatch.setattr(patch_target, FakeOpenAlex)
     _requests, _events, tools_used = chat_turn(QUESTION, WEB_SEARCH, repeat=True)
 
     assert sonar_spy == []
@@ -417,7 +418,12 @@ def test_an_unconfigured_index_fails_fast_through_the_bounded_client(
         def search(self, query: str, *, limit: int = 200, **_kwargs: object) -> list[WorkRecord]:
             raise OpenAlexError("OpenAlex rejected the request (API key required).")
 
-    monkeypatch.setattr("sixsentences_server.chat.service.OpenAlexClient", RefusingOpenAlex)
+    for patch_target in (
+        "sixsentences_server.chat.output.claims.OpenAlexClient",
+        "sixsentences_server.chat.sources.works.OpenAlexClient",
+        "sixsentences_server.chat.tools.execution.OpenAlexClient",
+    ):
+        monkeypatch.setattr(patch_target, RefusingOpenAlex)
     requests, _events, _tools_used = chat_turn(QUESTION, {"action": "answer"})
 
     assert len(created) == 1

@@ -25,6 +25,8 @@ from sixsentences_server.api.shared.entitlements import _http_402, _require_publ
 from sixsentences_server.api.shared.http import _last_sse_event_id
 from sixsentences_server.api.shared.models import _resolve_chat_model_for, _scoped_action_pool
 from sixsentences_server.api.shared.runs import _owned_run
+from sixsentences_server.chat.answer import answer_question
+from sixsentences_server.chat.intents import explicit_web_research_request
 from sixsentences_server.chat.ledger import (
     append_chat_turn_event,
     append_chat_turn_event_for_row,
@@ -32,15 +34,11 @@ from sixsentences_server.chat.ledger import (
     chat_turn_events_after,
     ensure_chat_turn_terminal_event,
 )
-from sixsentences_server.chat.service import (
-    ChatError,
-    answer_question,
-    chat_history,
-    chat_turn_scope,
-    explicit_web_research_request,
-    web_citation_payload,
-    web_search_topic_required,
-)
+from sixsentences_server.chat.output.summaries import chat_history
+from sixsentences_server.chat.public_web import web_search_topic_required
+from sixsentences_server.chat.sources.web_pages import web_citation_payload
+from sixsentences_server.chat.turns import chat_turn_scope
+from sixsentences_server.chat.types import ChatError
 from sixsentences_server.config import get_settings
 from sixsentences_server.core.auth import AuthContext
 from sixsentences_server.core.db import (

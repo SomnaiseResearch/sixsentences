@@ -25,10 +25,8 @@ from sixsentences_server.api.shared.entitlements import (
 )
 from sixsentences_server.api.shared.models import _build_scoped_pool, _resolve_chat_model_for
 from sixsentences_server.api.shared.runs import _attach_documents, _owned_run, _recover_failed_run
-from sixsentences_server.chat.service import (
-    explicit_paper_discovery_request,
-    explicit_web_research_request,
-)
+from sixsentences_server.chat.discovery.topics import explicit_paper_discovery_request
+from sixsentences_server.chat.intents import explicit_web_research_request
 from sixsentences_server.config import Settings, get_settings
 from sixsentences_server.core.auth import AuthContext
 from sixsentences_server.core.db import (

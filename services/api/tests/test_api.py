@@ -567,7 +567,7 @@ def test_successful_chat_turn_persists_one_turn_id_on_every_message_payload(
     corpus: DuckDBCorpus, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """User, progress, tool and final rows share the accepted stream turn."""
-    from sixsentences_server.chat.service import ToolStep
+    from sixsentences_server.chat.types import ToolStep
     from sixsentences_server.core.db import ChatMessageRow
     from sixsentences_server.llm.mock import mock_pool
 
@@ -593,7 +593,7 @@ def test_successful_chat_turn_persists_one_turn_id_on_every_message_payload(
 
     patch_api(monkeypatch, "_build_pool", lambda settings: mock_pool(handler))
     monkeypatch.setattr(
-        "sixsentences_server.chat.service._execute_tool",
+        "sixsentences_server.chat.tools.execution._execute_tool",
         lambda tool, query, reason: (
             ToolStep(
                 tool=tool,
@@ -695,7 +695,7 @@ def test_chat_turn_stop_interrupts_active_provider_without_fallback(
     corpus: DuckDBCorpus, monkeypatch, stop_after_publication: bool
 ) -> None:
     """Cancel private drafts, but retain validated prose already published."""
-    from sixsentences_server.chat.service import answer_question
+    from sixsentences_server.chat.answer import answer_question
     from sixsentences_server.core.db import ChatMessageRow, ChatTurnRow
     from sixsentences_server.llm.mock import mock_pool
 

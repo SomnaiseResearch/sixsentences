@@ -15,26 +15,26 @@ from fastapi.testclient import TestClient
 from test_documents import _mini_pdf
 
 from sixsentences_server.api.app import create_app
-from sixsentences_server.chat.service import (
-    RESEARCH_SEARCH_MAX,
-    WEB_SEARCH_MAX,
-    ToolStep,
-    _allowed_read_webpage_urls,
-    _available_tools,
-    _decide_tool,
+from sixsentences_server.chat.editing.tables import _extract_data_table
+from sixsentences_server.chat.intents import _explicit_web_research_request
+from sixsentences_server.chat.limits import RESEARCH_SEARCH_MAX, WEB_SEARCH_MAX
+from sixsentences_server.chat.sources.web_pages import _html_to_text, _read_webpage_results
+from sixsentences_server.chat.tools.catalog import _available_tools
+from sixsentences_server.chat.tools.decision import _decide_tool
+from sixsentences_server.chat.tools.execution import (
     _execute_tool,
     _execute_tool_live,
-    _explicit_web_research_request,
-    _extract_data_table,
-    _finish_tool_step_live,
-    _html_to_text,
-    _publish_quick_answer_agent_event,
-    _QuickAnswerResearchDecisionPool,
-    _read_webpage_results,
     _run_quick_answer_research_agent,
-    _start_tool_step_live,
-    chat_turn_scope,
 )
+from sixsentences_server.chat.tools.quick_research import _QuickAnswerResearchDecisionPool
+from sixsentences_server.chat.tools.steps import (
+    _allowed_read_webpage_urls,
+    _finish_tool_step_live,
+    _publish_quick_answer_agent_event,
+    _start_tool_step_live,
+)
+from sixsentences_server.chat.turns import chat_turn_scope
+from sixsentences_server.chat.types import ToolStep
 from sixsentences_server.connectors.openalex import OpenAlexClient, OpenAlexError
 from sixsentences_server.core.db import ChatMessageRow, Org, Run, db_session, init_db
 from sixsentences_server.core.models import WorkRecord
@@ -175,7 +175,7 @@ def test_budget_exhaustion_appends_a_terminal_tool_failure(
     def exhaust_budget(_tool: str, _query: str, _reason: str) -> object:
         raise BudgetExceededError("budget exhausted")
 
-    monkeypatch.setattr("sixsentences_server.chat.service._execute_tool", exhaust_budget)
+    monkeypatch.setattr("sixsentences_server.chat.tools.execution._execute_tool", exhaust_budget)
     init_db()
     with db_session() as session:
         org = Org(name="Budget lifecycle")
@@ -219,7 +219,7 @@ def test_page_read_allowlist_uses_url_fields_not_untrusted_snippet_text(
         called = True
         raise AssertionError("a non-allowlisted URL must not reach the connector")
 
-    monkeypatch.setattr("sixsentences_server.chat.service._execute_tool", execute)
+    monkeypatch.setattr("sixsentences_server.chat.tools.execution._execute_tool", execute)
     init_db()
     with db_session() as session:
         org = Org(name="Read allowlist")
@@ -269,7 +269,7 @@ def test_permanent_web_failure_disables_the_route_for_the_rest_of_the_turn(
             [],
         )
 
-    monkeypatch.setattr("sixsentences_server.chat.service._execute_tool", execute)
+    monkeypatch.setattr("sixsentences_server.chat.tools.execution._execute_tool", execute)
 
     def decision_handler(_model: str, prompt: str) -> str:
         if "User request:" in prompt:
@@ -363,7 +363,12 @@ def test_read_webpage_extracts_text_through_the_hardened_fetcher(
         content_type="text/html",
         final_url="https://example.org/article",
     )
-    monkeypatch.setattr("sixsentences_server.chat.service.is_public_http_url", lambda url: True)
+    for patch_target in (
+        "sixsentences_server.chat.sources.web_pages.is_public_http_url",
+        "sixsentences_server.chat.tools.quick_research.is_public_http_url",
+        "sixsentences_server.chat.tools.steps.is_public_http_url",
+    ):
+        monkeypatch.setattr(patch_target, lambda url: True)
     monkeypatch.setattr(
         "sixsentences_server.acquisition.fetch.HttpxFetcher.fetch", lambda self, url: blob
     )
@@ -404,10 +409,14 @@ def test_related_walks_the_citation_graph_both_ways() -> None:
 def test_citation_graph_rejects_pubmed_identity_without_openalex_request(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(
-        "sixsentences_server.chat.service.OpenAlexClient",
-        lambda **_kwargs: pytest.fail("PubMed identity must not reach OpenAlex"),
-    )
+    for patch_target in (
+        "sixsentences_server.chat.output.claims.OpenAlexClient",
+        "sixsentences_server.chat.sources.works.OpenAlexClient",
+        "sixsentences_server.chat.tools.execution.OpenAlexClient",
+    ):
+        monkeypatch.setattr(
+            patch_target, lambda **_kwargs: pytest.fail("PubMed identity must not reach OpenAlex")
+        )
 
     step, works = _execute_tool(
         "citation_graph",
@@ -539,7 +548,7 @@ def test_every_agent_routing_call_receives_the_current_tool_catalog() -> None:
 def test_agent_uses_the_high_adaptive_research_ceiling_when_each_angle_is_distinct(
     corpus: DuckDBCorpus, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from sixsentences_server.chat.service import ToolStep
+    from sixsentences_server.chat.types import ToolStep
 
     calls = {"router": 0}
 
@@ -560,7 +569,7 @@ def test_agent_uses_the_high_adaptive_research_ceiling_when_each_angle_is_distin
 
     patch_api(monkeypatch, "_build_pool", lambda settings: mock_pool(handler))
     monkeypatch.setattr(
-        "sixsentences_server.chat.service._execute_tool",
+        "sixsentences_server.chat.tools.execution._execute_tool",
         lambda tool, query, reason: (
             ToolStep(
                 tool=tool,
@@ -620,7 +629,7 @@ def test_agent_caps_paid_sonar_searches_separately_from_scholarly_searches(
     get_settings.cache_clear()
     patch_api(monkeypatch, "_build_pool", lambda settings: mock_pool(handler))
     monkeypatch.setattr(
-        "sixsentences_server.chat.service._execute_tool",
+        "sixsentences_server.chat.tools.execution._execute_tool",
         lambda tool, query, reason: (
             ToolStep(
                 tool=tool,
@@ -725,8 +734,16 @@ def test_confirmed_chat_web_queries_never_reuse_private_conversation_context(
             [],
         )
 
-    monkeypatch.setattr("sixsentences_server.chat.service.formulate_search_query", formulate)
-    monkeypatch.setattr("sixsentences_server.chat.service._execute_tool", execute)
+    for patch_target in (
+        "sixsentences_server.chat.answer.formulate_search_query",
+        "sixsentences_server.chat.discovery.routing.formulate_search_query",
+        "sixsentences_server.chat.output.claims.formulate_search_query",
+        "sixsentences_server.chat.public_web.formulate_search_query",
+        "sixsentences_server.chat.tools.execution.formulate_search_query",
+        "sixsentences_server.chat.tools.quick_research.formulate_search_query",
+    ):
+        monkeypatch.setattr(patch_target, formulate)
+    monkeypatch.setattr("sixsentences_server.chat.tools.execution._execute_tool", execute)
     response = client.post(
         f"/runs/{run_id}/chat",
         json={"question": question, "web_search_public_data_confirmed": True},
@@ -740,7 +757,7 @@ def test_quick_answer_research_runner_replans_after_observations_and_validation(
     corpus: DuckDBCorpus, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Normal research turns expose a real plan and close concrete evidence gaps."""
-    from sixsentences_server.chat.service import ToolStep
+    from sixsentences_server.chat.types import ToolStep
 
     router_prompts: list[str] = []
     query_calls = 0
@@ -768,7 +785,7 @@ def test_quick_answer_research_runner_replans_after_observations_and_validation(
 
     patch_api(monkeypatch, "_build_pool", lambda settings: mock_pool(handler))
     monkeypatch.setattr(
-        "sixsentences_server.chat.service._execute_tool",
+        "sixsentences_server.chat.tools.execution._execute_tool",
         lambda tool, query, reason: (
             ToolStep(
                 tool=tool,
@@ -813,7 +830,7 @@ def test_agent_rewrites_a_raw_external_tool_query_before_execution(
     corpus: DuckDBCorpus, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A router echo is never exposed to the scholarly search provider."""
-    from sixsentences_server.chat.service import ToolStep
+    from sixsentences_server.chat.types import ToolStep
 
     request = "Kannst du bitte mal im Intenet nach Terraform Sicherheit suchen?"
 
@@ -850,7 +867,7 @@ def test_agent_rewrites_a_raw_external_tool_query_before_execution(
             [],
         )
 
-    monkeypatch.setattr("sixsentences_server.chat.service._execute_tool", fake_execute)
+    monkeypatch.setattr("sixsentences_server.chat.tools.execution._execute_tool", fake_execute)
     client = _authed(create_app(), email="query-guard@example.org", org="Query guard")
     run_id = _search_run(client)
     response = client.post(f"/runs/{run_id}/chat", json={"question": request})
@@ -1592,7 +1609,7 @@ def test_answer_survives_postprocessing_failure(
         ),
     )
     monkeypatch.setattr(
-        "sixsentences_server.chat.service._split_evidence",
+        "sixsentences_server.chat.answer._split_evidence",
         lambda *args, **kwargs: (_ for _ in ()).throw(RuntimeError("broken formatter")),
     )
     client = _authed(create_app())
@@ -1618,7 +1635,7 @@ def test_answer_survives_claim_verifier_failure(
         ),
     )
     monkeypatch.setattr(
-        "sixsentences_server.chat.service.verify_answer",
+        "sixsentences_server.chat.answer.verify_answer",
         lambda *args, **kwargs: (_ for _ in ()).throw(RuntimeError("verifier unavailable")),
     )
     client = _authed(create_app())

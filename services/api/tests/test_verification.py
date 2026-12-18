@@ -4,13 +4,9 @@ import pytest
 from sqlalchemy import select
 
 from sixsentences_server.acquisition.store import LocalDocumentStore
-from sixsentences_server.chat.service import (
-    _VERIFY_CLAIM_ASK,
-    _claim_text_for_verification,
-    _evidence_texts,
-    _web_evidence_texts,
-    answer_question,
-)
+from sixsentences_server.chat.answer import answer_question
+from sixsentences_server.chat.intents import _VERIFY_CLAIM_ASK, _claim_text_for_verification
+from sixsentences_server.chat.output.evidence import _evidence_texts, _web_evidence_texts
 from sixsentences_server.config import Settings, get_settings
 from sixsentences_server.core.db import (
     ChatMessageRow,
@@ -259,7 +255,7 @@ def test_verify_answer_batches_three_or_more_cited_claims() -> None:
 
 
 def test_web_evidence_prefers_read_pages_but_keeps_search_context() -> None:
-    from sixsentences_server.chat.service import ToolStep
+    from sixsentences_server.chat.types import ToolStep
 
     evidence = _web_evidence_texts(
         [
@@ -368,7 +364,7 @@ def test_explicit_verify_claim_runs_a_visible_evidence_audit(
 ) -> None:
     init_db()
     monkeypatch.setattr(
-        "sixsentences_server.chat.service.OpenAlexClient.search", lambda *args, **kwargs: []
+        "sixsentences_server.chat.output.claims.OpenAlexClient.search", lambda *args, **kwargs: []
     )
 
     def handler(model: str, prompt: str) -> str:

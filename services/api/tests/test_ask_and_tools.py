@@ -16,28 +16,33 @@ from fastapi.testclient import TestClient
 
 from sixsentences_server.agent.search_query import query_requires_formulation
 from sixsentences_server.api.app import create_app
-from sixsentences_server.chat.service import (
-    _SAVE_PAPER_ASK,
-    ToolStep,
-    _arxiv_works_from_web_step,
-    _execute_tool,
-    _extension_allowed,
-    _latest_reader_work_id,
-    _library_inventory_request,
-    _paper_discovery_next_decision,
+from sixsentences_server.chat.discovery.constraints import (
     _paper_discovery_request_context,
-    _read_paper_step,
-    _remove_false_tool_incapacity,
-    _requested_library_result_count,
-    _research_tool_call_limits,
-    _strip_internal_tool_syntax,
-    _tool_call_limits,
-    explicit_paper_discovery_request,
     paper_discovery_constraints,
-    paper_discovery_followup_query,
-    paper_discovery_has_clear_match,
     paper_discovery_satisfying_works,
 )
+from sixsentences_server.chat.discovery.routing import (
+    _paper_discovery_next_decision,
+    paper_discovery_followup_query,
+    paper_discovery_has_clear_match,
+)
+from sixsentences_server.chat.discovery.topics import explicit_paper_discovery_request
+from sixsentences_server.chat.intents import _SAVE_PAPER_ASK, _library_inventory_request
+from sixsentences_server.chat.output.answer_text import (
+    _remove_false_tool_incapacity,
+    _strip_internal_tool_syntax,
+)
+from sixsentences_server.chat.sources.reader import _latest_reader_work_id
+from sixsentences_server.chat.sources.works import _arxiv_works_from_web_step
+from sixsentences_server.chat.tools.decision import (
+    _extension_allowed,
+    _research_tool_call_limits,
+    _tool_call_limits,
+)
+from sixsentences_server.chat.tools.execution import _execute_tool
+from sixsentences_server.chat.tools.papers import _read_paper_step
+from sixsentences_server.chat.tools.search import _requested_library_result_count
+from sixsentences_server.chat.types import ToolStep
 from sixsentences_server.core.models import WorkRecord
 from sixsentences_server.corpus.duckdb_store import DuckDBCorpus
 from sixsentences_server.llm.base import (
@@ -873,7 +878,12 @@ def test_scholarly_search_collects_a_broad_candidate_page(monkeypatch) -> None:
             observed["limit"] = limit
             return []
 
-    monkeypatch.setattr("sixsentences_server.chat.service.OpenAlexClient", FakeOpenAlex)
+    for patch_target in (
+        "sixsentences_server.chat.output.claims.OpenAlexClient",
+        "sixsentences_server.chat.sources.works.OpenAlexClient",
+        "sixsentences_server.chat.tools.execution.OpenAlexClient",
+    ):
+        monkeypatch.setattr(patch_target, FakeOpenAlex)
     _execute_tool("find_papers", "sociotechnical systems", "broad scholarly search")
     assert observed["limit"] == 24
 
@@ -990,7 +1000,7 @@ def test_web_search_promotes_a_found_arxiv_page_into_answer_evidence(
         quality="primary",
     )
     monkeypatch.setattr(
-        "sixsentences_server.chat.service.WebSearchService.discover",
+        "sixsentences_server.chat.tools.execution.WebSearchService.discover",
         lambda self, queries, limit: [source],
     )
     resolved = WorkRecord(
@@ -1000,7 +1010,7 @@ def test_web_search_promotes_a_found_arxiv_page_into_answer_evidence(
         arxiv_id="2401.01234",
     )
     monkeypatch.setattr(
-        "sixsentences_server.chat.service.harvest_works",
+        "sixsentences_server.chat.tools.execution.harvest_works",
         lambda sources, oa, limit: SimpleNamespace(works=[resolved]),
     )
     step, works = _execute_tool("web_search", "original Terraform paper", "find it")
@@ -1520,7 +1530,11 @@ def test_ask_mode_recovers_an_arxiv_pdf_when_index_metadata_is_stale(
         "sixsentences_server.pipeline.ask._quick_search",
         lambda question, primary_query, **kwargs: ([stale], "corpus"),
     )
-    monkeypatch.setattr("sixsentences_server.chat.service._execute_tool_live", fake_live)
+    for patch_target in (
+        "sixsentences_server.chat.answer._execute_tool_live",
+        "sixsentences_server.chat.tools.execution._execute_tool_live",
+    ):
+        monkeypatch.setattr(patch_target, fake_live)
     monkeypatch.setattr("sixsentences_server.pipeline.ask._show_paper_step", fake_show)
     client = _authed(create_app())
     _grant_web_search_access(client)
@@ -2090,7 +2104,7 @@ def test_quick_answer_opens_a_stored_library_paper_without_scholarly_search(
 ) -> None:
     from sqlalchemy import select
 
-    from sixsentences_server.chat.service import ToolStep
+    from sixsentences_server.chat.types import ToolStep
     from sixsentences_server.core.db import DocumentRow, User, WorkRow, db_session
 
     patch_api(
@@ -2194,7 +2208,7 @@ def test_chat_uses_tools_and_records_steps(
     )
     fake_work = WorkRecord(id="W9", title="New paper", abstract="LLMs for IaC.", year=2026)
     monkeypatch.setattr(
-        "sixsentences_server.chat.service._execute_tool",
+        "sixsentences_server.chat.tools.execution._execute_tool",
         lambda tool, query, reason: (fake_step, [fake_work]),
     )
     client = _authed(create_app())
@@ -2296,7 +2310,7 @@ def test_substantive_follow_up_refreshes_the_research_boundary(
             [work],
         )
 
-    monkeypatch.setattr("sixsentences_server.chat.service._execute_tool", execute)
+    monkeypatch.setattr("sixsentences_server.chat.tools.execution._execute_tool", execute)
     client = _authed(create_app())
     project = client.post("/projects", json={"name": "research-refinement"}).json()
     run_id = client.post(
@@ -2380,7 +2394,7 @@ def test_semantic_follow_up_inherits_context_and_keeps_the_search_floor(
             [],
         )
 
-    monkeypatch.setattr("sixsentences_server.chat.service._execute_tool", execute)
+    monkeypatch.setattr("sixsentences_server.chat.tools.execution._execute_tool", execute)
     client = _authed(create_app(), email="semantic-followup@example.org", org="Semantic")
     _grant_web_search_access(client)
     run_id = client.post(
@@ -2458,7 +2472,7 @@ def test_paper_refinement_keeps_the_original_topic_and_primary_constraint(
             works,
         )
 
-    monkeypatch.setattr("sixsentences_server.chat.service._execute_tool", execute)
+    monkeypatch.setattr("sixsentences_server.chat.tools.execution._execute_tool", execute)
     client = _authed(create_app(), "rag-refinement@example.org", "RAG refinement")
     project = client.post("/projects", json={"name": "rag"}).json()
     run_id = client.post(
@@ -2517,7 +2531,7 @@ def test_named_paper_comparison_follow_up_retrieves_the_named_works(
             works,
         )
 
-    monkeypatch.setattr("sixsentences_server.chat.service._execute_tool", fake_execute)
+    monkeypatch.setattr("sixsentences_server.chat.tools.execution._execute_tool", fake_execute)
     client = _authed(create_app())
     project = client.post("/projects", json={"name": "comparison"}).json()
     run_id = client.post(
@@ -2642,7 +2656,7 @@ def test_multi_paper_follow_up_searches_until_contract_is_satisfied_and_reads_so
             works,
         )
 
-    monkeypatch.setattr("sixsentences_server.chat.service._execute_tool", fake_execute)
+    monkeypatch.setattr("sixsentences_server.chat.tools.execution._execute_tool", fake_execute)
     client = _authed(create_app())
     _grant_web_search_access(client)
     project = client.post("/projects", json={"name": "efficient-attention"}).json()
@@ -2725,7 +2739,7 @@ def test_empty_foundational_search_recovers_without_querying_requested_output_fi
             [work],
         )
 
-    monkeypatch.setattr("sixsentences_server.chat.service._execute_tool", fake_execute)
+    monkeypatch.setattr("sixsentences_server.chat.tools.execution._execute_tool", fake_execute)
     client = _authed(create_app())
     _grant_web_search_access(client)
     project = client.post("/projects", json={"name": "rag-foundations"}).json()
@@ -2811,8 +2825,8 @@ def test_exact_arxiv_recovery_opens_and_highlights_the_requested_paper(
             {"kind": "paper", "work_id": work_id, "page_count": 12, "highlights": highlights},
         )
 
-    monkeypatch.setattr("sixsentences_server.chat.service._execute_tool", fake_execute)
-    monkeypatch.setattr("sixsentences_server.chat.service._show_paper_step", fake_show)
+    monkeypatch.setattr("sixsentences_server.chat.tools.execution._execute_tool", fake_execute)
+    monkeypatch.setattr("sixsentences_server.chat.answer._show_paper_step", fake_show)
     client = _authed(create_app(), email="arxiv-reader@example.org", org="Arxiv Reader")
     _grant_web_search_access(client)
     project = client.post("/projects", json={"name": "rag-reader"}).json()
@@ -2861,7 +2875,7 @@ def test_terse_followup_opens_the_paper_named_in_the_previous_answer(
     def fail_search(*_args, **_kwargs):
         raise AssertionError("the discussed paper must open without a new search")
 
-    monkeypatch.setattr("sixsentences_server.chat.service._execute_tool", fail_search)
+    monkeypatch.setattr("sixsentences_server.chat.tools.execution._execute_tool", fail_search)
     opened: list[str] = []
 
     def fake_show(session, run, pool, work_id, focus, reason, acquirer=None):
@@ -2885,7 +2899,7 @@ def test_terse_followup_opens_the_paper_named_in_the_previous_answer(
             },
         )
 
-    monkeypatch.setattr("sixsentences_server.chat.service._show_paper_step", fake_show)
+    monkeypatch.setattr("sixsentences_server.chat.answer._show_paper_step", fake_show)
     client = _authed(create_app(), email="context-reader@example.org", org="Context Reader")
     project = client.post("/projects", json={"name": "terraform-reader"}).json()
     run_id = client.post(
@@ -2981,7 +2995,7 @@ def test_ask_mode_searches_the_web_and_attaches_a_requested_chart(
     corpus: DuckDBCorpus, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A quick answer renders a chart only for an explicit data dimension."""
-    from sixsentences_server.chat.service import ToolStep
+    from sixsentences_server.chat.types import ToolStep
     from sixsentences_server.config import get_settings
 
     monkeypatch.setenv("SIX_WEBSEARCH_API_KEY", "test-key")
@@ -3004,7 +3018,7 @@ def test_ask_mode_searches_the_web_and_attaches_a_requested_chart(
         ),
     )
     monkeypatch.setattr(
-        "sixsentences_server.chat.service._execute_tool",
+        "sixsentences_server.chat.tools.execution._execute_tool",
         lambda tool, query, reason: (
             ToolStep(
                 tool="web_search",
@@ -3793,17 +3807,29 @@ def test_read_paper_step_returns_real_parsed_pages(monkeypatch: pytest.MonkeyPat
     work = WorkRecord(id="W-FULLTEXT", title="A Full Text Study", year=2025)
     document = SimpleNamespace(id=77, checksum="c" * 64)
     monkeypatch.setattr(
-        "sixsentences_server.chat.service._ensure_paper_document",
+        "sixsentences_server.chat.tools.papers._ensure_paper_document",
         lambda *_args, **_kwargs: (work, document, None, False),
     )
-    monkeypatch.setattr(
-        "sixsentences_server.chat.service.LocalDocumentStore",
-        lambda _path: SimpleNamespace(get=lambda _checksum: b"%PDF-real-bytes"),
-    )
-    monkeypatch.setattr(
-        "sixsentences_server.chat.service.extract_page_texts",
-        lambda _content: ["Page one evidence", "Page two reports 38 ms and 2.1 GB"],
-    )
+    for patch_target in (
+        "sixsentences_server.chat.editing.resources.LocalDocumentStore",
+        "sixsentences_server.chat.output.evidence.LocalDocumentStore",
+        "sixsentences_server.chat.tools.papers.LocalDocumentStore",
+        "sixsentences_server.chat.tools.search.LocalDocumentStore",
+    ):
+        monkeypatch.setattr(
+            patch_target, lambda _path: SimpleNamespace(get=lambda _checksum: b"%PDF-real-bytes")
+        )
+    for patch_target in (
+        "sixsentences_server.chat.editing.resources.extract_page_texts",
+        "sixsentences_server.chat.output.evidence.extract_page_texts",
+        "sixsentences_server.chat.tools.papers.extract_page_texts",
+        "sixsentences_server.chat.sources.web_pages.extract_page_texts",
+        "sixsentences_server.chat.tools.search.extract_page_texts",
+    ):
+        monkeypatch.setattr(
+            patch_target,
+            lambda _content: ["Page one evidence", "Page two reports 38 ms and 2.1 GB"],
+        )
     step, pages = _read_paper_step(
         SimpleNamespace(),
         SimpleNamespace(id=1, org_id=1),
@@ -4114,7 +4140,7 @@ def test_the_planner_reads_intent_where_keywords_fail(
 ) -> None:
     """'schau mal was es im netz dazu gibt' names no web keyword — the model
     routing step still sends the quick answer to the live web."""
-    from sixsentences_server.chat.service import ToolStep
+    from sixsentences_server.chat.types import ToolStep
     from sixsentences_server.config import get_settings
 
     monkeypatch.setenv("SIX_WEBSEARCH_API_KEY", "test-key")
@@ -4159,7 +4185,7 @@ def test_the_planner_reads_intent_where_keywords_fail(
             [],
         )
 
-    monkeypatch.setattr("sixsentences_server.chat.service._execute_tool", fake_tool)
+    monkeypatch.setattr("sixsentences_server.chat.tools.execution._execute_tool", fake_tool)
     client = _authed(create_app())
     _grant_web_search_access(client)
     run_id = client.post(
@@ -4239,7 +4265,7 @@ def test_explicit_official_sources_survive_a_planner_web_search_miss(
             [],
         )
 
-    monkeypatch.setattr("sixsentences_server.chat.service._execute_tool", fake_tool)
+    monkeypatch.setattr("sixsentences_server.chat.tools.execution._execute_tool", fake_tool)
     client = _authed(create_app(), email="official@example.org", org="Official")
     _grant_web_search_access(client)
     run_id = client.post(
@@ -4267,7 +4293,7 @@ def test_quick_answer_searches_then_reads_the_best_page(
     corpus: DuckDBCorpus, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The router receives real search URLs and can open one next."""
-    from sixsentences_server.chat.service import ToolStep
+    from sixsentences_server.chat.types import ToolStep
     from sixsentences_server.config import get_settings
 
     monkeypatch.setenv("SIX_WEBSEARCH_API_KEY", "test-key")
@@ -4320,7 +4346,7 @@ def test_quick_answer_searches_then_reads_the_best_page(
             ]
         return (ToolStep(tool=tool, query=query, reason=reason, results=results), [])
 
-    monkeypatch.setattr("sixsentences_server.chat.service._execute_tool", fake_tool)
+    monkeypatch.setattr("sixsentences_server.chat.tools.execution._execute_tool", fake_tool)
     client = _authed(create_app(), email="reader@example.org", org="Reader")
     _grant_web_search_access(client)
     run_id = client.post(

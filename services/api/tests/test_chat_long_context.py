@@ -7,7 +7,18 @@ from typing import Any
 
 import pytest
 
-from sixsentences_server.chat import service
+from sixsentences_server.chat import answer as chat_answer
+from sixsentences_server.chat import limits as chat_limits
+from sixsentences_server.chat import public_web as chat_public_web
+from sixsentences_server.chat import types as chat_types
+from sixsentences_server.chat.discovery import constraints as chat_discovery_constraints
+from sixsentences_server.chat.discovery import routing as chat_discovery_routing
+from sixsentences_server.chat.discovery import topics as chat_discovery_topics
+from sixsentences_server.chat.output import claims as chat_output_claims
+from sixsentences_server.chat.sources import context as chat_sources_context
+from sixsentences_server.chat.sources import reader as chat_sources_reader
+from sixsentences_server.chat.tools import execution as chat_tools_execution
+from sixsentences_server.chat.tools import quick_research as chat_tools_quick_research
 from sixsentences_server.config import Settings
 from sixsentences_server.core.db import ChatMessageRow, Run, db_session, get_default_org, init_db
 from sixsentences_server.core.models import WorkRecord
@@ -51,7 +62,7 @@ def test_history_retains_initial_goal_old_user_correction_and_exact_source(
         captured.update(kwargs)
         return "captured"
 
-    monkeypatch.setattr(service, "render_model_aware_context", capture)
+    monkeypatch.setattr(chat_sources_context, "render_model_aware_context", capture)
     with db_session() as session:
         run = _run(session)
         for index in range(140):
@@ -74,10 +85,10 @@ def test_history_retains_initial_goal_old_user_correction_and_exact_source(
 
         pool = SimpleNamespace()
         assert (
-            service._history(
+            chat_sources_context._history(
                 session,
                 run.id,
-                service.HISTORY_TURNS,
+                chat_limits.HISTORY_TURNS,
                 pool=pool,
                 current_request="Compare the W1234 state evidence again.",
             )
@@ -108,14 +119,14 @@ def test_history_keeps_earliest_instructions_beyond_user_window_without_loading_
         captured.extend(history)
         return "captured"
 
-    monkeypatch.setattr(service, "render_conversation_context", capture)
+    monkeypatch.setattr(chat_sources_context, "render_conversation_context", capture)
     with db_session() as session:
         run = _run(session)
         for index in range(300):
             _message(session, run, "user", f"Original instruction {index}")
             _message(session, run, "assistant", f"Original answer {index}")
         session.flush()
-        service._history(session, run.id, service.HISTORY_TURNS)
+        chat_sources_context._history(session, run.id, chat_limits.HISTORY_TURNS)
 
     contents = [item["content"] for item in captured]
     assert all(f"Original instruction {index}" in contents for index in range(4))
@@ -132,8 +143,8 @@ def test_history_seeds_original_ask_without_a_persisted_initial_user_row(
     init_db()
     with db_session() as session:
         run = _run(session, "Explain the immutable original Terraform question.")
-        context = service._history(
-            session, run.id, service.HISTORY_TURNS, current_request="Explain that further."
+        context = chat_sources_context._history(
+            session, run.id, chat_limits.HISTORY_TURNS, current_request="Explain that further."
         )
         assert run.question in context
 
@@ -150,12 +161,14 @@ def test_latest_normal_topic_wins_after_over_one_hundred_acknowledgements(
             _message(session, run, "user", "Okay")
             _message(session, run, "assistant", "Synthetic acknowledgement")
         session.flush()
-        request = service._paper_discovery_request_context(session, run.id, "Search deeper")
+        request = chat_discovery_constraints._paper_discovery_request_context(
+            session, run.id, "Search deeper"
+        )
 
     assert "What is Kubernetes?" in request
     assert "Terraform" not in request
-    assert service._paper_discovery_topic(request) == "Kubernetes"
-    assert service.paper_discovery_constraints(request).requested_count == 1
+    assert chat_discovery_topics._paper_discovery_topic(request) == "Kubernetes"
+    assert chat_discovery_constraints.paper_discovery_constraints(request).requested_count == 1
 
 
 def test_latest_count_and_year_refinement_survives_deeper_search() -> None:
@@ -171,15 +184,15 @@ def test_latest_count_and_year_refinement_survives_deeper_search() -> None:
         ),
         get=lambda *_args: None,
     )
-    request = service._paper_discovery_request_context(session, 7, current)
-    constraints = service.paper_discovery_constraints(request)
+    request = chat_discovery_constraints._paper_discovery_request_context(session, 7, current)
+    constraints = chat_discovery_constraints.paper_discovery_constraints(request)
 
     assert request.endswith("Current authoritative request: Search deeper")
     assert "Prior retrieval refinement: Actually only 3 papers since 2020" in request
     assert constraints.requested_count == 3
     assert constraints.minimum_year == 2020
-    assert "refinement" not in service._paper_discovery_topic(request).casefold()
-    overridden = service.paper_discovery_constraints(
+    assert "refinement" not in chat_discovery_topics._paper_discovery_topic(request).casefold()
+    overridden = chat_discovery_constraints.paper_discovery_constraints(
         request.replace(
             "Current authoritative request: Search deeper",
             "Current authoritative request: Actually only one paper since 2025",
@@ -192,7 +205,9 @@ def test_latest_count_and_year_refinement_survives_deeper_search() -> None:
 def test_current_named_topic_never_inherits_an_old_topic_or_constraints() -> None:
     session = SimpleNamespace(scalars=lambda _query: pytest.fail("history is unnecessary"))
     current = "Show me another paper about Kubernetes"
-    assert service._paper_discovery_request_context(session, 7, current) == current
+    assert (
+        chat_discovery_constraints._paper_discovery_request_context(session, 7, current) == current
+    )
 
 
 def test_progress_rows_do_not_evict_matching_receipts_or_the_last_opened_paper(
@@ -253,10 +268,10 @@ def test_progress_rows_do_not_evict_matching_receipts_or_the_last_opened_paper(
         )
         session.flush()
 
-        receipts = service._prior_research_receipts(session, run.id, "Terraform")
+        receipts = chat_sources_context._prior_research_receipts(session, run.id, "Terraform")
         assert [step.tool for step in receipts] == ["find_papers", "show_paper"]
-        assert service._latest_reader_work_id(session, run.id) == "W1234"
-        assert service._prior_research_receipts(session, run.id, "Kubernetes") == []
+        assert chat_sources_reader._latest_reader_work_id(session, run.id) == "W1234"
+        assert chat_sources_context._prior_research_receipts(session, run.id, "Kubernetes") == []
 
 
 def test_exact_source_reference_is_pinned_only_within_the_current_run(
@@ -264,9 +279,10 @@ def test_exact_source_reference_is_pinned_only_within_the_current_run(
 ) -> None:
     preferred = WorkRecord(id="W10", title="Terraform overview")
     referenced = WorkRecord(id="W1234", title="State evidence")
-    monkeypatch.setattr(service, "works_for_run", lambda *_args: [preferred, referenced])
+    for chat_module in (chat_answer, chat_sources_context):
+        monkeypatch.setattr(chat_module, "works_for_run", lambda *_args: [preferred, referenced])
     monkeypatch.setattr(
-        service,
+        chat_sources_context,
         "rank_works",
         lambda *_args, **_kwargs: [
             SimpleNamespace(work=preferred, score=100.0),
@@ -274,8 +290,10 @@ def test_exact_source_reference_is_pinned_only_within_the_current_run(
         ],
     )
 
-    assert service._context_works(None, 7, "Explain W1234 again", size=1) == [referenced]
-    assert service._context_works(None, 7, "Explain W9999", size=1) == [preferred]
+    assert chat_sources_context._context_works(None, 7, "Explain W1234 again", size=1) == [
+        referenced
+    ]
+    assert chat_sources_context._context_works(None, 7, "Explain W9999", size=1) == [preferred]
 
 
 def test_exact_pubmed_reference_is_pinned_within_the_current_run(
@@ -288,9 +306,10 @@ def test_exact_pubmed_reference_is_pinned_within_the_current_run(
         source="pubmed",
         title="Clinical state evidence",
     )
-    monkeypatch.setattr(service, "works_for_run", lambda *_args: [preferred, referenced])
+    for chat_module in (chat_answer, chat_sources_context):
+        monkeypatch.setattr(chat_module, "works_for_run", lambda *_args: [preferred, referenced])
     monkeypatch.setattr(
-        service,
+        chat_sources_context,
         "rank_works",
         lambda *_args, **_kwargs: [
             SimpleNamespace(work=preferred, score=100.0),
@@ -298,19 +317,31 @@ def test_exact_pubmed_reference_is_pinned_within_the_current_run(
         ],
     )
 
-    assert service._context_works(None, 7, "Explain PubMed:12345678 again", size=1) == [referenced]
+    assert chat_sources_context._context_works(
+        None, 7, "Explain PubMed:12345678 again", size=1
+    ) == [referenced]
 
 
 def test_generic_web_followup_still_needs_an_explicit_public_query(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # More retained private conversation is never automatic web-search consent.
-    monkeypatch.setattr(
-        service,
-        "formulate_search_query",
-        lambda *_args, **_kwargs: pytest.fail(
-            "a generic follow-up must not formulate a search from private history"
-        ),
-    )
-    with pytest.raises(service.ChatError):
-        service._confirmed_public_web_query("Schau auch mal noch im Internet nach", None, [])
+    for chat_module in (
+        chat_answer,
+        chat_discovery_routing,
+        chat_output_claims,
+        chat_public_web,
+        chat_tools_execution,
+        chat_tools_quick_research,
+    ):
+        monkeypatch.setattr(
+            chat_module,
+            "formulate_search_query",
+            lambda *_args, **_kwargs: pytest.fail(
+                "a generic follow-up must not formulate a search from private history"
+            ),
+        )
+    with pytest.raises(chat_types.ChatError):
+        chat_public_web._confirmed_public_web_query(
+            "Schau auch mal noch im Internet nach", None, []
+        )

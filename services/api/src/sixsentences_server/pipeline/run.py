@@ -32,7 +32,7 @@ from sixsentences_server.acquisition.service import (
     default_acquisition_service,
 )
 from sixsentences_server.acquisition.store import DocumentStore, LocalDocumentStore
-from sixsentences_server.chat.service import summarize_completed_run
+from sixsentences_server.chat.output.summaries import summarize_completed_run
 from sixsentences_server.config import get_settings
 from sixsentences_server.connectors.openalex import (
     OpenAlexClient,

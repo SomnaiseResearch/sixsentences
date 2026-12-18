@@ -6,7 +6,7 @@ import httpx
 import pytest
 from sqlalchemy import select
 
-from sixsentences_server.chat.service import _pool_web_search_runtime
+from sixsentences_server.chat.tools.execution import _pool_web_search_runtime
 from sixsentences_server.config import Settings
 from sixsentences_server.connectors.websearch import (
     CONSERVATIVE_CALL_COST_USD,
@@ -582,7 +582,7 @@ def test_chat_web_search_reports_safe_retry_policy_for_http_failures(
     error_code: str,
     retryable: bool,
 ) -> None:
-    from sixsentences_server.chat.service import _execute_tool
+    from sixsentences_server.chat.tools.execution import _execute_tool
     from sixsentences_server.config import get_settings
 
     monkeypatch.setenv("SIX_WEBSEARCH_API_KEY", "test-key")
@@ -600,7 +600,7 @@ def test_chat_web_search_reports_safe_retry_policy_for_http_failures(
         ),
     )
     monkeypatch.setattr(
-        "sixsentences_server.chat.service.WebSearchClient",
+        "sixsentences_server.chat.tools.execution.WebSearchClient",
         lambda *_args, **_kwargs: failed_client,
     )
 

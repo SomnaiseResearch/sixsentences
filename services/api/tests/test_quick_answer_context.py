@@ -13,16 +13,18 @@ from sixsentences_server.agent.search_query import (
     query_requires_formulation,
 )
 from sixsentences_server.api.app import create_app
-from sixsentences_server.chat.service import (
-    ToolStep,
-    _paper_discovery_next_decision,
+from sixsentences_server.chat.discovery.constraints import (
     _paper_discovery_request_context,
     _paper_discovery_search_request,
-    _paper_discovery_topic,
-    _paper_discovery_topic_tokens,
-    _prior_research_receipts,
     paper_discovery_constraints,
 )
+from sixsentences_server.chat.discovery.routing import _paper_discovery_next_decision
+from sixsentences_server.chat.discovery.topics import (
+    _paper_discovery_topic,
+    _paper_discovery_topic_tokens,
+)
+from sixsentences_server.chat.sources.context import _prior_research_receipts
+from sixsentences_server.chat.types import ToolStep
 from sixsentences_server.core.db import ChatMessageRow, Run, db_session
 from sixsentences_server.core.models import WorkRecord
 from sixsentences_server.corpus.duckdb_store import DuckDBCorpus
@@ -214,7 +216,7 @@ def test_exact_follow_up_reuses_stopped_turn_and_keeps_reader_and_table_assets(
         )
 
     patch_api(monkeypatch, "_build_pool", lambda _settings: mock_pool(handler))
-    monkeypatch.setattr("sixsentences_server.chat.service._context_works", lambda *_args: [work])
+    monkeypatch.setattr("sixsentences_server.chat.answer._context_works", lambda *_args: [work])
 
     def show_paper(*_args: object, **_kwargs: object) -> tuple[ToolStep, dict[str, object]]:
         result = {
@@ -231,9 +233,9 @@ def test_exact_follow_up_reuses_stopped_turn_and_keeps_reader_and_table_assets(
             {"reader": result},
         )
 
-    monkeypatch.setattr("sixsentences_server.chat.service._show_paper_step", show_paper)
+    monkeypatch.setattr("sixsentences_server.chat.answer._show_paper_step", show_paper)
     monkeypatch.setattr(
-        "sixsentences_server.chat.service._execute_tool",
+        "sixsentences_server.chat.tools.execution._execute_tool",
         lambda *_args, **_kwargs: pytest.fail("no duplicate external search was expected"),
     )
 

@@ -21,7 +21,7 @@ from sixsentences_server.agent.ledger import (
     reserve_agent_turn,
 )
 from sixsentences_server.api.app import create_app
-from sixsentences_server.chat.service import _requested_reader_work_id
+from sixsentences_server.chat.sources.reader import _requested_reader_work_id
 from sixsentences_server.core.db import (
     AgentEventRow,
     AgentTurnRow,

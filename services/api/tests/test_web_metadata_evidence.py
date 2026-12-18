@@ -6,8 +6,13 @@ from typing import Any
 
 import pytest
 
-from sixsentences_server.chat import service
-from sixsentences_server.chat.service import ToolStep, _pending_public_web_read
+from sixsentences_server.chat import answer as chat_answer
+from sixsentences_server.chat.sources import web_pages as chat_sources_web_pages
+from sixsentences_server.chat.tools import execution as chat_tools_execution
+from sixsentences_server.chat.tools import quick_research as chat_tools_quick_research
+from sixsentences_server.chat.tools import steps as chat_tools_steps
+from sixsentences_server.chat.tools.quick_research import _pending_public_web_read
+from sixsentences_server.chat.types import ToolStep
 from sixsentences_server.config import get_settings
 from sixsentences_server.core.db import Org, Run, db_session, init_db
 from sixsentences_server.core.net import is_public_http_url
@@ -81,13 +86,13 @@ def test_answer_hydrates_exact_search_hits_through_existing_reader_before_synthe
     get_settings.cache_clear()
     if legacy_tools:
         monkeypatch.setattr(
-            service, "_run_quick_answer_research_agent", lambda *a, **k: (set(), None)
+            chat_answer, "_run_quick_answer_research_agent", lambda *a, **k: (set(), None)
         )
     dispatched: list[tuple[str, str]] = []
     fetched: list[str] = []
     premises: list[str] = []
     synthesis: list[str] = []
-    original_execute = service._execute_tool
+    original_execute = chat_tools_execution._execute_tool
 
     def execute(tool: str, query: str, reason: str) -> tuple[ToolStep, list[Any]]:
         dispatched.append((tool, query))
@@ -132,12 +137,15 @@ def test_answer_hydrates_exact_search_hits_through_existing_reader_before_synthe
             assert "Web pages opened and read in this conversation" not in prompt
             return "Die Seiten konnten nicht gelesen werden; ihre Inhalte sind nicht geprüft."
         assert "Planning previews" in prompt and "Applying executes" in prompt
-        return f"Planning previews the proposed infrastructure changes [{service._web_citation_key(PLAN)}]. Applying executes the proposed infrastructure changes [{service._web_citation_key(APPLY)}]."
+        return f"Planning previews the proposed infrastructure changes [{chat_sources_web_pages._web_citation_key(PLAN)}]. Applying executes the proposed infrastructure changes [{chat_sources_web_pages._web_citation_key(APPLY)}]."
 
-    monkeypatch.setattr(service, "_execute_tool", execute)
-    monkeypatch.setattr(
-        service, "is_public_http_url", lambda url, **_kwargs: is_public_http_url(url, resolve=False)
-    )
+    monkeypatch.setattr(chat_tools_execution, "_execute_tool", execute)
+    for chat_module in (chat_sources_web_pages, chat_tools_quick_research, chat_tools_steps):
+        monkeypatch.setattr(
+            chat_module,
+            "is_public_http_url",
+            lambda url, **_kwargs: is_public_http_url(url, resolve=False),
+        )
     monkeypatch.setattr("sixsentences_server.acquisition.fetch.HttpxFetcher.fetch", fetch)
     init_db()
     with db_session() as session:
@@ -152,7 +160,7 @@ def test_answer_hydrates_exact_search_hits_through_existing_reader_before_synthe
         )
         session.add(run)
         session.flush()
-        answer = service.answer_question(
+        answer = chat_answer.answer_question(
             session,
             run,
             mock_pool(complete),
@@ -186,7 +194,7 @@ def test_runner_hydration_respects_existing_total_tool_limit(
             [],
         )
 
-    monkeypatch.setattr(service, "_execute_tool", execute)
+    monkeypatch.setattr(chat_tools_execution, "_execute_tool", execute)
     init_db()
     with db_session() as session:
         org = Org(name="Bounded page reads")
@@ -196,7 +204,7 @@ def test_runner_hydration_respects_existing_total_tool_limit(
         session.add(run)
         session.flush()
         steps = [_search(PLAN, APPLY)]
-        service._run_quick_answer_research_agent(
+        chat_tools_execution._run_quick_answer_research_agent(
             session,
             run,
             mock_pool(lambda _m, _p: '{"action":"answer"}'),

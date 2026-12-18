@@ -325,10 +325,10 @@
       "sha256": "edb677baa8f0368e582de96c5344ad00ef86281d0a6f5342a05624758b4f4d13"
     },
     {
-      "bytes": 58549,
+      "bytes": 58797,
       "mode": "0644",
       "path": "src/sixsentences_server/api/assistant/chat.py",
-      "sha256": "d73f74f6b9e4b30b72b033125aab1470927540f6892e757db55fec090e5f30ca"
+      "sha256": "bc00d35ffb17b11c36ecdd253445a38fe5d7f9ac0ffdf533434cc9aa1c88d984"
     },
     {
       "bytes": 23154,
@@ -337,10 +337,10 @@
       "sha256": "9bb9a245a6095efab28411b8283e653df948a71c7d6ba079b86d578dd9a26c1c"
     },
     {
-      "bytes": 2177,
+      "bytes": 2180,
       "mode": "0644",
       "path": "src/sixsentences_server/api/assistant/helpers.py",
-      "sha256": "93fb8bb5e5c782390cf35b5f60960f2c6b9e2468a73848a8144a81719abbd7ba"
+      "sha256": "33f4fcbfed2b243647f89897bde9c19bd721b84ee38b6afc300dd8c4dc81517f"
     },
     {
       "bytes": 3610,
@@ -625,10 +625,10 @@
       "sha256": "5b06f1a10b4914d7443bb3287e474d5cdbb1112caa1341543c86cbfb43127859"
     },
     {
-      "bytes": 37893,
+      "bytes": 37933,
       "mode": "0644",
       "path": "src/sixsentences_server/api/review/helpers.py",
-      "sha256": "f633db810d10507d6ee70a8c979310a4ab1b6478aa6cd34c6a0abd1901058ef1"
+      "sha256": "cf62ebc46e78826afa7e9df45a7af7fa0a597fb3fcafd5b792fe873baa4f36d4"
     },
     {
       "bytes": 15785,
@@ -895,10 +895,70 @@
       "sha256": "e86297e394f7bcd6aa965a316aa3fe623c56a63e47146504949c1c4a60c895e4"
     },
     {
+      "bytes": 126040,
+      "mode": "0644",
+      "path": "src/sixsentences_server/chat/answer.py",
+      "sha256": "c71101b1814c0028a77a66958eb8412b400b26398e934ce144f873814c85fe44"
+    },
+    {
+      "bytes": 64,
+      "mode": "0644",
+      "path": "src/sixsentences_server/chat/discovery/__init__.py",
+      "sha256": "5128140775590ece7318ddae0e7b21f0e12fcdfa7e995dccbd85e28e12d8252c"
+    },
+    {
+      "bytes": 16906,
+      "mode": "0644",
+      "path": "src/sixsentences_server/chat/discovery/constraints.py",
+      "sha256": "a4fcb47a7dbee17a7017fe673287ea8ce624750427f1d39171620fd41dd903b0"
+    },
+    {
+      "bytes": 22222,
+      "mode": "0644",
+      "path": "src/sixsentences_server/chat/discovery/routing.py",
+      "sha256": "3024e41c7cdfc6c09a35deb48c2acef152b80967e2aca991c6bbe5c093119435"
+    },
+    {
+      "bytes": 11626,
+      "mode": "0644",
+      "path": "src/sixsentences_server/chat/discovery/topics.py",
+      "sha256": "ae99a94affd89b00910c9a39cfc2bb5d3c8d9c96934d274f6b03acbd795c5df4"
+    },
+    {
+      "bytes": 78,
+      "mode": "0644",
+      "path": "src/sixsentences_server/chat/editing/__init__.py",
+      "sha256": "107208e68d343c1829c59ae304c598682ca701a20d9f8af148824de54667cc71"
+    },
+    {
+      "bytes": 9801,
+      "mode": "0644",
+      "path": "src/sixsentences_server/chat/editing/annotation.py",
+      "sha256": "ef2b809fad6f16a4ca0e3f2390700a0422e8cbc5f1890b46878c0b29ddc4b139"
+    },
+    {
+      "bytes": 20390,
+      "mode": "0644",
+      "path": "src/sixsentences_server/chat/editing/resources.py",
+      "sha256": "96896480e62e7de5ecc4a7c86f790a8b28309b6c7b78f6b429e4aaf754f35837"
+    },
+    {
+      "bytes": 13053,
+      "mode": "0644",
+      "path": "src/sixsentences_server/chat/editing/tables.py",
+      "sha256": "2eef517179757fa242167fe8b857da27f37fd96d6fcd84591df66f29cf232406"
+    },
+    {
       "bytes": 7547,
       "mode": "0644",
       "path": "src/sixsentences_server/chat/information_request.py",
       "sha256": "9aaa590cae319065a33dac004ad29ce2a71e16e0312e312bc1d3d6c35b64db2b"
+    },
+    {
+      "bytes": 12110,
+      "mode": "0644",
+      "path": "src/sixsentences_server/chat/intents.py",
+      "sha256": "efc1d41dcde75eef95c0f411355e1a29031aa4d6028de3c619c5d95e2877ce77"
     },
     {
       "bytes": 3468,
@@ -913,10 +973,148 @@
       "sha256": "3e642b2e340697f087a6d6c58edb63eec523e2bc5871e714a6dc1f6c6bff7400"
     },
     {
-      "bytes": 431179,
+      "bytes": 1753,
+      "mode": "0644",
+      "path": "src/sixsentences_server/chat/limits.py",
+      "sha256": "072fbb3762062491d9eded233220764e355c4a4b76d102a2e853e8181d77bc69"
+    },
+    {
+      "bytes": 764,
+      "mode": "0644",
+      "path": "src/sixsentences_server/chat/model_json.py",
+      "sha256": "abee6c86852d72c0bbaa1572821fd81477ddfe9e3099ff89a02592bb957048cf"
+    },
+    {
+      "bytes": 72,
+      "mode": "0644",
+      "path": "src/sixsentences_server/chat/output/__init__.py",
+      "sha256": "08bf576969e9fee763b8ea209b7b2dd02113ece3349ce07600555cefc146d5f8"
+    },
+    {
+      "bytes": 7883,
+      "mode": "0644",
+      "path": "src/sixsentences_server/chat/output/answer_text.py",
+      "sha256": "a0b7205eabb2702d0951b668e2af6ae1182521ce610353cf26a16915833b0990"
+    },
+    {
+      "bytes": 6648,
+      "mode": "0644",
+      "path": "src/sixsentences_server/chat/output/claims.py",
+      "sha256": "5f35b1b29985d97f73f2c4a1c120672f791cf81af845e128db4e989113533ab3"
+    },
+    {
+      "bytes": 12916,
+      "mode": "0644",
+      "path": "src/sixsentences_server/chat/output/evidence.py",
+      "sha256": "da4c48423c5174f54c638f5bce93657fd835036caa3e03cd65b552edddda7bc9"
+    },
+    {
+      "bytes": 10985,
+      "mode": "0644",
+      "path": "src/sixsentences_server/chat/output/summaries.py",
+      "sha256": "1380c88e48e041ffbe9a0cc8ce8fe5c7a636e932f882d1dd054a3c06a5171ef5"
+    },
+    {
+      "bytes": 9345,
+      "mode": "0644",
+      "path": "src/sixsentences_server/chat/public_web.py",
+      "sha256": "8f623701b7fceabdc51aec1c9266804b1ad7e72af525c9c41233f64000ff65be"
+    },
+    {
+      "bytes": 2110,
       "mode": "0644",
       "path": "src/sixsentences_server/chat/service.py",
-      "sha256": "e72fb527f138156067d307ffcd220d00c96ccf2064729944df55438a5eb5d3ba"
+      "sha256": "42d618fb47c3c1c14cd1f6799b898aad6b8ea00d5ea1a7a3e3af98d8bdb93a0f"
+    },
+    {
+      "bytes": 67,
+      "mode": "0644",
+      "path": "src/sixsentences_server/chat/sources/__init__.py",
+      "sha256": "3d23d22b5c72be89d1f4a5f22665e88e692f5866221bc92c1fdd5110952504a9"
+    },
+    {
+      "bytes": 17699,
+      "mode": "0644",
+      "path": "src/sixsentences_server/chat/sources/context.py",
+      "sha256": "feebd8140a81074507277413e8e589de25a8cf2d33e4490898bb05bf99087cb5"
+    },
+    {
+      "bytes": 7882,
+      "mode": "0644",
+      "path": "src/sixsentences_server/chat/sources/reader.py",
+      "sha256": "642a4bcfb1611f961348068e7ef0df38642d09d07455ac28a57ec26039664a30"
+    },
+    {
+      "bytes": 8317,
+      "mode": "0644",
+      "path": "src/sixsentences_server/chat/sources/web_pages.py",
+      "sha256": "d250837a8e21f487ee1448fdd30fe26ac40c05c29dace1639d5abf88af191584"
+    },
+    {
+      "bytes": 13339,
+      "mode": "0644",
+      "path": "src/sixsentences_server/chat/sources/works.py",
+      "sha256": "f633ef9bd6f8ab80ca507adc0e535ea82bbaf6a82aab08e4d3728a7329fc1bad"
+    },
+    {
+      "bytes": 96,
+      "mode": "0644",
+      "path": "src/sixsentences_server/chat/tools/__init__.py",
+      "sha256": "ebae418d076c76047d743330860bba9ff0a77c43407369449d44b5255bd3d630"
+    },
+    {
+      "bytes": 8512,
+      "mode": "0644",
+      "path": "src/sixsentences_server/chat/tools/catalog.py",
+      "sha256": "d32c4059c77c4c250edcc18bd5d9da5b89838957041400412c0d449530763460"
+    },
+    {
+      "bytes": 23259,
+      "mode": "0644",
+      "path": "src/sixsentences_server/chat/tools/decision.py",
+      "sha256": "d3e2699f581be0afd14b29cfc648c140fe1f1d48e6e60af610c76231bd9db30f"
+    },
+    {
+      "bytes": 21642,
+      "mode": "0644",
+      "path": "src/sixsentences_server/chat/tools/execution.py",
+      "sha256": "1a882d409d160b305ab44f81d0d940249f6f2a439a09fc4a94c4a182262e0a76"
+    },
+    {
+      "bytes": 12177,
+      "mode": "0644",
+      "path": "src/sixsentences_server/chat/tools/papers.py",
+      "sha256": "abf97ef5d0844cdecabb3903124bb1047356d0e754217655dc2b3882d1feaa0f"
+    },
+    {
+      "bytes": 24453,
+      "mode": "0644",
+      "path": "src/sixsentences_server/chat/tools/quick_research.py",
+      "sha256": "2f9a264b925812bd70614ca8e1e123b49a4779d2890923e443fa119eca2a7afd"
+    },
+    {
+      "bytes": 8653,
+      "mode": "0644",
+      "path": "src/sixsentences_server/chat/tools/search.py",
+      "sha256": "b1a279393f188e17c90f4749a24d73fa0ae7e1a329367d0e822312f8c421b3b7"
+    },
+    {
+      "bytes": 11701,
+      "mode": "0644",
+      "path": "src/sixsentences_server/chat/tools/steps.py",
+      "sha256": "8ad55a0f8c40df16a8ae6d17221168a17503f43c358c63eeac024e0eb6039e5d"
+    },
+    {
+      "bytes": 1131,
+      "mode": "0644",
+      "path": "src/sixsentences_server/chat/turns.py",
+      "sha256": "09a14099a76978b8942ab250241fa4e67c301646047c05020c1d64700f1af324"
+    },
+    {
+      "bytes": 9187,
+      "mode": "0644",
+      "path": "src/sixsentences_server/chat/types.py",
+      "sha256": "e7fbc224cc3de809be4420c368437fe0386f6234ad6f827286c2e28df7a73380"
     },
     {
       "bytes": 31309,
@@ -925,10 +1123,16 @@
       "sha256": "362c3f72b1ce478603a3e2797c97ff8e9d66b1db13f9b49d84e171244e82b892"
     },
     {
-      "bytes": 59239,
+      "bytes": 1157,
+      "mode": "0644",
+      "path": "src/sixsentences_server/chat/work_ids.py",
+      "sha256": "b35f334b94272b7ac9dfc986669bdf0e6f22afc4d2f66e496dff493475680066"
+    },
+    {
+      "bytes": 59280,
       "mode": "0644",
       "path": "src/sixsentences_server/cli.py",
-      "sha256": "933626e322394303d43b7ecd5a99c3f37b204e23a10e7086f0ef4c45e4992557"
+      "sha256": "26532ed36b6110d908de806b187d119d00398528bbdeec15580e0cca774e7c12"
     },
     {
       "bytes": 20883,
@@ -1633,10 +1837,10 @@
       "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
     },
     {
-      "bytes": 129585,
+      "bytes": 130422,
       "mode": "0644",
       "path": "src/sixsentences_server/pipeline/ask.py",
-      "sha256": "f34b7e4cc2adc9cb53cfdc369896b610ba9acd918d34ee5ac721e77c3b8a463c"
+      "sha256": "8462bb1a747a6d2aa1a61f663e33e0c79f1e89ad12f0dd7a159c88d97cc0ba13"
     },
     {
       "bytes": 11058,
@@ -1669,10 +1873,10 @@
       "sha256": "8c5b661949782bebba20f834a5cb59d92fa27875ec6697c0aa443ab17a8d1474"
     },
     {
-      "bytes": 117897,
+      "bytes": 117906,
       "mode": "0644",
       "path": "src/sixsentences_server/pipeline/run.py",
-      "sha256": "2788de056c790b9181514707f98cbe2aa17475a344fc7c6278a5c7f5ad534c17"
+      "sha256": "28a184470a57877611d3a9424650d1d91665af9a66ff57129ee6b9531cba37ff"
     },
     {
       "bytes": 2668,
@@ -1765,10 +1969,10 @@
       "sha256": "36d3cfb0fcec643a409b1e64073d3066bff77adf71d20304b46c422f341ff7ef"
     },
     {
-      "bytes": 5053,
+      "bytes": 5064,
       "mode": "0644",
       "path": "src/sixsentences_server/reporting/extraction.py",
-      "sha256": "4f0f89bf23477c656988762c1555c8bf3d0d3f2a5760dd6bb36adac7e010ecd4"
+      "sha256": "ffd49ceea565c89325ac6caa05fcb8936a66e5bc90949b94f866f21749154363"
     },
     {
       "bytes": 18302,
@@ -2281,10 +2485,10 @@
       "sha256": "33cdbb6d450773ec0741af06a60a4885a6a28c153c1b1a053500ed1e57593d7c"
     },
     {
-      "bytes": 20983,
+      "bytes": 21490,
       "mode": "0644",
       "path": "tests/test_agent_evidence_routing.py",
-      "sha256": "78db6dfd29223797007c8bba77ea924b5ce47b1261eb56d054a43c560f0fe5c0"
+      "sha256": "e668487c9d6c0d5dcbb552044480ab924fe53a01b8680e912e3e4ca3c87d65c7"
     },
     {
       "bytes": 80467,
@@ -2305,10 +2509,10 @@
       "sha256": "4d41d32fd4a39e9e4f52e84c8c55d431c487c11b80624dfbae48aa882f5fb910"
     },
     {
-      "bytes": 2985,
+      "bytes": 3057,
       "mode": "0644",
       "path": "tests/test_agent_prompt_contracts.py",
-      "sha256": "f30074bac4416c55a9e51fd0e384c0c44ff1738811491bd1002a30be3b1fce86"
+      "sha256": "f91af901016e4fb1784d2f3915ba2390294b0cbfab9f5f186033d51f5733cc7c"
     },
     {
       "bytes": 13758,
@@ -2329,10 +2533,10 @@
       "sha256": "54f5959849b0333ef81642526ae7098cd0e6ca928137a4c49a9c3abb43977167"
     },
     {
-      "bytes": 80520,
+      "bytes": 81868,
       "mode": "0644",
       "path": "tests/test_agent_tools.py",
-      "sha256": "212fe4cb1ebea8b823093499309f2adf7e4f749f26d4383d03c8a023b0ba849a"
+      "sha256": "9b6b575232de0d8601600c62372f3ce10897e9fece54ae76a84fe68cb14ed50c"
     },
     {
       "bytes": 40317,
@@ -2347,10 +2551,10 @@
       "sha256": "81f37e14233b9e9bbf3ac93416f5f900b7b181f3bbde07d7999d3adf376e5072"
     },
     {
-      "bytes": 117125,
+      "bytes": 117130,
       "mode": "0644",
       "path": "tests/test_api.py",
-      "sha256": "7f2fa4f6e8196606ee60ce17e49272682c35d6f26fc17ab7bbf22f62b5604865"
+      "sha256": "31330f6055dcb44644b8c8f85819c5ae4b7a61b1dd9459ca5a5a077c14b6fba0"
     },
     {
       "bytes": 104514,
@@ -2359,16 +2563,16 @@
       "sha256": "b2504d078b32a692303f3a2166e84a20b5244ee54c648c4c73d4d905d6f988d6"
     },
     {
-      "bytes": 182599,
+      "bytes": 184219,
       "mode": "0644",
       "path": "tests/test_ask_and_tools.py",
-      "sha256": "493ff19c20467bbc038ac8b9601e32e366535ea6690db021296756ee771d764a"
+      "sha256": "ce6a97a0e561b5c538be954a3a50f8f4bd8ec1feec051bb0a85a896dd5004ee0"
     },
     {
-      "bytes": 11833,
+      "bytes": 11887,
       "mode": "0644",
       "path": "tests/test_ask_budget.py",
-      "sha256": "83796afc04835d16542266ca01562eb9c15498da74a7804297a38bb57be180b8"
+      "sha256": "041d555b5eda2000cb2ae2f69578c3fc48b2ff28a83b5eef253627230257473e"
     },
     {
       "bytes": 1942,
@@ -2407,22 +2611,22 @@
       "sha256": "70a7e10da6799f45cf9e39d906077ba608a24790229571b5453f2e48b91fe1e7"
     },
     {
-      "bytes": 6145,
+      "bytes": 6255,
       "mode": "0644",
       "path": "tests/test_chat.py",
-      "sha256": "059cd4801f87be0cf8d60e043dd2c4823d48aca9fa22dff0eea0418bc46416f1"
+      "sha256": "ec42b54a371f867a0bcce12f9e895fbd83bb2deb9628279a6ba4e8aa82ff4606"
     },
     {
-      "bytes": 11424,
+      "bytes": 13051,
       "mode": "0644",
       "path": "tests/test_chat_long_context.py",
-      "sha256": "e1aeb966a073811d95d7e975ef6d4518c36a955c10408198508f280117ca76c5"
+      "sha256": "79c528e66d92a37e39b2b8431c62a744b89520fba7c637da76c683a1af435a78"
     },
     {
-      "bytes": 11494,
+      "bytes": 11574,
       "mode": "0644",
       "path": "tests/test_chat_public_web_query.py",
-      "sha256": "a051df730ebf2304417465e184a9c3e761fdd588e5609a76972e47bd622ce9d4"
+      "sha256": "a3f73a675a24a8cf99af61b1216777ec0df5e700a457ff1c2b10e5dd45c7ec34"
     },
     {
       "bytes": 2463,
@@ -2431,16 +2635,22 @@
       "sha256": "ed9aa4aac1651b1757cfcfb979b840bfaa6fd5726b1ef3022e204624eff98988"
     },
     {
-      "bytes": 27235,
+      "bytes": 694,
       "mode": "0644",
-      "path": "tests/test_chat_turn_reconnect.py",
-      "sha256": "1f4da8b2aab04b0da69e69e55381c99890162168f21073b72aa4bc20bc4298dc"
+      "path": "tests/test_chat_service_facade.py",
+      "sha256": "5f58e11f603b36521697df1d110d87c524a0dfef7cc4aaac30711e9d4d3445a3"
     },
     {
-      "bytes": 25388,
+      "bytes": 27231,
+      "mode": "0644",
+      "path": "tests/test_chat_turn_reconnect.py",
+      "sha256": "bd024ecd3c14b6ce1852c76383681e853d72cb3992de6c5f1878ba7b082a0acc"
+    },
+    {
+      "bytes": 25391,
       "mode": "0644",
       "path": "tests/test_chat_ui.py",
-      "sha256": "f084c34b17f5d27c8eefbff7883fb5e526eb42970a0b8c7bc11c16e8bbe607a2"
+      "sha256": "0330559252e502f9e6f407640b85977d3d8fffca4254462100c966c141c9a6ee"
     },
     {
       "bytes": 1095,
@@ -2539,10 +2749,10 @@
       "sha256": "2601c532b40d4eb604557150b171d524c8deb9ce92a433d0d5e2fd958b8a3c83"
     },
     {
-      "bytes": 16081,
+      "bytes": 16090,
       "mode": "0644",
       "path": "tests/test_completed_summary_gemini.py",
-      "sha256": "e19e17b3cd86573d233199f3ac791c6df05a4862e4cdbb9c87e236cb6b4489a9"
+      "sha256": "122894befeac31ac954eb23d23340809f46dd9cdb45fcdd2f16e75b25dd08a7d"
     },
     {
       "bytes": 2540,
@@ -2605,10 +2815,10 @@
       "sha256": "5cc7fce9cc5b98863ed720f62ddf434836ba7d88c962783e6a3bc05599128eb5"
     },
     {
-      "bytes": 87213,
+      "bytes": 87657,
       "mode": "0644",
       "path": "tests/test_documents.py",
-      "sha256": "4646e5faed041e9bbfee4c04d7319fa52c1a297dfd5ff51a2bdb0623385230b0"
+      "sha256": "c4b84422ed612057c846caaf3bde701a5687c025c1265657870f8bbf177bd43c"
     },
     {
       "bytes": 6154,
@@ -2899,10 +3109,10 @@
       "sha256": "65b956f55caa3ba1622c4082419398c79de3378270f73d981b22c0053b6d28e0"
     },
     {
-      "bytes": 4179,
+      "bytes": 4186,
       "mode": "0644",
       "path": "tests/test_llm_failure_diagnostics.py",
-      "sha256": "5c8e862ad4ab7f0a044bc31aca94dffe46f3f73545834d384b401ebf43092f95"
+      "sha256": "093f3eb1fb399342b9e58b08a05cfe88164caa3947c822ed34fe205e531730a6"
     },
     {
       "bytes": 22600,
@@ -3133,16 +3343,16 @@
       "sha256": "10343cb28c3c3c6f65a42cb2613d472c91a8156497cfd85680388a2669d4ea6f"
     },
     {
-      "bytes": 12375,
+      "bytes": 12589,
       "mode": "0644",
       "path": "tests/test_quick_answer_context.py",
-      "sha256": "2b8d36cd5c05d8bd0aecd64db567d01baa3cf8b3da32080053374c8ceb4a87f1"
+      "sha256": "750c79ec784ed941657707fb8ba06fae8d50a16f6875c292b19ed9a8e8a85efe"
     },
     {
       "bytes": 3855,
       "mode": "0644",
       "path": "tests/test_quick_answer_plan_boundary.py",
-      "sha256": "7217f3d52531dc6e6776fc6d6a7ddc331ddc95c7b81056b790f4ee15b3fc1f4b"
+      "sha256": "bd68c3b00f55098b39dc1f985acd15562f74b2eb4ade97b0d75d22e102b49b30"
     },
     {
       "bytes": 2902,
@@ -3193,10 +3403,10 @@
       "sha256": "3142bda9dfa87e89203e966c2a16b9e038e0678edaf422765c2fca456e121b61"
     },
     {
-      "bytes": 8451,
+      "bytes": 8952,
       "mode": "0644",
       "path": "tests/test_research_plan.py",
-      "sha256": "36457b0ea82548e08ea8b10e732153d03cca1710cca7776987638c3e31d9b470"
+      "sha256": "a2249f521ffb4fae0d80eca3fd4b897611996bfbaefac411a712c1a6494d471a"
     },
     {
       "bytes": 11453,
@@ -3211,10 +3421,10 @@
       "sha256": "83f6f90f4763d042b6af52e472676d0c3fd79f2906bcbad8b391453107098c0d"
     },
     {
-      "bytes": 5792,
+      "bytes": 5791,
       "mode": "0644",
       "path": "tests/test_result_working_set.py",
-      "sha256": "cba27b0ed78cac1a44a78f2118edd1e4c88d3669cad70f8705fce0be3a863190"
+      "sha256": "13a270df58a31c5a40037f157bb32b6d6d6d5748ab68189222efe0f2352d5252"
     },
     {
       "bytes": 1122,
@@ -3313,16 +3523,16 @@
       "sha256": "a32bc174650ebfb804bd435347e6671d801598824ba5d71cd62c35bdfd2b69c7"
     },
     {
-      "bytes": 36499,
+      "bytes": 36506,
       "mode": "0644",
       "path": "tests/test_surveys_and_reports.py",
-      "sha256": "c4cdfdade141bd90ba3abccdd52debf3a8be8c4fe5550ddd5b531ff0d31a3508"
+      "sha256": "dae973c974b64c61dec7da5853297097eb845662d9a56869ee019beb7d84723f"
     },
     {
-      "bytes": 4961,
+      "bytes": 4960,
       "mode": "0644",
       "path": "tests/test_system.py",
-      "sha256": "c88344b2cb4ab61977dd780fd09b2ae52f9c7ea0cf4ad5ea6398279d3d154f00"
+      "sha256": "bfb8230435e789cd08e9c64510e0329c6a54f815fba0b63c1e6e34f8a236372d"
     },
     {
       "bytes": 7997,
@@ -3355,10 +3565,10 @@
       "sha256": "e94c624a2bc6efb19e6f1e04589c1b70c30ad827803f52c212247d167bf6a1de"
     },
     {
-      "bytes": 17266,
+      "bytes": 17340,
       "mode": "0644",
       "path": "tests/test_verification.py",
-      "sha256": "42b0aca817067bd35253bf0e8206e6fa0202e5217b1a7b8606892abb0d38d1c8"
+      "sha256": "4a6e0745ee633127d7d5f50abe94b2dec3de1f0ce3377ea27ea67e8c9a01048c"
     },
     {
       "bytes": 2289,
@@ -3427,16 +3637,16 @@
       "sha256": "d731c1f2363fa9fb7f53ba0e69149cf2674946e6772723c87ca0243f31b498fb"
     },
     {
-      "bytes": 8856,
+      "bytes": 9464,
       "mode": "0644",
       "path": "tests/test_web_metadata_evidence.py",
-      "sha256": "b6af26b4d0584f679001d2f4437fe8f1c7466cf6059465e1b842ef0d9a721b10"
+      "sha256": "640fac33930a72f168ab0124d1dad076167b0443a6d308e9560e02fac4e8a390"
     },
     {
-      "bytes": 8081,
+      "bytes": 8264,
       "mode": "0644",
       "path": "tests/test_web_source_identity.py",
-      "sha256": "3f73ccd091293dd7900fdd46c522735aab5fc0983b24d8c6b3f8d325a25bf191"
+      "sha256": "83eada55acba5fa5a1c71381a8b3152cb2a04120f90861dab4e4aa57b4e293b1"
     },
     {
       "bytes": 5245,
@@ -3445,10 +3655,10 @@
       "sha256": "938b503a954277796182f58a6c4a83263dde3b6836e849650a559262ab41401a"
     },
     {
-      "bytes": 26029,
+      "bytes": 26053,
       "mode": "0644",
       "path": "tests/test_websearch.py",
-      "sha256": "66fdc60a2698e2713c1bbbf6e1333f8ca0f38417210b149b75f8bc1e1fa98f6f"
+      "sha256": "1131c8025926b6d518128f2c2656884448795ec2dd443ec9c7b1d0854a6825e3"
     },
     {
       "bytes": 1494,
