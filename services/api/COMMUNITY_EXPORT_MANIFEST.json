@@ -895,10 +895,10 @@
       "sha256": "e86297e394f7bcd6aa965a316aa3fe623c56a63e47146504949c1c4a60c895e4"
     },
     {
-      "bytes": 36282,
+      "bytes": 12072,
       "mode": "0644",
       "path": "src/sixsentences_server/chat/answer.py",
-      "sha256": "d3c6b65826dcef7d27984f5347a5a367e63b168e439103db724c4868dd0ba498"
+      "sha256": "abce3754059689e6c01a9964fda8f4f8ca5fb13bdca4142b4e254c47b3d386e3"
     },
     {
       "bytes": 64,
@@ -1067,6 +1067,12 @@
       "mode": "0644",
       "path": "src/sixsentences_server/chat/stages/context.py",
       "sha256": "c19b6c9cae1a7ba6c2941708fe2730d9a7eb527a289baafbec62bb576ed4b0c8"
+    },
+    {
+      "bytes": 28289,
+      "mode": "0644",
+      "path": "src/sixsentences_server/chat/stages/decision.py",
+      "sha256": "525224fd273d6928cea59fafd1c922df3784287ccc7cae78c1aac1374a301f50"
     },
     {
       "bytes": 18426,
@@ -2623,10 +2629,10 @@
       "sha256": "54f5959849b0333ef81642526ae7098cd0e6ca928137a4c49a9c3abb43977167"
     },
     {
-      "bytes": 81882,
+      "bytes": 81891,
       "mode": "0644",
       "path": "tests/test_agent_tools.py",
-      "sha256": "e05d1f5477695d6e3223c6565379308db11288dea0a25a91c9487b83a70c5e29"
+      "sha256": "317b8e2e2e9bcf7e929f06074827528a798a724fb610aec0372201dde25fd5f4"
     },
     {
       "bytes": 40317,
@@ -2707,16 +2713,22 @@
       "sha256": "695f32b09e6dcb924bafa753168c3108ea15dcb19300d93e75fb5c74f9edcd00"
     },
     {
-      "bytes": 13389,
+      "bytes": 13416,
       "mode": "0644",
       "path": "tests/test_chat_long_context.py",
-      "sha256": "2102a6052d4a315303e37f90dfecc671aa89b625dd95acd40368fadec2239953"
+      "sha256": "51d0812250a55611edb28b939ad3494880de2a0d6a3ec486259f9ba4ff7c2749"
     },
     {
       "bytes": 11574,
       "mode": "0644",
       "path": "tests/test_chat_public_web_query.py",
       "sha256": "a3f73a675a24a8cf99af61b1216777ec0df5e700a457ff1c2b10e5dd45c7ec34"
+    },
+    {
+      "bytes": 4901,
+      "mode": "0644",
+      "path": "tests/test_chat_round_decision.py",
+      "sha256": "ba76b490fabbe5cd8346c6ed5b298cf3f19d2a600291028da56cc4a952b2e0a9"
     },
     {
       "bytes": 2463,
@@ -3493,10 +3505,10 @@
       "sha256": "3142bda9dfa87e89203e966c2a16b9e038e0678edaf422765c2fca456e121b61"
     },
     {
-      "bytes": 8952,
+      "bytes": 8961,
       "mode": "0644",
       "path": "tests/test_research_plan.py",
-      "sha256": "a2249f521ffb4fae0d80eca3fd4b897611996bfbaefac411a712c1a6494d471a"
+      "sha256": "624cce6c90a210b3c1d69c7dbdfca9a68cbb47a9e7ebd0b03c175bf5ebd3af38"
     },
     {
       "bytes": 11453,

@@ -7,7 +7,6 @@ from typing import Any
 
 import pytest
 
-from sixsentences_server.chat import answer as chat_answer
 from sixsentences_server.chat import limits as chat_limits
 from sixsentences_server.chat import public_web as chat_public_web
 from sixsentences_server.chat import types as chat_types
@@ -17,6 +16,7 @@ from sixsentences_server.chat.discovery import topics as chat_discovery_topics
 from sixsentences_server.chat.output import claims as chat_output_claims
 from sixsentences_server.chat.sources import context as chat_sources_context
 from sixsentences_server.chat.sources import reader as chat_sources_reader
+from sixsentences_server.chat.stages import decision as chat_stages_decision
 from sixsentences_server.chat.stages.handlers import outputs as chat_stages_handlers_outputs
 from sixsentences_server.chat.stages.handlers import papers as chat_stages_handlers_papers
 from sixsentences_server.chat.tools import execution as chat_tools_execution
@@ -337,10 +337,10 @@ def test_generic_web_followup_still_needs_an_explicit_public_query(
 ) -> None:
     # More retained private conversation is never automatic web-search consent.
     for chat_module in (
-        chat_answer,
         chat_discovery_routing,
         chat_output_claims,
         chat_public_web,
+        chat_stages_decision,
         chat_tools_execution,
         chat_tools_quick_research,
     ):

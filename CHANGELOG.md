@@ -323,6 +323,20 @@ equivalents for Python package metadata.
 
 ### Changed
 
+- Moved the decision at the start of each tool round out of `answer_question` into
+  `stages/decision.py`. `decide_round` routes the round, applies the guarantees for
+  explicit requests one rule at a time (search coverage, required sources, charts,
+  citations, the reader, saving, claim checks, overview tables, workspace destinations),
+  gates it and admits the tool; it returns the `ToolRound` the dispatch runs, or
+  `STOP_ROUNDS` or `NEXT_ROUND` where a rule used to stop the rounds or go on with the
+  next one. Behaviour is unchanged: each rule and the admission equal their former loop
+  statements apart from reading the turn's values as attributes and those returns, the
+  rest of the round reads the decided tool from the `ToolRound`, and a check of their
+  syntax trees confirms it. `answer.py` shrinks from 832 to 296 lines. Tests patch
+  `formulate_search_query` in `chat.stages.decision`, its only reader now. New tests check
+  that a round decided as `NEXT_ROUND` leads to the next round and `STOP_ROUNDS` ends the
+  rounds, and that a spent search budget or the web search ceiling goes on with the next
+  round; no test reached those exits before.
 - Moved the remaining 13 tool handlers that end a round out of the tool loop of
   `answer_question` and into `ROUND_HANDLERS`: paper handlers (read, cite, show, save
   and compare papers) in `stages/handlers/papers.py`, evidence handlers (claim checks,
