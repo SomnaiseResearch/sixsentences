@@ -895,10 +895,10 @@
       "sha256": "e86297e394f7bcd6aa965a316aa3fe623c56a63e47146504949c1c4a60c895e4"
     },
     {
-      "bytes": 65851,
+      "bytes": 54773,
       "mode": "0644",
       "path": "src/sixsentences_server/chat/answer.py",
-      "sha256": "f03005f2fe48ece18ef18bf2bb857385885b19f37819b6caa78fe1cb116a86b0"
+      "sha256": "180bc9ef26a02c2e2273d8f1f87a4677261648f21c66acebea6589f7a2082226"
     },
     {
       "bytes": 64,
@@ -1075,6 +1075,30 @@
       "sha256": "d067d17d0a64fd00cb616d227c1d8e2ee685d1165cb334cfac5b62346489efe9"
     },
     {
+      "bytes": 56,
+      "mode": "0644",
+      "path": "src/sixsentences_server/chat/stages/handlers/__init__.py",
+      "sha256": "8e40e4883a8062802fab3cfc7d7c72ec099cb4e81ee433cb2de5961fc3ff3725"
+    },
+    {
+      "bytes": 951,
+      "mode": "0644",
+      "path": "src/sixsentences_server/chat/stages/handlers/dispatch.py",
+      "sha256": "866f007d60a2eb7a5c84f39c1365cc005e241d75500d278808c1f7e513d189cd"
+    },
+    {
+      "bytes": 5231,
+      "mode": "0644",
+      "path": "src/sixsentences_server/chat/stages/handlers/edits.py",
+      "sha256": "79be32812a1d6a03ad3cfc7aad61492c0bed5eaa9e0641a7bfa4959e86bbac78"
+    },
+    {
+      "bytes": 7516,
+      "mode": "0644",
+      "path": "src/sixsentences_server/chat/stages/handlers/interaction.py",
+      "sha256": "78b48bdeec3a0588007871ef6e3a6c7419701ffc6a2d188428e02cc51f2f80fe"
+    },
+    {
       "bytes": 5962,
       "mode": "0644",
       "path": "src/sixsentences_server/chat/stages/opening.py",
@@ -1093,10 +1117,10 @@
       "sha256": "418ac2e212c4b6996c6b5e1f379ed842e80a53e4ba1e06b5d60051e461102aab"
     },
     {
-      "bytes": 3394,
+      "bytes": 3955,
       "mode": "0644",
       "path": "src/sixsentences_server/chat/stages/state.py",
-      "sha256": "7aa9fd53b0534473a947cdfe1ee0504083d61e7fd24c0b873d678b778badc080"
+      "sha256": "800e546c86320600ce6da24466054cbfb369314758961bda353a117bfacaa21c"
     },
     {
       "bytes": 31776,
