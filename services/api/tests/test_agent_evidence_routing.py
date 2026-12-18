@@ -14,9 +14,10 @@ from typing import Any
 
 import pytest
 
-from sixsentences_server.chat.answer import CHAT_SYSTEM, answer_question
+from sixsentences_server.chat.answer import answer_question
 from sixsentences_server.chat.limits import FORCED_SEARCH_ATTEMPTS, FORCED_SEARCH_TIMEOUT_SECONDS
 from sixsentences_server.chat.sources.works import _attach_discovered_works
+from sixsentences_server.chat.stages.synthesis import CHAT_SYSTEM
 from sixsentences_server.chat.types import ToolStep
 from sixsentences_server.config import Settings, get_settings
 from sixsentences_server.connectors.openalex import OpenAlexClient, OpenAlexError
