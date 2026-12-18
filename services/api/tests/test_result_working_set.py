@@ -2,7 +2,7 @@
 
 from sqlalchemy import func, select
 
-from sixsentences_server.chat.service import answer_question
+from sixsentences_server.chat.answer import answer_question
 from sixsentences_server.core.db import (
     ExtractionRow,
     Run,

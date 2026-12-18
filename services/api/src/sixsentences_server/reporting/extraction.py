@@ -12,7 +12,7 @@ labeled as such.
 import json
 from typing import Any
 
-from sixsentences_server.chat.service import _locate_quote, _norm_ws
+from sixsentences_server.chat.editing.annotation import _locate_quote, _norm_ws
 from sixsentences_server.core.models import WorkRecord
 from sixsentences_server.llm.base import TaskType
 from sixsentences_server.llm.pool import LLMPool

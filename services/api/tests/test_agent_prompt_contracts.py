@@ -1,11 +1,8 @@
 """Focused contracts for iterative Quick Answer and Manuscript prompts."""
 
-from sixsentences_server.chat.service import (
-    CHAT_SYSTEM,
-    RESEARCH_TOOL_HARD_LIMIT,
-    STANDARD_TOOL_HARD_LIMIT,
-    TOOL_DECISION_SYSTEM,
-)
+from sixsentences_server.chat.answer import CHAT_SYSTEM
+from sixsentences_server.chat.limits import RESEARCH_TOOL_HARD_LIMIT, STANDARD_TOOL_HARD_LIMIT
+from sixsentences_server.chat.tools.decision import TOOL_DECISION_SYSTEM
 from sixsentences_server.pipeline.ask import _ASSESS_SYSTEM, _PLAN_SYSTEM, ASK_SYSTEM
 from sixsentences_server.writer.assistant import _DIRECT_RESPONSE_SYSTEM, _SYSTEM
 

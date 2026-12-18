@@ -32,7 +32,7 @@ from sixsentences_server.acquisition.upload import (
     validate_pdf_structure,
 )
 from sixsentences_server.api.app import create_app
-from sixsentences_server.chat.service import answer_question
+from sixsentences_server.chat.answer import answer_question
 from sixsentences_server.config import Settings, get_settings
 from sixsentences_server.core.db import (
     DocumentRow,
@@ -1468,7 +1468,7 @@ def test_chat_selection_anchors_the_turn_on_the_marked_passage(
 
 def test_adaptive_context_follows_relevance_without_a_user_knob(settings: Settings) -> None:
     """No context_size: the context sizes itself from the relevance curve."""
-    from sixsentences_server.chat.service import _context_works
+    from sixsentences_server.chat.sources.context import _context_works
 
     init_db()
     with db_session() as session:
@@ -1551,7 +1551,9 @@ def test_citation_over_title_only_upload_never_sends_private_title_to_web_search
     def reject_external_search(*args: object, **kwargs: object) -> object:
         raise AssertionError("a title-only private upload must not trigger web-search egress")
 
-    monkeypatch.setattr("sixsentences_server.chat.service._execute_tool", reject_external_search)
+    monkeypatch.setattr(
+        "sixsentences_server.chat.tools.execution._execute_tool", reject_external_search
+    )
     client = _authed(create_app(), email="cite-web@example.org", org="Cite Web Lab")
     pdf = _mini_pdf("Continuous drift checks keep Terraform states honest")
     pending = client.post(
@@ -1612,7 +1614,9 @@ def test_citation_does_not_claim_web_lookup_when_processing_gate_is_closed(
     monkeypatch.setattr(
         "sixsentences_server.pipeline.ask._quick_search", lambda question, primary: ([], "none")
     )
-    monkeypatch.setattr("sixsentences_server.chat.service._execute_tool", reject_external_tool)
+    monkeypatch.setattr(
+        "sixsentences_server.chat.tools.execution._execute_tool", reject_external_tool
+    )
     client = _authed(create_app(), email="cite-no-egress@example.org", org="No Egress Lab")
     pending = client.post(
         "/orgs/current/documents",
@@ -1654,7 +1658,7 @@ def test_citation_does_not_claim_web_lookup_when_processing_gate_is_closed(
 def test_citation_enrichment_uses_stored_public_identifier_without_title_egress(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from sixsentences_server.chat.service import _enrich_unverified_work
+    from sixsentences_server.chat.sources.works import _enrich_unverified_work
     from sixsentences_server.core.models import WorkRecord
 
     requested_ids: list[str] = []
@@ -1669,9 +1673,14 @@ def test_citation_enrichment_uses_stored_public_identifier_without_title_egress(
                 id="W-confirmed", title="Stored public identity", doi="10.1234/public-id", year=2026
             )
 
-    monkeypatch.setattr("sixsentences_server.chat.service.OpenAlexClient", _StubIndex)
+    for patch_target in (
+        "sixsentences_server.chat.output.claims.OpenAlexClient",
+        "sixsentences_server.chat.sources.works.OpenAlexClient",
+        "sixsentences_server.chat.tools.execution.OpenAlexClient",
+    ):
+        monkeypatch.setattr(patch_target, _StubIndex)
     monkeypatch.setattr(
-        "sixsentences_server.chat.service._execute_tool",
+        "sixsentences_server.chat.tools.execution._execute_tool",
         lambda *_args, **_kwargs: (_ for _ in ()).throw(
             AssertionError("identifier enrichment must not call web search")
         ),
@@ -1694,7 +1703,7 @@ def test_quote_verification_folds_pdf_artifacts_and_fixes_the_page() -> None:
     Verification folds both, and a page number that slipped by one is
     corrected to the neighbour that really carries the quote — while
     invented text still never ships."""
-    from sixsentences_server.chat.service import _locate_quote, _norm_ws
+    from sixsentences_server.chat.editing.annotation import _locate_quote, _norm_ws
 
     page_one = "We ﬁnd that signiﬁcant drift occurs when relevant informa- tion moves."
     page_two = "Multi- document reading saturates long before retrieval quality does."
@@ -1712,7 +1721,7 @@ def test_quote_verification_survives_margin_line_numbers() -> None:
     """Preprints number their lines; extractors glue those numbers to line
     ends ("Decoupled1 Security"). A faithful copy of the READABLE text must
     still verify (digit-blind second pass) — while paraphrase stays dead."""
-    from sixsentences_server.chat.service import _locate_quote
+    from sixsentences_server.chat.editing.annotation import _locate_quote
 
     page = "Hallucinated Resources, Brittle Oracles, Decoupled1 Security: An Empirical Study of LLM-Generated2 Terraform3 Abstract6 The pipeline funnel exhibited11 two sharp drops: a 46-percentage-point drop from generation to validation, driven almost entirely12 by argument-name hallucination across all runs.13"
     quote = "The pipeline funnel exhibited two sharp drops: a 46-percentage-point drop from generation to validation, driven almost entirely by argument-name hallucination across all runs."
@@ -1723,7 +1732,7 @@ def test_quote_verification_survives_margin_line_numbers() -> None:
 def test_tidy_citations_enforces_bare_brackets() -> None:
     """Models drift into [W1 page 3] / [W1, W2] despite the prompt; the
     mechanical pass restores the chip contract without losing the page."""
-    from sixsentences_server.chat.service import _tidy_citations
+    from sixsentences_server.chat.output.answer_text import _tidy_citations
 
     assert (
         _tidy_citations("This holds [W0171152944670 page 1] firmly.")
@@ -1744,7 +1753,7 @@ def test_tidy_citations_enforces_bare_brackets() -> None:
 def test_annotate_retry_recovers_verbatim_quotes() -> None:
     """When verification eats most highlights, one corrective pass demands
     exact copies — the reader gets a real spread, not a lucky survivor."""
-    from sixsentences_server.chat.service import _annotate_pages
+    from sixsentences_server.chat.editing.annotation import _annotate_pages
 
     page = "Continuous drift checks keep Terraform states honest across cloud fleets. They catch silent infrastructure changes before those changes ever reach the production environment of a busy team. Weekly reconciliation reports then close the loop for auditors and compliance reviewers alike."
     calls = {"n": 0}
@@ -1763,7 +1772,7 @@ def test_annotate_retry_recovers_verbatim_quotes() -> None:
 
 
 def test_annotate_honours_an_explicit_beginner_highlight_count() -> None:
-    from sixsentences_server.chat.service import _annotate_pages
+    from sixsentences_server.chat.editing.annotation import _annotate_pages
 
     page = " ".join(
         [
@@ -1826,7 +1835,7 @@ def test_show_paper_without_open_access_copy_reports_honestly(
             session, run, mock_pool(handler), "Show me the PDF of W7777", acquirer=_NoAcquire()
         )
         assert "show_paper" in answer.tools_used
-        from sixsentences_server.chat.service import chat_history
+        from sixsentences_server.chat.output.summaries import chat_history
 
         tool_rows = [m for m in chat_history(session, run.id) if m.role == "tool"]
         outcome = tool_rows[-1].payload["results"][0]
@@ -1839,7 +1848,8 @@ def test_new_arxiv_discovery_becomes_an_open_highlighted_reader(
     settings: Settings, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A paper found mid-conversation must immediately become reader-eligible."""
-    from sixsentences_server.chat.service import ToolStep, chat_history
+    from sixsentences_server.chat.output.summaries import chat_history
+    from sixsentences_server.chat.types import ToolStep
 
     discovered = WorkRecord(
         id="W-NEW-ARXIV",
@@ -1900,7 +1910,7 @@ def test_new_arxiv_discovery_becomes_an_open_highlighted_reader(
             [discovered],
         )
 
-    monkeypatch.setattr("sixsentences_server.chat.service._execute_tool", fake_execute)
+    monkeypatch.setattr("sixsentences_server.chat.tools.execution._execute_tool", fake_execute)
     init_db()
     with db_session() as session:
         org = get_default_org(session)
@@ -1941,7 +1951,7 @@ def test_chat_that_opens_a_paper_records_model_usage_while_it_holds_the_paper(
     foreign key check needs that same row. With FOR UPDATE the non-streamed
     chat waited for itself on PostgreSQL once it stored a paper.
     """
-    from sixsentences_server.chat.service import ToolStep
+    from sixsentences_server.chat.types import ToolStep
 
     discovered = WorkRecord(
         id="W-OPENED-IN-CHAT",
@@ -1985,14 +1995,14 @@ def test_chat_that_opens_a_paper_records_model_usage_while_it_holds_the_paper(
 
     patch_api(monkeypatch, "_build_pool", lambda settings: mock_pool(handler))
     monkeypatch.setattr(
-        "sixsentences_server.chat.service._execute_tool",
+        "sixsentences_server.chat.tools.execution._execute_tool",
         lambda tool, query, reason: (
             ToolStep(tool=tool, query=query, reason=reason, results=[{"id": discovered.id}]),
             [discovered],
         ),
     )
     monkeypatch.setattr(
-        "sixsentences_server.chat.service.default_acquisition_service", StoredAcquire
+        "sixsentences_server.chat.tools.papers.default_acquisition_service", StoredAcquire
     )
     client = _authed(create_app())
     project = client.post("/projects", json={"name": "reader"}).json()
@@ -2011,11 +2021,11 @@ def test_chat_that_opens_a_paper_records_model_usage_while_it_holds_the_paper(
 
 def test_read_arxiv_page_repairs_oa_metadata_without_provider_hit(settings: Settings) -> None:
     """The arXiv page itself bridges stale metadata to the canonical PDF URL."""
-    from sixsentences_server.chat.service import (
-        ToolStep,
+    from sixsentences_server.chat.sources.works import (
         _arxiv_discovery_from_tool_step,
         _hydrate_open_access_from_discovery,
     )
+    from sixsentences_server.chat.types import ToolStep
 
     init_db()
     with db_session() as session:

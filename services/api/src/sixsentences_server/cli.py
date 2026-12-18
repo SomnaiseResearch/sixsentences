@@ -30,7 +30,8 @@ from sqlalchemy import select
 from typer.main import get_command
 
 from sixsentences_server import __version__, extensions
-from sixsentences_server.chat.service import ChatError, answer_question
+from sixsentences_server.chat.answer import answer_question
+from sixsentences_server.chat.types import ChatError
 from sixsentences_server.config import get_settings
 from sixsentences_server.connectors.openalex import OpenAlexClient
 from sixsentences_server.connectors.retractions import download_retractions

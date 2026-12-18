@@ -7,7 +7,7 @@ from api_seams import patch_api
 from fastapi import HTTPException
 
 from sixsentences_server.api.assistant.chat import _require_public_chat_web_search_scope
-from sixsentences_server.chat.service import explicit_web_research_request
+from sixsentences_server.chat.intents import explicit_web_research_request
 
 
 @pytest.mark.parametrize(

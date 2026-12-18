@@ -8,10 +8,9 @@ from typing import Any
 import pytest
 
 from sixsentences_server.agent.actions import propose_workspace_actions
-from sixsentences_server.chat.service import (
-    _annotate_pages,
+from sixsentences_server.chat.editing.annotation import _annotate_pages, annotation_cost
+from sixsentences_server.chat.editing.tables import (
     _extract_data_table,
-    annotation_cost,
     table_extraction_cost,
     table_output_chars,
 )

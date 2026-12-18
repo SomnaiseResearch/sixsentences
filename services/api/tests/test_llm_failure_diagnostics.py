@@ -5,7 +5,7 @@ from typing import cast
 
 import pytest
 
-from sixsentences_server.chat.service import _decide_tool
+from sixsentences_server.chat.tools.decision import _decide_tool
 from sixsentences_server.core.answer_output import complete_public_answer
 from sixsentences_server.llm.base import (
     BudgetGovernor,

@@ -101,7 +101,7 @@ def _sse_event_frames(text: str) -> list[tuple[int, str, dict[str, Any], str]]:
 def test_failed_turn_logs_only_fixed_reason_and_exception_types(
     corpus: DuckDBCorpus, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    from sixsentences_server.chat.service import ChatError
+    from sixsentences_server.chat.types import ChatError
     from sixsentences_server.llm.base import LLMConfigError
     from sixsentences_server.llm.mock import mock_pool
 
@@ -540,7 +540,7 @@ def test_chat_event_ledger_replays_exact_suffix_then_follows_without_rerun(
     corpus: DuckDBCorpus, monkeypatch
 ) -> None:
     """A remount gets byte-identical public frames and joins the live tail."""
-    from sixsentences_server.chat.service import ChatAnswer
+    from sixsentences_server.chat.types import ChatAnswer
     from sixsentences_server.llm.mock import mock_pool
 
     partial_published = threading.Event()

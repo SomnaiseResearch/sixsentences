@@ -19,14 +19,14 @@ from sixsentences_server.api.assistant.chat import (
     _require_public_chat_web_search_scope,
 )
 from sixsentences_server.api.assistant.helpers import ChatRequest
-from sixsentences_server.chat.service import (
+from sixsentences_server.chat.answer import answer_question
+from sixsentences_server.chat.public_web import (
     PUBLIC_WEB_QUERY_NOTICE_VERSION,
-    ChatError,
     _confirmed_public_web_query,
-    answer_question,
     canonical_public_web_query,
     web_search_topic_required,
 )
+from sixsentences_server.chat.types import ChatError
 from sixsentences_server.config import get_settings
 from sixsentences_server.core.db import (
     ChatMessageRow,

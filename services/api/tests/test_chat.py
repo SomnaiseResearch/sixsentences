@@ -3,13 +3,10 @@
 import pytest
 from sqlalchemy import select
 
-from sixsentences_server.chat.service import (
-    ChatError,
-    _chat_message_payload,
-    answer_question,
-    chat_history,
-    chat_turn_scope,
-)
+from sixsentences_server.chat.answer import answer_question
+from sixsentences_server.chat.output.summaries import chat_history
+from sixsentences_server.chat.turns import _chat_message_payload, chat_turn_scope
+from sixsentences_server.chat.types import ChatError
 from sixsentences_server.core.db import LLMCallRow, Run, db_session, get_default_org, init_db
 from sixsentences_server.core.db import Project as ProjectRow
 from sixsentences_server.corpus.duckdb_store import DuckDBCorpus
@@ -127,7 +124,7 @@ def test_final_configuration_diagnostic_never_logs_exception_content(
         execute_run(
             session, run, corpus=corpus, pool=pool, query_override="transformer OR learning"
         )
-        monkeypatch.setattr("sixsentences_server.chat.service.complete_public_answer", unavailable)
+        monkeypatch.setattr("sixsentences_server.chat.answer.complete_public_answer", unavailable)
         with (
             chat_turn_scope("synthetic-diagnostic-turn"),
             pytest.raises(ChatError, match="not available right now"),

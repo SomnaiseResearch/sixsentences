@@ -22,7 +22,7 @@ from sixsentences_server.acquisition.models import (
     TextStatus,
 )
 from sixsentences_server.acquisition.store import LocalDocumentStore
-from sixsentences_server.chat.service import answer_question
+from sixsentences_server.chat.answer import answer_question
 from sixsentences_server.core.db import Project as ProjectRow
 from sixsentences_server.core.db import (
     Run,

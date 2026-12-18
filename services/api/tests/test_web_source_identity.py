@@ -6,16 +6,15 @@ import json
 from types import SimpleNamespace
 
 from sixsentences_server.agent.search_query import formulate_search_query
-from sixsentences_server.chat.service import (
-    ToolStep,
-    _allowed_read_webpage_urls,
-    _decide_tool,
-    _render_web_findings,
+from sixsentences_server.chat.output.evidence import _render_web_findings, _web_evidence_texts
+from sixsentences_server.chat.sources.web_pages import (
     _same_origin_page_links,
     _web_citation_key,
-    _web_evidence_texts,
     web_citation_payload,
 )
+from sixsentences_server.chat.tools.decision import _decide_tool
+from sixsentences_server.chat.tools.steps import _allowed_read_webpage_urls
+from sixsentences_server.chat.types import ToolStep
 from sixsentences_server.verification.claims import verify_answer
 from sixsentences_server.verification.nli import EntailmentVerdict, Support
 

@@ -286,7 +286,7 @@ def test_explicit_chart_wish_survives_a_lazy_router(
 
 
 def test_decision_json_survives_prose_wrapping() -> None:
-    from sixsentences_server.chat.service import _extract_json_object
+    from sixsentences_server.chat.model_json import _extract_json_object
 
     assert _extract_json_object('Sure thing!\n{"action": "answer"} Hope that helps.') == {
         "action": "answer"

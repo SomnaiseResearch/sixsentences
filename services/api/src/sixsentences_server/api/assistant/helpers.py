@@ -5,7 +5,7 @@ from typing import Any
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-from sixsentences_server.chat.service import (
+from sixsentences_server.chat.public_web import (
     canonical_public_web_query,
     validate_public_web_notice_version,
 )

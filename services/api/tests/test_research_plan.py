@@ -141,10 +141,8 @@ def test_agent_runner_emits_and_uses_server_owned_research_plan() -> None:
 def test_quick_answer_search_floor_uses_stable_plan_angles(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from sixsentences_server.chat.service import (
-        ToolStep,
-        _QuickAnswerResearchDecisionPool,
-    )
+    from sixsentences_server.chat.tools.quick_research import _QuickAnswerResearchDecisionPool
+    from sixsentences_server.chat.types import ToolStep
 
     plan = build_research_plan("Assess reproducibility of infrastructure-as-code studies")
     contexts: list[str] = []
@@ -160,7 +158,15 @@ def test_quick_answer_search_floor_uses_stable_plan_angles(
         contexts.append(context)
         return f"planned query {len(contexts)}"
 
-    monkeypatch.setattr("sixsentences_server.chat.service.formulate_search_query", formulate)
+    for patch_target in (
+        "sixsentences_server.chat.answer.formulate_search_query",
+        "sixsentences_server.chat.discovery.routing.formulate_search_query",
+        "sixsentences_server.chat.output.claims.formulate_search_query",
+        "sixsentences_server.chat.public_web.formulate_search_query",
+        "sixsentences_server.chat.tools.execution.formulate_search_query",
+        "sixsentences_server.chat.tools.quick_research.formulate_search_query",
+    ):
+        monkeypatch.setattr(patch_target, formulate)
     steps: list[ToolStep] = []
     adapter = _QuickAnswerResearchDecisionPool(
         object(),  # type: ignore[arg-type]
@@ -200,10 +206,8 @@ def test_quick_answer_search_floor_uses_stable_plan_angles(
 
 
 def test_research_coverage_ignores_failed_and_empty_search_receipts() -> None:
-    from sixsentences_server.chat.service import (
-        ToolStep,
-        _QuickAnswerResearchDecisionPool,
-    )
+    from sixsentences_server.chat.tools.quick_research import _QuickAnswerResearchDecisionPool
+    from sixsentences_server.chat.types import ToolStep
 
     steps = [
         ToolStep(tool="find_papers", query="one", status="failed"),

@@ -8,7 +8,7 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from sixsentences_server.chat.service import (
+from sixsentences_server.chat.output.summaries import (
     _SUMMARY_MAX_TOKENS,
     SUMMARY_SYSTEM,
     _completed_summary_text,
