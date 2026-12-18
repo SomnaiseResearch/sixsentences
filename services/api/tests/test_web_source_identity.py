@@ -220,9 +220,9 @@ def test_latest_page_observation_survives_a_long_earlier_search_receipt() -> Non
 
 
 def test_initial_ask_keeps_both_literal_urls_in_its_trusted_reader_scope() -> None:
-    from sixsentences_server.pipeline import ask
+    from sixsentences_server.pipeline.ask import run as ask_run
 
-    source = inspect.getsource(ask)
+    source = inspect.getsource(ask_run)
     assert "_URL_IN_QUESTION.finditer(run.question)" in source
     assert "trusted_read_urls=direct_urls" in source
     assert "explicit_web_research = not direct_urls" in source

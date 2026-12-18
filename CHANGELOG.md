@@ -396,6 +396,26 @@ equivalents for Python package metadata.
   `MAX_BRAINSTORM_TRANSCRIPT_CHARS` and `MAX_PROJECT_BRAINSTORM_INPUT_CHARS` in every
   module that reads them, and `_structure_project_brainstorm` in
   `interviews.companion.project_synthesis`.
+- Split the 3,174-line `services/api/src/sixsentences_server/pipeline/ask.py` into the
+  package `pipeline/ask/` with 12 domain modules, layered so each imports only from those
+  before it: `limits` (source counts and text sizes), `intents` (what a question asks
+  for), `prompts` (system prompts), `planning` (the plan step and its keyword fallback),
+  `search` (queries, the quick search and the paper the reader opens), `library` (opening
+  a paper from the workspace Library), `persistence` (cancellation, the finalization lock
+  and stored sources), `attachments` (attached documents), `evidence` (the evidence parts
+  of the answer prompt), `streaming` (the answer's live stream), `answer` (its language,
+  the product answer and the calls sized to the budget) and `run`, which holds
+  `execute_ask` whole until a later change breaks it up. Each of the 70 top-level
+  definitions moved unchanged, which a check of every definition's syntax tree and source
+  text confirms; the section comment on the plan step became the `planning` docstring.
+  The package's `__init__.py` re-exports `execute_ask`, `AskPlan` and `ASK_SYSTEM`, so
+  `from sixsentences_server.pipeline.ask import execute_ask` keeps working; code in this
+  repository imports from the defining modules, and tests patch where a name is read:
+  `_quick_search`, `_show_paper_step`, `_read_paper_step`, `_extract_data_table`,
+  `_run_quick_answer_research_agent`, `verify_answer` and `_attached_documents` in
+  `pipeline.ask.run`, `OpenAlexClient` and `ArxivClient` in `pipeline.ask.search`, and
+  `table_extraction_cost` in `pipeline.ask.answer`. The warning for a missing AI model
+  now logs as `sixsentences_server.pipeline.ask.run`, a child of the former logger name.
 - Moved the decision at the start of each tool round out of `answer_question` into
   `stages/decision.py`. `decide_round` routes the round, applies the guarantees for
   explicit requests one rule at a time (search coverage, required sources, charts,

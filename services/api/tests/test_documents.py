@@ -1149,7 +1149,7 @@ def test_ask_with_attached_pdf_cites_on_request_only(
 
     patch_api(monkeypatch, "_build_pool", lambda settings: mock_pool(handler))
     monkeypatch.setattr(
-        "sixsentences_server.pipeline.ask._quick_search", lambda question, primary: ([], "none")
+        "sixsentences_server.pipeline.ask.run._quick_search", lambda question, primary: ([], "none")
     )
     client = _authed(create_app())
     pdf = _mini_pdf("Continuous drift checks keep Terraform states honest")
@@ -1202,7 +1202,7 @@ def test_ask_about_attached_pdf_skips_web_and_unrequested_citation(
 
     patch_api(monkeypatch, "_build_pool", lambda settings: mock_pool(handler))
     monkeypatch.setattr(
-        "sixsentences_server.pipeline.ask._quick_search", lambda question, primary: ([], "none")
+        "sixsentences_server.pipeline.ask.run._quick_search", lambda question, primary: ([], "none")
     )
     client = _authed(create_app())
     pdf = _mini_pdf("Continuous drift checks keep Terraform states honest")
@@ -1249,7 +1249,7 @@ def test_ask_marks_passages_in_the_reader_on_request(
 
     patch_api(monkeypatch, "_build_pool", lambda settings: mock_pool(handler))
     monkeypatch.setattr(
-        "sixsentences_server.pipeline.ask._quick_search", lambda question, primary: ([], "none")
+        "sixsentences_server.pipeline.ask.run._quick_search", lambda question, primary: ([], "none")
     )
     client = _authed(create_app())
     pending = client.post(
@@ -1545,7 +1545,7 @@ def test_citation_over_title_only_upload_never_sends_private_title_to_web_search
 
     patch_api(monkeypatch, "_build_pool", lambda settings: mock_pool(handler))
     monkeypatch.setattr(
-        "sixsentences_server.pipeline.ask._quick_search", lambda question, primary: ([], "none")
+        "sixsentences_server.pipeline.ask.run._quick_search", lambda question, primary: ([], "none")
     )
 
     def reject_external_search(*args: object, **kwargs: object) -> object:
@@ -1612,7 +1612,7 @@ def test_citation_does_not_claim_web_lookup_when_processing_gate_is_closed(
 
     patch_api(monkeypatch, "_build_pool", lambda settings: mock_pool(handler))
     monkeypatch.setattr(
-        "sixsentences_server.pipeline.ask._quick_search", lambda question, primary: ([], "none")
+        "sixsentences_server.pipeline.ask.run._quick_search", lambda question, primary: ([], "none")
     )
     monkeypatch.setattr(
         "sixsentences_server.chat.tools.execution._execute_tool", reject_external_tool

@@ -28,7 +28,9 @@ from sixsentences_server.core.models import WorkRecord
 from sixsentences_server.llm.base import BudgetGovernor, LLMResponse, ModelRef
 from sixsentences_server.llm.mock import MockClient
 from sixsentences_server.llm.pool import LLMPool, RoutingConfig
-from sixsentences_server.pipeline.ask import ASK_SYSTEM, _ask_response_language, execute_ask
+from sixsentences_server.pipeline.ask.answer import _ask_response_language
+from sixsentences_server.pipeline.ask.prompts import ASK_SYSTEM
+from sixsentences_server.pipeline.ask.run import execute_ask
 
 QUESTION = "Was ist terraform genau"
 ROUTER_SYSTEM_PREFIX = "You are the routing brain"
@@ -514,7 +516,7 @@ def test_quick_answer_run_searches_scholarly_sources_and_answers_in_german(
                 for index in range(min(limit, 3))
             ]
 
-    monkeypatch.setattr("sixsentences_server.pipeline.ask.OpenAlexClient", FakeOpenAlex)
+    monkeypatch.setattr("sixsentences_server.pipeline.ask.search.OpenAlexClient", FakeOpenAlex)
     init_db()
     client = RecordingClient({"action": "answer"})
     with db_session() as session:

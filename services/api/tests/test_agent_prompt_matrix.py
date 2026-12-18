@@ -11,7 +11,8 @@ from collections.abc import Callable
 import pytest
 
 from sixsentences_server.agent.actions import workspace_action_types_requested
-from sixsentences_server.pipeline.ask import _heuristic_plan, _library_paper_request
+from sixsentences_server.pipeline.ask.library import _library_paper_request
+from sixsentences_server.pipeline.ask.planning import _heuristic_plan
 
 
 def _has_action(action: str) -> Callable[[str], bool]:
