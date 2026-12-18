@@ -56,22 +56,26 @@ from sixsentences_server.llm.mock import MockClient, mock_pool
 from sixsentences_server.llm.pool import LLMPool, RoutingConfig
 from sixsentences_server.llm.privacy import PRIVATE_DEFAULT_MODEL
 from sixsentences_server.llm.providers import ProviderError
-from sixsentences_server.pipeline.ask import (
+from sixsentences_server.pipeline.ask.library import _library_paper_request
+from sixsentences_server.pipeline.ask.persistence import (
+    _lock_ask_for_finalization,
+    _persist_ask_sources,
+)
+from sixsentences_server.pipeline.ask.planning import (
     AskPlan,
     _align_plan_with_workspace_outcome,
     _heuristic_plan,
-    _library_paper_request,
-    _lock_ask_for_finalization,
-    _persist_ask_sources,
+    _requested_comparison_count,
+    _requested_source_count,
+)
+from sixsentences_server.pipeline.ask.search import (
     _quick_search,
     _reader_target,
     _reconcile_primary_preprint,
-    _requested_comparison_count,
-    _requested_source_count,
     _search_query,
-    _stream_ask_completion,
     _web_search_query,
 )
+from sixsentences_server.pipeline.ask.streaming import _stream_ask_completion
 from sixsentences_server.pipeline.ask_budget import ANSWER_MAX_TOKENS
 
 
@@ -302,7 +306,7 @@ def test_quick_search_prefers_seminal_source_for_definition(
         def search(self, query: str, *, limit: int, **_kwargs) -> list[WorkRecord]:
             return candidates[:limit]
 
-    monkeypatch.setattr("sixsentences_server.pipeline.ask.OpenAlexClient", FakeOpenAlex)
+    monkeypatch.setattr("sixsentences_server.pipeline.ask.search.OpenAlexClient", FakeOpenAlex)
     works, source = _quick_search(
         "What is the Transformer architecture?",
         "Transformer architecture attention mechanism",
@@ -338,7 +342,7 @@ def test_quick_search_does_not_accept_a_longer_title_as_the_named_original(
             queries.append(query)
             return [original] if query == "Attention Is All You Need" else misleading[:limit]
 
-    monkeypatch.setattr("sixsentences_server.pipeline.ask.OpenAlexClient", FakeOpenAlex)
+    monkeypatch.setattr("sixsentences_server.pipeline.ask.search.OpenAlexClient", FakeOpenAlex)
     works, source = _quick_search(
         "Find the original attention paper without recurrent networks",
         '"Attention Is All You Need" transformer Vaswani 2017',
@@ -365,7 +369,7 @@ def test_quick_search_never_uses_raw_user_sentence_as_top_up(
             calls.append(query)
             return [WorkRecord(id=f"W{len(calls)}", title=query)]
 
-    monkeypatch.setattr("sixsentences_server.pipeline.ask.OpenAlexClient", FakeOpenAlex)
+    monkeypatch.setattr("sixsentences_server.pipeline.ask.search.OpenAlexClient", FakeOpenAlex)
     raw_request = "Kannst du bidde mal im Intenet nach Terraform IaC Sicherheit suchen???"
     _quick_search(raw_request, '("infrastructure as code" OR Terraform) AND security', limit=8)
     assert calls == [
@@ -763,7 +767,7 @@ def test_primary_preprint_reconciles_exact_arxiv_metadata(monkeypatch: pytest.Mo
         def resolve_exact_title(self, title: str) -> SimpleNamespace:
             return SimpleNamespace(arxiv_id="1706.03762", title=title, year=2017)
 
-    monkeypatch.setattr("sixsentences_server.pipeline.ask.ArxivClient", FakeArxiv)
+    monkeypatch.setattr("sixsentences_server.pipeline.ask.search.ArxivClient", FakeArxiv)
     reconciled = _reconcile_primary_preprint(
         WorkRecord(
             id="W-PRIMARY",
@@ -791,7 +795,7 @@ def test_primary_preprint_reconciles_when_openalex_type_is_missing(
         def resolve_exact_title(self, title: str) -> SimpleNamespace:
             return SimpleNamespace(arxiv_id="1706.03762", title=title, year=2017)
 
-    monkeypatch.setattr("sixsentences_server.pipeline.ask.ArxivClient", FakeArxiv)
+    monkeypatch.setattr("sixsentences_server.pipeline.ask.search.ArxivClient", FakeArxiv)
     reconciled = _reconcile_primary_preprint(
         WorkRecord(
             id="W-PRIMARY-MISSING-TYPE",
@@ -1236,7 +1240,7 @@ def test_ask_mode_returns_grounded_chat_answer(
         ),
     )
     monkeypatch.setattr(
-        "sixsentences_server.pipeline.ask._quick_search",
+        "sixsentences_server.pipeline.ask.run._quick_search",
         lambda question, primary_query, **kwargs: (
             [WorkRecord(id="W1", title="Transformers", abstract="self-attention", year=2017)],
             "test-source",
@@ -1296,7 +1300,7 @@ def test_ask_mode_preserves_and_verifies_pubmed_citations(
         ),
     )
     monkeypatch.setattr(
-        "sixsentences_server.pipeline.ask._quick_search",
+        "sixsentences_server.pipeline.ask.run._quick_search",
         lambda question, primary_query, **kwargs: (
             [
                 WorkRecord(
@@ -1344,14 +1348,14 @@ def test_ask_mode_keeps_answer_when_claim_verifier_is_unavailable(
         lambda settings: mock_pool(_handler_answering("Grounded answer [W1].")),
     )
     monkeypatch.setattr(
-        "sixsentences_server.pipeline.ask._quick_search",
+        "sixsentences_server.pipeline.ask.run._quick_search",
         lambda question, primary_query, **kwargs: (
             [WorkRecord(id="W1", title="Transformers", abstract="self-attention")],
             "test-source",
         ),
     )
     monkeypatch.setattr(
-        "sixsentences_server.pipeline.ask.verify_answer",
+        "sixsentences_server.pipeline.ask.run.verify_answer",
         lambda *args, **kwargs: (_ for _ in ()).throw(RuntimeError("verifier unavailable")),
     )
     client = _authed(create_app())
@@ -1440,10 +1444,10 @@ def test_ask_mode_opens_a_discovered_central_paper(
 
     patch_api(monkeypatch, "_build_pool", lambda settings: mock_pool(handler))
     monkeypatch.setattr(
-        "sixsentences_server.pipeline.ask._quick_search",
+        "sixsentences_server.pipeline.ask.run._quick_search",
         lambda question, primary_query, **kwargs: (works, "openalex-live"),
     )
-    monkeypatch.setattr("sixsentences_server.pipeline.ask._show_paper_step", fake_show_paper)
+    monkeypatch.setattr("sixsentences_server.pipeline.ask.run._show_paper_step", fake_show_paper)
     client = _authed(create_app())
     project = client.post("/projects", json={"name": "demo"}).json()
     response = client.post(
@@ -1527,7 +1531,7 @@ def test_ask_mode_recovers_an_arxiv_pdf_when_index_metadata_is_stale(
     get_settings.cache_clear()
     patch_api(monkeypatch, "_build_pool", lambda settings: mock_pool(handler))
     monkeypatch.setattr(
-        "sixsentences_server.pipeline.ask._quick_search",
+        "sixsentences_server.pipeline.ask.run._quick_search",
         lambda question, primary_query, **kwargs: ([stale], "corpus"),
     )
     for patch_target in (
@@ -1536,7 +1540,7 @@ def test_ask_mode_recovers_an_arxiv_pdf_when_index_metadata_is_stale(
         "sixsentences_server.chat.tools.execution._execute_tool_live",
     ):
         monkeypatch.setattr(patch_target, fake_live)
-    monkeypatch.setattr("sixsentences_server.pipeline.ask._show_paper_step", fake_show)
+    monkeypatch.setattr("sixsentences_server.pipeline.ask.run._show_paper_step", fake_show)
     client = _authed(create_app())
     _grant_web_search_access(client)
     created = client.post(
@@ -1915,7 +1919,7 @@ def test_quick_answer_searches_private_library_by_topic_without_public_retrieval
     def fail_external_search(*_args, **_kwargs):
         raise AssertionError("a Library inventory request must stay inside the tenant")
 
-    monkeypatch.setattr("sixsentences_server.pipeline.ask._quick_search", fail_external_search)
+    monkeypatch.setattr("sixsentences_server.pipeline.ask.run._quick_search", fail_external_search)
     client = _authed(create_app())
     _authed(create_app(), email="other@example.org", org="Other workspace")
     with db_session() as session:
@@ -2040,7 +2044,7 @@ def test_library_delete_resolves_internally_and_requires_confirmation(
     def fail_external_search(*_args, **_kwargs):
         raise AssertionError("managing a Library paper must not search public sources")
 
-    monkeypatch.setattr("sixsentences_server.pipeline.ask._quick_search", fail_external_search)
+    monkeypatch.setattr("sixsentences_server.pipeline.ask.run._quick_search", fail_external_search)
     client = _authed(create_app(), email="delete-library@example.org", org="Delete Library")
     with db_session() as session:
         user = session.scalar(select(User).where(User.email == "delete-library@example.org"))
@@ -2117,7 +2121,7 @@ def test_quick_answer_opens_a_stored_library_paper_without_scholarly_search(
     def fail_external_search(*_args, **_kwargs):
         raise AssertionError("a Library request must not call the scholarly index")
 
-    monkeypatch.setattr("sixsentences_server.pipeline.ask._quick_search", fail_external_search)
+    monkeypatch.setattr("sixsentences_server.pipeline.ask.run._quick_search", fail_external_search)
 
     def fake_show(session, run, pool, work_id, focus, reason):
         document = session.scalar(
@@ -2136,7 +2140,7 @@ def test_quick_answer_opens_a_stored_library_paper_without_scholarly_search(
             {"kind": "paper", **result},
         )
 
-    monkeypatch.setattr("sixsentences_server.pipeline.ask._show_paper_step", fake_show)
+    monkeypatch.setattr("sixsentences_server.pipeline.ask.run._show_paper_step", fake_show)
     client = _authed(create_app())
     with db_session() as session:
         user = session.scalar(select(User).where(User.email == "owner@example.org"))
@@ -3017,7 +3021,7 @@ def test_ask_mode_searches_the_web_and_attaches_a_requested_chart(
         ),
     )
     monkeypatch.setattr(
-        "sixsentences_server.pipeline.ask._quick_search",
+        "sixsentences_server.pipeline.ask.run._quick_search",
         lambda question, primary_query, **kwargs: (
             [
                 WorkRecord(id="W1", title="IaC with LLMs", year=2024),
@@ -3090,7 +3094,7 @@ def test_ask_mode_comparison_builds_table_before_optional_paper_actions(
 
     patch_api(monkeypatch, "_build_pool", lambda settings: mock_pool(handler))
     monkeypatch.setattr(
-        "sixsentences_server.pipeline.ask._quick_search",
+        "sixsentences_server.pipeline.ask.run._quick_search",
         lambda question, primary_query, **kwargs: (
             [
                 WorkRecord(
@@ -3215,7 +3219,7 @@ def _ask_on_a_budget(
         lambda _session, _action_id: BudgetGovernor(limit_usd=limit),
     )
     monkeypatch.setattr(
-        "sixsentences_server.pipeline.ask._quick_search",
+        "sixsentences_server.pipeline.ask.run._quick_search",
         lambda question, primary_query, **kwargs: (list(works), "test-source"),
     )
     tag = uuid4().hex[:8]
@@ -3328,7 +3332,7 @@ def test_quick_answer_names_a_table_whose_own_call_the_budget_refused(
     """A refusal inside the table reaches the guard instead of reading as missing evidence."""
     del corpus
     monkeypatch.setattr(
-        "sixsentences_server.pipeline.ask.table_extraction_cost", lambda *_a, **_k: 0.0
+        "sixsentences_server.pipeline.ask.answer.table_extraction_cost", lambda *_a, **_k: 0.0
     )
     question = "Compare five sleep studies in a table."
     run, history, prompts = _ask_on_a_budget(
@@ -3512,7 +3516,7 @@ def test_quick_answer_names_a_skipped_table_and_reader_in_one_german_sentence(
         reader_calls.append(work_id)
         raise AssertionError("the reader must not start")
 
-    monkeypatch.setattr("sixsentences_server.pipeline.ask._show_paper_step", show_paper)
+    monkeypatch.setattr("sixsentences_server.pipeline.ask.run._show_paper_step", show_paper)
     run, history, _prompts = _ask_on_a_budget(
         monkeypatch,
         question="Vergleiche fünf Studien zur Schlafqualität in einer Tabelle.",
@@ -3579,7 +3583,7 @@ def test_quick_answer_stops_reading_full_texts_it_cannot_afford(
             [page, page, page],
         )
 
-    monkeypatch.setattr("sixsentences_server.pipeline.ask._read_paper_step", fake_read)
+    monkeypatch.setattr("sixsentences_server.pipeline.ask.run._read_paper_step", fake_read)
     question = (
         "Find three primary papers from 2024 on exercise and sleep, read the primary "
         "sources and compare only supported values."
@@ -3629,7 +3633,7 @@ def test_quick_answer_reads_full_texts_that_fit_beside_the_answer(
             [f"Results for {work_id}: sleep improved by {len(read_calls)} points."],
         )
 
-    monkeypatch.setattr("sixsentences_server.pipeline.ask._read_paper_step", fake_read)
+    monkeypatch.setattr("sixsentences_server.pipeline.ask.run._read_paper_step", fake_read)
     question = (
         "Find three primary papers from 2024 on exercise and sleep, read the primary "
         "sources and compare only supported values."
@@ -3671,7 +3675,9 @@ def test_quick_answer_names_web_research_the_budget_cut_short(
                 )
             )
 
-    monkeypatch.setattr("sixsentences_server.pipeline.ask._run_quick_answer_research_agent", agent)
+    monkeypatch.setattr(
+        "sixsentences_server.pipeline.ask.run._run_quick_answer_research_agent", agent
+    )
     run, history, _prompts = _ask_on_a_budget(
         monkeypatch,
         question="What does https://example.org/sleep-study say about exercise and sleep?",
@@ -3692,7 +3698,7 @@ def test_quick_answer_sizes_its_sources_beside_an_attached_document(
     attached = WorkRecord(id="W900", title="My attached sleep trial", year=2025)
     pages = [f"Page {index}: participants slept longer. " * 30 for index in range(1, 6)]
     monkeypatch.setattr(
-        "sixsentences_server.pipeline.ask._attached_documents",
+        "sixsentences_server.pipeline.ask.run._attached_documents",
         lambda _session, _run: [(attached, pages, " ".join(pages), 9)],
     )
     question = "What does my attached trial add to the evidence on exercise and sleep?"
@@ -3927,7 +3933,7 @@ def test_ask_mode_constrained_comparison_searches_broadly_and_reads_each_source(
             "test-source",
         )
 
-    monkeypatch.setattr("sixsentences_server.pipeline.ask._quick_search", fake_search)
+    monkeypatch.setattr("sixsentences_server.pipeline.ask.run._quick_search", fake_search)
     read_calls: list[str] = []
 
     def fake_read(session, run, work_id: str, reason: str, acquirer=None):
@@ -3955,7 +3961,7 @@ def test_ask_mode_constrained_comparison_searches_broadly_and_reads_each_source(
             ],
         )
 
-    monkeypatch.setattr("sixsentences_server.pipeline.ask._read_paper_step", fake_read)
+    monkeypatch.setattr("sixsentences_server.pipeline.ask.run._read_paper_step", fake_read)
     extracted_evidence: dict[str, str] = {}
 
     def fake_extract(pool, works, columns, evidence, **_kwargs):
@@ -3969,7 +3975,7 @@ def test_ask_mode_constrained_comparison_searches_broadly_and_reads_each_source(
             ],
         }
 
-    monkeypatch.setattr("sixsentences_server.pipeline.ask._extract_data_table", fake_extract)
+    monkeypatch.setattr("sixsentences_server.pipeline.ask.run._extract_data_table", fake_extract)
     client = _authed(create_app(), "primary-set@example.org", "Primary set")
     response = client.post(
         "/runs",
@@ -4041,7 +4047,7 @@ def test_quick_answer_honours_a_fifteen_paper_overview_end_to_end(
 
     patch_api(monkeypatch, "_build_pool", lambda settings: mock_pool(handler))
     monkeypatch.setattr(
-        "sixsentences_server.pipeline.ask._quick_search",
+        "sixsentences_server.pipeline.ask.run._quick_search",
         lambda question, primary_query, **kwargs: (
             [
                 WorkRecord(
@@ -4171,7 +4177,7 @@ def test_the_planner_reads_intent_where_keywords_fail(
         searched_queries.append(primary_query)
         return ([WorkRecord(id="W1", title="IaC security", year=2025)] * 4, "test-source")
 
-    monkeypatch.setattr("sixsentences_server.pipeline.ask._quick_search", fake_search)
+    monkeypatch.setattr("sixsentences_server.pipeline.ask.run._quick_search", fake_search)
     web_calls: list[str] = []
 
     def fake_tool(tool: str, query: str, reason: str):
@@ -4246,7 +4252,7 @@ def test_explicit_official_sources_survive_a_planner_web_search_miss(
 
     patch_api(monkeypatch, "_build_pool", lambda settings: mock_pool(handler))
     monkeypatch.setattr(
-        "sixsentences_server.pipeline.ask._quick_search",
+        "sixsentences_server.pipeline.ask.run._quick_search",
         lambda *args, **kwargs: (
             [WorkRecord(id="W1", title="Terraform in infrastructure operations", year=2025)],
             "test-source",
@@ -4434,7 +4440,7 @@ def test_a_thin_first_search_triggers_one_visible_refined_pass(
             return ([], "none")
         return ([WorkRecord(id="W7", title="Paper mills", year=2024)], "test-source")
 
-    monkeypatch.setattr("sixsentences_server.pipeline.ask._quick_search", fake_search)
+    monkeypatch.setattr("sixsentences_server.pipeline.ask.run._quick_search", fake_search)
     client = _authed(create_app())
     run_id = client.post(
         "/runs", json={"question": "tortured phrases forschung?", "mode": "ask"}
@@ -4500,7 +4506,7 @@ def test_explicit_paper_request_runs_distinct_searches_until_title_match(
             "test-source",
         )
 
-    monkeypatch.setattr("sixsentences_server.pipeline.ask._quick_search", fake_search)
+    monkeypatch.setattr("sixsentences_server.pipeline.ask.run._quick_search", fake_search)
     client = _authed(create_app(), email="terraform@example.org", org="Terraform")
     response = client.post("/runs", json={"question": question, "mode": "ask"})
     assert response.status_code == 202, response.text
@@ -4540,7 +4546,7 @@ def test_ask_mode_answers_capability_questions_without_searching(
         searched["any"] = True
         return ([], "test-source")
 
-    monkeypatch.setattr("sixsentences_server.pipeline.ask._quick_search", no_search)
+    monkeypatch.setattr("sixsentences_server.pipeline.ask.run._quick_search", no_search)
     patch_api(
         monkeypatch,
         "_build_pool",

@@ -1,0 +1,7 @@
+"""Source counts and text sizes of an ask-mode answer."""
+
+MAX_COMPARISON_PAPERS = 50
+ASK_DEFAULT_SOURCES = 24
+ASK_MAX_SOURCES = 100
+_READ_EVIDENCE_CHARS = 5_800
+ABSTRACT_CHARS = 500

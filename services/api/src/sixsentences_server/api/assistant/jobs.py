@@ -15,7 +15,7 @@ from sixsentences_server.core.entitlements import consume_action_capacity, finis
 from sixsentences_server.core.models import RunStatus
 from sixsentences_server.llm.base import LLMCancelledError
 from sixsentences_server.llm.models import AUTO_ID
-from sixsentences_server.pipeline.ask import execute_ask
+from sixsentences_server.pipeline.ask.run import execute_ask
 
 
 def _execute_ask(run_id: int, model: str = AUTO_ID) -> None:
