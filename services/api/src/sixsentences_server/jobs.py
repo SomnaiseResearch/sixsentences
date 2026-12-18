@@ -489,7 +489,7 @@ def _terminalize_project_brainstorm_receipt(synthesis_id: int) -> None:
 
     try:
         with db_session() as session:
-            from sixsentences_server.interviews.live import (
+            from sixsentences_server.interviews.companion.project_synthesis import (
                 terminalize_project_brainstorm_synthesis,
             )
 
@@ -1068,7 +1068,7 @@ class DatabaseWorker:
             if job.attempts >= job.max_attempts:
                 if job.task == "_execute_live_companion_ask" and job.args:
                     try:
-                        from sixsentences_server.interviews.live import (
+                        from sixsentences_server.interviews.companion.asks import (
                             terminalize_live_companion_ask,
                         )
 

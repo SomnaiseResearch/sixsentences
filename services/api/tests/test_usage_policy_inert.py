@@ -67,6 +67,10 @@ from sixsentences_server.core.plans import (
     capacity_profile,
     screening_credits,
 )
+from sixsentences_server.interviews.companion import access as companion_access
+from sixsentences_server.interviews.companion import (
+    project_synthesis as companion_project_synthesis,
+)
 from sixsentences_server.llm.base import LLMUsage
 
 PASSWORD = "StrongPass123!"
@@ -554,7 +558,8 @@ def test_live_companion_limits_answer_as_before(
             f"/interviews/live/sessions/{session_id}/ask",
             json={"client_request_id": "limit-0000000001", "question": "Summarize it."},
         )
-    monkeypatch.setattr(livemod, "plan_for_org", _without_studio)
+    for patched_module in (companion_access, companion_project_synthesis, livemod):
+        monkeypatch.setattr(patched_module, "plan_for_org", _without_studio)
     disabled = client.post(
         "/interviews/live/sessions",
         json={

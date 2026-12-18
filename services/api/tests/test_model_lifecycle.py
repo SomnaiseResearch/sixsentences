@@ -8,7 +8,7 @@ from typing import Any
 import httpx
 import pytest
 
-from sixsentences_server.interviews.live import LIVE_ASK_MODEL_ID
+from sixsentences_server.interviews.companion.limits import LIVE_ASK_MODEL_ID
 from sixsentences_server.llm import base, lifecycle, models
 from sixsentences_server.llm.base import (
     ALL_ANNOUNCED_TARIFFS,

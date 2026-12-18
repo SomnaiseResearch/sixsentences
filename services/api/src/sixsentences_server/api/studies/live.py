@@ -109,9 +109,7 @@ def _execute_live_companion_ask_inline(ask_id: int) -> None:
     except Exception:
         logging.getLogger(__name__).exception("inline live companion ask failed")
         with db_session() as session:
-            from sixsentences_server.interviews.live import (
-                terminalize_live_companion_ask,
-            )
+            from sixsentences_server.interviews.companion.asks import terminalize_live_companion_ask
 
             terminalize_live_companion_ask(session, ask_id)
 
@@ -125,7 +123,7 @@ def _execute_project_brainstorm_synthesis_inline(synthesis_id: int) -> None:
     except Exception:
         logging.getLogger(__name__).exception("inline project brainstorm synthesis failed")
         with db_session() as session:
-            from sixsentences_server.interviews.live import (
+            from sixsentences_server.interviews.companion.project_synthesis import (
                 terminalize_project_brainstorm_synthesis,
             )
 
