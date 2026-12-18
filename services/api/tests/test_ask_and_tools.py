@@ -1532,6 +1532,7 @@ def test_ask_mode_recovers_an_arxiv_pdf_when_index_metadata_is_stale(
     )
     for patch_target in (
         "sixsentences_server.chat.answer._execute_tool_live",
+        "sixsentences_server.chat.stages.opening._execute_tool_live",
         "sixsentences_server.chat.tools.execution._execute_tool_live",
     ):
         monkeypatch.setattr(patch_target, fake_live)

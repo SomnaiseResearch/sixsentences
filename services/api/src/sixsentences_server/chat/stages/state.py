@@ -1,7 +1,7 @@
 """State shared by the stages of one chat turn."""
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from sqlalchemy.orm import Session
@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from sixsentences_server.acquisition.service import Acquirer
 from sixsentences_server.chat.discovery.constraints import PaperDiscoveryConstraints
 from sixsentences_server.chat.types import ChatEventSink, ToolStep
+from sixsentences_server.connectors.websearch import WebSearchCallBudget
 from sixsentences_server.core.db import Run
 from sixsentences_server.core.models import WorkRecord
 from sixsentences_server.llm.pool import LLMPool
@@ -70,3 +71,31 @@ class TurnContext:
     agentic_paper_discovery: bool
     substantive_research_refinement: bool
     coverage_research_receipts: list[ToolStep]
+
+
+@dataclass
+class ToolLoopState:
+    """What the tool rounds of one turn accumulate.
+
+    The steps taken, the works they found, the tool menu the rounds narrow, the web search
+    budget they spend and the decisions already made. The only mutable stage state.
+    """
+
+    steps: list[ToolStep]
+    extra_works: list[WorkRecord]
+    tools: dict[str, str]
+    web_search_budget: WebSearchCallBudget
+    deferred_tool_decision: dict[str, Any] | None = None
+    executed_tool_decisions: set[str] = field(default_factory=set)
+    recovered_paper_actions: set[tuple[str, str]] = field(default_factory=set)
+    workspace_proposal_attempted: bool = False
+
+
+@dataclass(frozen=True)
+class ToolPlan:
+    """How the turn may use tools: its call limits and what kind of request it is."""
+
+    base_tool_calls: int
+    hard_tool_limit: int
+    special_tool_request: bool
+    evidence_request: bool

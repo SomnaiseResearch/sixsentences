@@ -895,10 +895,10 @@
       "sha256": "e86297e394f7bcd6aa965a316aa3fe623c56a63e47146504949c1c4a60c895e4"
     },
     {
-      "bytes": 74939,
+      "bytes": 65851,
       "mode": "0644",
       "path": "src/sixsentences_server/chat/answer.py",
-      "sha256": "9a1cc0063aff53e21158054743f6a6a9b6e2f3ae9900b2a0f439aa2ef775715d"
+      "sha256": "f03005f2fe48ece18ef18bf2bb857385885b19f37819b6caa78fe1cb116a86b0"
     },
     {
       "bytes": 64,
@@ -1075,16 +1075,28 @@
       "sha256": "d067d17d0a64fd00cb616d227c1d8e2ee685d1165cb334cfac5b62346489efe9"
     },
     {
+      "bytes": 5962,
+      "mode": "0644",
+      "path": "src/sixsentences_server/chat/stages/opening.py",
+      "sha256": "837b01dc50de7faa27c9b4951b0a1561e55dc29c44ee07db20e30c3136a7ae46"
+    },
+    {
+      "bytes": 8189,
+      "mode": "0644",
+      "path": "src/sixsentences_server/chat/stages/planning.py",
+      "sha256": "a4c398f6039fc20474cfca28499d3d4abbe5e1ce16bf0543c700ee0477813c14"
+    },
+    {
       "bytes": 4850,
       "mode": "0644",
       "path": "src/sixsentences_server/chat/stages/request.py",
       "sha256": "418ac2e212c4b6996c6b5e1f379ed842e80a53e4ba1e06b5d60051e461102aab"
     },
     {
-      "bytes": 2427,
+      "bytes": 3394,
       "mode": "0644",
       "path": "src/sixsentences_server/chat/stages/state.py",
-      "sha256": "45613a1985132d05ba5db3cf4c6644321d81d081472675202cbaeb8c2b574cb4"
+      "sha256": "7aa9fd53b0534473a947cdfe1ee0504083d61e7fd24c0b873d678b778badc080"
     },
     {
       "bytes": 31776,
@@ -2599,10 +2611,10 @@
       "sha256": "b2504d078b32a692303f3a2166e84a20b5244ee54c648c4c73d4d905d6f988d6"
     },
     {
-      "bytes": 184219,
+      "bytes": 184289,
       "mode": "0644",
       "path": "tests/test_ask_and_tools.py",
-      "sha256": "ce6a97a0e561b5c538be954a3a50f8f4bd8ec1feec051bb0a85a896dd5004ee0"
+      "sha256": "5b70dd0b29fce031edf7520b91d8b9be2fafbf1455ad088164c46bfab8bcb1a2"
     },
     {
       "bytes": 11887,
@@ -3673,10 +3685,10 @@
       "sha256": "d731c1f2363fa9fb7f53ba0e69149cf2674946e6772723c87ca0243f31b498fb"
     },
     {
-      "bytes": 9464,
+      "bytes": 9575,
       "mode": "0644",
       "path": "tests/test_web_metadata_evidence.py",
-      "sha256": "640fac33930a72f168ab0124d1dad076167b0443a6d308e9560e02fac4e8a390"
+      "sha256": "86f784243af5fbc4bb39c748387af5fbd8882ca267d303a051b3713ddc231dbb"
     },
     {
       "bytes": 8264,
