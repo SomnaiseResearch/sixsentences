@@ -8,6 +8,7 @@ import pytest
 
 from sixsentences_server.chat import answer as chat_answer
 from sixsentences_server.chat.sources import web_pages as chat_sources_web_pages
+from sixsentences_server.chat.stages import planning as chat_stages_planning
 from sixsentences_server.chat.tools import execution as chat_tools_execution
 from sixsentences_server.chat.tools import quick_research as chat_tools_quick_research
 from sixsentences_server.chat.tools import steps as chat_tools_steps
@@ -86,7 +87,9 @@ def test_answer_hydrates_exact_search_hits_through_existing_reader_before_synthe
     get_settings.cache_clear()
     if legacy_tools:
         monkeypatch.setattr(
-            chat_answer, "_run_quick_answer_research_agent", lambda *a, **k: (set(), None)
+            chat_stages_planning,
+            "_run_quick_answer_research_agent",
+            lambda *a, **k: (set(), None),
         )
     dispatched: list[tuple[str, str]] = []
     fetched: list[str] = []

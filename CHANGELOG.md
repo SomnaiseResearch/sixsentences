@@ -323,6 +323,19 @@ equivalents for Python package metadata.
 
 ### Changed
 
+- Moved the phase before the tool loop out of `answer_question`. `stages/opening.py`
+  attributes the turn's model spend, stores and publishes the user message, returns the
+  conversation history and reads the URLs the user shared; `stages/planning.py` settles
+  the tool call limits in the frozen `ToolPlan`, runs the research agent ahead of the
+  rounds and counts the rounds left. What the tool rounds accumulate (steps, found works,
+  the narrowing tool menu, the web search budget and the decisions already made) now
+  lives in `ToolLoopState`, the only mutable stage state; the loop reads and updates it
+  there. Behaviour is unchanged: each moved statement equals its original apart from
+  reading request, context, state and plan values as attributes, which a check of their
+  syntax trees confirms, and the seven statements that only initialised the loop's values
+  became the construction of `ToolLoopState` and its defaults. `answer.py` shrinks from
+  1,789 to 1,555 lines. Tests patch `_run_quick_answer_research_agent` in
+  `chat.stages.planning` and `_execute_tool_live` also in `chat.stages.opening`.
 - Moved the setup of a chat turn out of `answer_question` into the `chat/stages`
   package. `stages/request.py` checks the call's arguments and settles their defaults
   into the `TurnRequest`; `stages/context.py` gathers the marked passage, the works and
