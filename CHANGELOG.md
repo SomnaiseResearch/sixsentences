@@ -323,6 +323,19 @@ equivalents for Python package metadata.
 
 ### Changed
 
+- Moved the remaining 13 tool handlers that end a round out of the tool loop of
+  `answer_question` and into `ROUND_HANDLERS`: paper handlers (read, cite, show, save
+  and compare papers) in `stages/handlers/papers.py`, evidence handlers (claim checks,
+  passage and Library searches, recalled searches) in `stages/handlers/evidence.py` and
+  output handlers (exports, evidence tables, translations, charts) in
+  `stages/handlers/outputs.py`. Behaviour is unchanged: each handler body equals its
+  former block apart from reading the round's values as attributes and returning
+  `NEXT_ROUND`, `STOP_ROUNDS` where the block continued or stopped, which a check of their
+  syntax trees confirms; the 13 blocks stood directly after the dispatch, every one ended
+  the round, and only the web reads and searches that continue into the shared retrieval
+  code remain in the loop. `answer.py` shrinks from 1,275 to 832 lines. Tests patch
+  `works_for_run` in the paper and output handler modules and `_show_paper_step` also in
+  `chat.stages.handlers.papers`.
 - Moved the first six tool handlers out of the tool loop of `answer_question`: table
   edits and PDF comments (`stages/handlers/edits.py`), follow-up choices, systematic
   search proposals, workspace destinations and clarification forms

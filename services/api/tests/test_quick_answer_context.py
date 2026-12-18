@@ -235,7 +235,11 @@ def test_exact_follow_up_reuses_stopped_turn_and_keeps_reader_and_table_assets(
             {"reader": result},
         )
 
-    monkeypatch.setattr("sixsentences_server.chat.answer._show_paper_step", show_paper)
+    for patch_target in (
+        "sixsentences_server.chat.answer._show_paper_step",
+        "sixsentences_server.chat.stages.handlers.papers._show_paper_step",
+    ):
+        monkeypatch.setattr(patch_target, show_paper)
     monkeypatch.setattr(
         "sixsentences_server.chat.tools.execution._execute_tool",
         lambda *_args, **_kwargs: pytest.fail("no duplicate external search was expected"),
