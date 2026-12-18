@@ -41,19 +41,32 @@ class TurnRequest:
 
 @dataclass(frozen=True)
 class TurnContext:
-    """What the setup of a turn derived from its request and run, read by later stages."""
+    """What the setup of a turn derived from its request and run, read by later stages.
 
-    works: list[WorkRecord]
-    history: str
+    None of these values changes after the setup; the tool menu, which the tool rounds
+    narrow, is kept apart.
+    """
+
     selection_note: str
-    doc_context: list[tuple[str, int, str, list[str], int | None]]
-    evidence_docs: dict[str, tuple[int, list[str]]]
-    editable_resources: dict[str, list[dict[str, Any]]]
+    selection_payload: dict[str, Any] | None
+    routing_note: str
     discovery_request: str
     resolved_topic: str
-    discovery_constraints: PaperDiscoveryConstraints
-    coverage_research_receipts: list[ToolStep]
+    works: list[WorkRecord]
+    doc_context: list[tuple[str, int, str, list[str], int | None]]
+    evidence_docs: dict[str, tuple[int, list[str]]]
+    stored_doc_work_ids: list[str]
+    editable_resources: dict[str, list[dict[str, Any]]]
     existing_table_read_request: bool
+    explicit_table_mutation: bool
+    explicit_annotation_mutation: bool
     new_evidence_table_requested: bool
+    workspace_action_request: str | None
+    workspace_action_types: set[str]
+    library_inventory_request: bool
+    discovery_constraints: PaperDiscoveryConstraints
     explicit_paper_discovery: bool
-    evidence_request: bool
+    explicit_web_research: bool
+    agentic_paper_discovery: bool
+    substantive_research_refinement: bool
+    coverage_research_receipts: list[ToolStep]

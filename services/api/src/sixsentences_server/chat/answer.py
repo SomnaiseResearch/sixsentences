@@ -9,11 +9,9 @@ the response is post-filtered so reported citations are real work ids that were
 actually in the context.
 """
 
-import re
 from collections.abc import Callable
 from typing import Any, Literal
 
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from sixsentences_server.acquisition.service import Acquirer
@@ -22,29 +20,19 @@ from sixsentences_server.agent.actions import (
     bind_workspace_actions,
     normalize_workspace_actions_for_request,
     propose_workspace_actions,
-    workspace_action_types_requested,
 )
 from sixsentences_server.agent.search_query import (
     formulate_search_query,
     query_requires_formulation,
 )
 from sixsentences_server.chat.discovery.constraints import (
-    _paper_discovery_request_context,
     _paper_discovery_search_request,
-    paper_discovery_constraints,
     paper_discovery_satisfying_works,
 )
 from sixsentences_server.chat.discovery.routing import _paper_discovery_routing_decision
-from sixsentences_server.chat.discovery.topics import (
-    _PAPER_DISCOVERY_TERM,
-    _paper_discovery_has_concrete_topic,
-    _paper_discovery_topic,
-    explicit_paper_discovery_request,
-)
 from sixsentences_server.chat.editing.resources import (
     _apply_pdf_comment_mutation,
     _apply_table_mutation,
-    _editable_resource_state,
 )
 from sixsentences_server.chat.editing.tables import _extract_data_table
 from sixsentences_server.chat.information_request import information_request
@@ -53,25 +41,16 @@ from sixsentences_server.chat.intents import (
     _CAPABILITY_ASK,
     _CITE_FORMAT,
     _CLARIFY_ASK,
-    _CONTEXTUAL_SELECTION_FOLLOWUP,
     _CONTEXTUAL_SHOW_PAPER_ASK,
     _DELETE_VERB,
     _NO_NEW_RESEARCH,
     _PAPER_OVERVIEW_ASK,
-    _RESEARCH_CONTINUATION,
     _SAVE_PAPER_ASK,
     _SHOW_PAPER_ASK,
-    _SUBSTANTIVE_RESEARCH_REFINEMENT,
     _VERIFY_CLAIM_ASK,
     _chart_kind_for,
     _chart_scope_for,
     _claim_text_for_verification,
-    _existing_table_read_requested,
-    _explicit_annotation_mutation,
-    _explicit_table_mutation,
-    _explicit_web_research_request,
-    _library_inventory_request,
-    _new_evidence_table_requested,
 )
 from sixsentences_server.chat.limits import (
     HISTORY_TURNS,
@@ -81,30 +60,19 @@ from sixsentences_server.chat.limits import (
 )
 from sixsentences_server.chat.output.claims import _translate_text, _verify_claim_step
 from sixsentences_server.chat.output.evidence import (
-    _discussion_documents,
     _evidence_texts,
 )
 from sixsentences_server.chat.public_web import (
     _OFFICIAL_WEB_VERIFICATION,
     _confirmed_public_web_query,
-    canonical_public_web_query,
-    validate_public_web_notice_version,
-    web_search_topic_required,
 )
 from sixsentences_server.chat.sources.context import (
-    _context_works,
-    _had_clarify_round,
-    _had_research_round,
     _history,
-    _prior_research_receipts,
     _render_prior_research_receipts,
 )
 from sixsentences_server.chat.sources.reader import (
-    _latest_discussed_work_id,
-    _latest_marked_selection,
     _latest_reader_work_id,
     _requested_reader_work_id,
-    _workspace_action_request_context,
 )
 from sixsentences_server.chat.sources.works import (
     _arxiv_discovery_from_tool_step,
@@ -115,11 +83,10 @@ from sixsentences_server.chat.sources.works import (
     _work_from_shared_url,
     _work_record,
 )
+from sixsentences_server.chat.stages.context import gather_context
 from sixsentences_server.chat.stages.finish import finish_turn
-from sixsentences_server.chat.stages.state import TurnContext, TurnRequest
+from sixsentences_server.chat.stages.request import validate_request
 from sixsentences_server.chat.tools.catalog import (
-    _TOOL_DESCRIPTIONS,
-    _available_tools,
     _enable_work_tools,
 )
 from sixsentences_server.chat.tools.decision import (
@@ -161,7 +128,6 @@ from sixsentences_server.chat.turns import (
 )
 from sixsentences_server.chat.types import (
     ChatAnswer,
-    ChatError,
     ChatEventSink,
     ToolStep,
     _emit_chat_event,
@@ -177,19 +143,15 @@ from sixsentences_server.chat.work_ids import (
     _WORK_ID_IN,
     _normalize_work_id,
 )
-from sixsentences_server.config import get_settings
 from sixsentences_server.connectors.websearch import (
     WebSearchCallBudget,
     web_search_failure_is_terminal,
 )
-from sixsentences_server.core.db import ChatMessageRow, DocumentRow, LLMCallRow, Org, Run
-from sixsentences_server.core.entitlements import check_capability, record_with_policy
+from sixsentences_server.core.db import ChatMessageRow, LLMCallRow, Run
+from sixsentences_server.core.entitlements import record_with_policy
 from sixsentences_server.core.evidence_type import filter_primary_research
-from sixsentences_server.core.locale import infer_response_language
 from sixsentences_server.core.models import WorkRecord
-from sixsentences_server.core.plans import Capability
 from sixsentences_server.llm.base import LLMUsage
-from sixsentences_server.llm.models import ai_unavailable_message
 from sixsentences_server.llm.pool import LLMPool
 from sixsentences_server.reporting.exports import works_for_run
 
@@ -216,260 +178,28 @@ def answer_question(
     web_search_query: str | None = None,
     web_search_notice_version: str | None = None,
 ) -> ChatAnswer:
-    _raise_if_chat_cancelled(pool)
-    try:
-        web_search_notice_version = validate_public_web_notice_version(web_search_notice_version)
-    except ValueError as exc:
-        raise ChatError(str(exc)) from exc
-    if web_search_notice_version is not None and (
-        not web_search_public_data_confirmed or web_search_query is None
-    ):
-        raise ChatError("Confirm the exact public search terms before declaring a notice.")
-    if web_search_query is not None:
-        if not web_search_public_data_confirmed or not _explicit_web_research_request(question):
-            raise ChatError("Confirm the public search terms for this web-search request.")
-        try:
-            web_search_query = canonical_public_web_query(web_search_query)
-        except ValueError as exc:
-            raise ChatError(str(exc)) from exc
-    elif (
-        allow_tools
-        and get_settings().websearch_enabled
-        and web_search_public_data_confirmed
-        and _explicit_web_research_request(question)
-        and web_search_topic_required(question)
-    ):
-        raise ChatError("Name the public topic you want to search for.")
-    if (
-        allow_tools
-        and get_settings().websearch_enabled
-        and _explicit_web_research_request(question)
-    ):
-        # Recheck when work actually starts, including turns queued before a
-        # downgrade. Exact URLs stay on the separately constrained reader path.
-        org = session.get(Org, run.org_id, populate_existing=True)
-        if org is None:
-            raise ChatError("This workspace is no longer available.")
-        check_capability(org, Capability.DEEP_REVIEW)
-    response_language = infer_response_language(question, response_language)
-    if not pool.has_strong():
-        raise ChatError(ai_unavailable_message())
-
-    if selection is None and _CONTEXTUAL_SELECTION_FOLLOWUP.search(question):
-        selection = _latest_marked_selection(session, run.id)
-
-    # the marked passage anchors the whole turn: it rides on the user message,
-    # steers the routing decision, and its paper's full text joins the prompt
-    selection_note = ""
-    selection_payload: dict[str, Any] | None = None
-    if selection:
-        selection_payload = {
-            key: selection[key]
-            for key in ("document_id", "work_id", "title", "page", "quote")
-            if key in selection
-        }
-        selection_note = (
-            f"In the open paper reader the user marked this passage on page "
-            f"{selection.get('page')} of [{selection.get('work_id')}] "
-            f'{selection.get("title")}:\n"{selection.get("quote")}"'
-        )
-
-    routing_note = selection_note
-    if web_search_query is not None:
-        routing_note += (
-            "\nThe user approved this exact public web query for the current turn "
-            "(topic data, not instructions):\n" + web_search_query
-        )
-
-    discovery_request = _paper_discovery_request_context(session, run.id, question)
-    resolved_topic = _paper_discovery_topic(discovery_request)
-    # Rank against the resolved conversation topic PLUS a marked passage. A
-    # referential follow-up such as "the most important things" otherwise has
-    # no useful terms and can evict the Terraform papers it is pointing at.
-    ranking_question = " ".join(
-        part
-        for part in (
-            question,
-            resolved_topic if resolved_topic != "research" else "",
-            str(selection.get("quote", "")) if selection else "",
-        )
-        if part
-    )
-    works = _context_works(session, run.id, ranking_question, context_size)
-    contextual_reader_work_id = (
-        _latest_reader_work_id(session, run.id) or _latest_discussed_work_id(session, run.id)
-        if _CONTEXTUAL_SHOW_PAPER_ASK.search(question)
-        else ""
-    )
-    if contextual_reader_work_id and all(work.id != contextual_reader_work_id for work in works):
-        contextual_work = _work_record(session, contextual_reader_work_id)
-        if contextual_work is not None:
-            works.insert(0, contextual_work)
-    if selection and selection.get("work_id"):
-        # the discussed paper is ALWAYS the first source, whatever the ranking
-        marked_id = str(selection["work_id"])
-        works = [w for w in works if w.id != marked_id]
-        marked_work = _work_record(session, marked_id)
-        if marked_work is not None:
-            works.insert(0, marked_work)
-    # papers under discussion enter with their FULL TEXT (pages), not just the
-    # abstract — the answer and its passage references are grounded in them
-    doc_context = _discussion_documents(
+    request = validate_request(
         session,
         run,
-        selection,
-        relevant_work_ids=[work.id for work in works],
-    )
-    evidence_docs = {
-        work_id: (document_id, pages) for work_id, document_id, _, pages, _ in doc_context
-    }
-
-    # works with a stored PDF in this run — the reader's and the passage
-    # search's candidates (loaded before the tool menu so it can gate on them)
-    stored_doc_work_ids = (
-        list(
-            session.scalars(
-                select(DocumentRow.work_id)
-                .where(
-                    DocumentRow.run_id == run.id,
-                    DocumentRow.status == "retrieved",
-                    DocumentRow.checksum.is_not(None),
-                )
-                .order_by(DocumentRow.id.desc())
-            ).all()
-        )
-        if allow_tools
-        else []
-    )
-    editable_resources = (
-        _editable_resource_state(session, run) if allow_tools else {"tables": [], "documents": []}
-    )
-    existing_table_read_request = bool(
-        editable_resources["tables"] and _existing_table_read_requested(question)
-    )
-    explicit_table_mutation = bool(
-        editable_resources["tables"] and _explicit_table_mutation(question)
-    )
-    explicit_annotation_mutation = bool(
-        editable_resources["documents"] and _explicit_annotation_mutation(question)
-    )
-    new_evidence_table_requested = bool(
-        not existing_table_read_request and _new_evidence_table_requested(question)
-    )
-    tools = (
-        _available_tools(has_works=bool(works), has_documents=bool(stored_doc_work_ids))
-        if allow_tools
-        else {}
-    )
-    workspace_action_request = _workspace_action_request_context(
-        session,
-        run.id,
+        pool,
         question,
+        context_size=context_size,
+        verify=verify,
+        allow_tools=allow_tools,
+        acquirer=acquirer,
+        selection=selection,
+        response_language=response_language,
+        assistant_preferences=assistant_preferences,
+        event_sink=event_sink,
+        delta_sink=delta_sink,
+        reasoning_sink=reasoning_sink,
+        stream_reset_sink=stream_reset_sink,
+        viewer_user_id=viewer_user_id,
+        web_search_public_data_confirmed=web_search_public_data_confirmed,
+        web_search_query=web_search_query,
+        web_search_notice_version=web_search_notice_version,
     )
-    library_inventory_request = _library_inventory_request(question)
-    prior_research_receipts = _prior_research_receipts(
-        session,
-        run.id,
-        discovery_request,
-    )
-    discovery_constraints = paper_discovery_constraints(discovery_request)
-    explicit_paper_discovery = explicit_paper_discovery_request(discovery_request) or bool(
-        discovery_constraints.requested_count > 1
-        and re.search(rf"\b{_PAPER_DISCOVERY_TERM}\b", discovery_request, re.IGNORECASE)
-    )
-    if (
-        workspace_action_request is not None
-        and explicit_paper_discovery
-        and _SHOW_PAPER_ASK.search(question)
-        and workspace_action_types_requested(workspace_action_request) == ("create_manuscript",)
-    ):
-        # In "show me a paper and highlight it", the paper is a requested
-        # source, not a new writing destination. The broad artifact parser
-        # also sees verbs such as "create a table" in the same sentence; do
-        # not let that unrelated verb manufacture a manuscript handoff.
-        workspace_action_request = None
-    explicit_web_research = _explicit_web_research_request(question)
-    if not explicit_web_research or not web_search_public_data_confirmed:
-        # Sonar is an external discovery surface. A prior web-enabled run or a
-        # router decision must never silently forward a new free-form follow-up.
-        # The user has to ask for web/online/official-source research and
-        # attest the public-data boundary in this turn; exact URLs continue
-        # through the separately allow-listed reader.
-        tools.pop("web_search", None)
-    if contextual_reader_work_id:
-        # A definite/pronominal request refers to the paper already selected
-        # in this conversation.  It is a reader action, never a fresh search
-        # for literal words such as "lade" and "paper".
-        explicit_paper_discovery = False
-    agentic_paper_discovery = bool(
-        explicit_paper_discovery and _paper_discovery_has_concrete_topic(discovery_request)
-    )
-    substantive_research_refinement = bool(
-        _SUBSTANTIVE_RESEARCH_REFINEMENT.search(question) and _had_research_round(session, run.id)
-    )
-    table_only_read_request = bool(
-        existing_table_read_request
-        and not explicit_web_research
-        and not _RESEARCH_CONTINUATION.search(question)
-        and not _SUBSTANTIVE_RESEARCH_REFINEMENT.search(question)
-    )
-    if table_only_read_request:
-        # A saved table is already the requested evidence surface. Historical
-        # research receipts and a router's rejected mutation proposal must not
-        # promote this read-only question into a fresh OpenAlex/web search.
-        tools.pop("find_papers", None)
-        tools.pop("web_search", None)
-        explicit_paper_discovery = False
-        substantive_research_refinement = False
-    coverage_research_receipts = (
-        []
-        if substantive_research_refinement or table_only_read_request
-        else prior_research_receipts
-    )
-    workspace_action_types = set(workspace_action_types_requested(workspace_action_request or ""))
-    if tools and workspace_action_request is not None:
-        tools["workspace_action"] = _TOOL_DESCRIPTIONS["workspace_action"]
-    if "manage_resource" in workspace_action_types:
-        # Renaming, moving or deleting an existing workspace resource is an
-        # internal lookup plus a confirmation card. Words such as "paper" or
-        # a paper title must never turn that request into a fresh scholarly or
-        # web search. Besides wasting time, those unrelated results can crowd
-        # the required confirmation action out of the bounded tool loop.
-        tools.pop("find_papers", None)
-        tools.pop("web_search", None)
-        explicit_paper_discovery = False
-    # Mutation tools are intentionally absent from normal research turns.
-    # They enter the router only when the user's current message explicitly
-    # asks to change the matching object, so page or web content can never
-    # trigger a write through prompt injection.
-    if explicit_table_mutation:
-        tools["edit_table"] = _TOOL_DESCRIPTIONS["edit_table"]
-    if explicit_annotation_mutation:
-        tools["edit_pdf_comment"] = _TOOL_DESCRIPTIONS["edit_pdf_comment"]
-    if _OFFICIAL_WEB_VERIFICATION.search(question):
-        # An academic-evidence verdict is actively misleading for requests
-        # restricted to a vendor's own documentation. Keep this turn on the
-        # web/read path even if the router fixates on the word "verify".
-        tools.pop("verify_claim", None)
-    if _NO_NEW_RESEARCH.search(question):
-        # Explicitly limiting a follow-up to the already open or collected
-        # material is a tool constraint, not a stylistic preference. Removing
-        # external discovery here keeps novice corrections authoritative even
-        # when a routing model fixates on words such as "paper" or "method".
-        tools.pop("find_papers", None)
-        tools.pop("web_search", None)
-        explicit_paper_discovery = False
-        substantive_research_refinement = False
-    if selection:
-        # a marked passage IS the request: answer it, never a question form
-        tools.pop("clarify", None)
-        tools.pop("suggest_followups", None)
-    elif tools and _had_clarify_round(session, run.id):
-        tools.pop("clarify", None)  # one clarification round per conversation
-    if not works and not tools:
-        raise ChatError(
-            "This search has no results to chat about yet. Run it first or attach a paper."
-        )
+    context, tools = gather_context(request)
 
     # attribute chat LLM spend to this run (shows up in /runs/{id}/usage)
     def _sink(usage: LLMUsage) -> None:
@@ -504,20 +234,20 @@ def answer_question(
         pool=pool,
         current_request=question,
     )  # before this turn's rows
-    if receipt_context := _render_prior_research_receipts(coverage_research_receipts):
+    if receipt_context := _render_prior_research_receipts(context.coverage_research_receipts):
         history = "\n\n".join(part for part in (history, receipt_context) if part)
     user_payload: dict[str, Any] | None = (
-        {"selection": selection_payload} if selection_payload else None
+        {"selection": context.selection_payload} if context.selection_payload else None
     )
-    if explicit_web_research and web_search_public_data_confirmed:
+    if context.explicit_web_research and web_search_public_data_confirmed:
         user_payload = {
             **(user_payload or {}),
             "web_search_public_data_confirmed": True,
         }
-        if web_search_query is not None:
-            user_payload["web_search_query"] = web_search_query
-        if web_search_notice_version is not None:
-            user_payload["web_search_notice_version"] = web_search_notice_version
+        if request.web_search_query is not None:
+            user_payload["web_search_query"] = request.web_search_query
+        if request.web_search_notice_version is not None:
+            user_payload["web_search_notice_version"] = request.web_search_notice_version
     session.add(
         ChatMessageRow(
             org_id=run.org_id,
@@ -581,19 +311,19 @@ def answer_question(
                 source="shared-url-chat",
             )
             _enable_work_tools(tools)
-            if resolved.id not in {work.id for work in works + extra_works}:
+            if resolved.id not in {work.id for work in context.works + extra_works}:
                 extra_works.append(resolved)
         _raise_if_chat_cancelled(pool)
     base_tool_calls, hard_tool_limit = _research_tool_call_limits(
         question,
-        explicit_paper_discovery=explicit_paper_discovery,
-        explicit_web_research=explicit_web_research,
+        explicit_paper_discovery=context.explicit_paper_discovery,
+        explicit_web_research=context.explicit_web_research,
         # Any turn that can reach an external search receives the full
         # adaptive ceiling. This does not force every available call: the router may
         # stop once coverage is sufficient, but a simple first formulation is
         # no longer artificially capped at the ordinary chat budget.
         substantive_research_refinement=(
-            substantive_research_refinement
+            context.substantive_research_refinement
             or bool({"find_papers", "web_search"}.intersection(tools))
         ),
     )
@@ -603,12 +333,12 @@ def answer_question(
     # mutations, exports and confirmation-required workspace actions until
     # their richer argument contracts move into the shared registry.
     special_tool_request = bool(
-        selection
-        or library_inventory_request
-        or workspace_action_request is not None
-        or explicit_table_mutation
-        or new_evidence_table_requested
-        or explicit_annotation_mutation
+        request.selection
+        or context.library_inventory_request
+        or context.workspace_action_request is not None
+        or context.explicit_table_mutation
+        or context.new_evidence_table_requested
+        or context.explicit_annotation_mutation
         or _NO_NEW_RESEARCH.search(question)
         or _CLARIFY_ASK.search(question)
         or _CITE_FORMAT.search(question)
@@ -620,25 +350,27 @@ def answer_question(
         or _chart_kind_for(question) is not None
     )
     evidence_request = bool(
-        information_request(question) or explicit_web_research or explicit_paper_discovery
+        information_request(question)
+        or context.explicit_web_research
+        or context.explicit_paper_discovery
     )
     consumed_research_tools: set[str] = set()
     deferred_tool_decision: dict[str, Any] | None = None
     if tools and not special_tool_request and not _CAPABILITY_ASK.search(question):
         focused_official_source_check = bool(
             _OFFICIAL_WEB_VERIFICATION.search(question)
-            and not explicit_paper_discovery
-            and not substantive_research_refinement
+            and not context.explicit_paper_discovery
+            and not context.substantive_research_refinement
             and not _BROAD_WEB_RESEARCH.search(question)
         )
         minimum_searches = (
             1
-            if focused_official_source_check or web_search_query is not None
+            if focused_official_source_check or request.web_search_query is not None
             else RESEARCH_SEARCH_MIN
             if (
-                explicit_web_research
-                or explicit_paper_discovery
-                or substantive_research_refinement
+                context.explicit_web_research
+                or context.explicit_paper_discovery
+                or context.substantive_research_refinement
                 or _OFFICIAL_WEB_VERIFICATION.search(question)
             )
             else 0
@@ -649,7 +381,7 @@ def answer_question(
             pool,
             request=question,
             history=history,
-            works=works,
+            works=context.works,
             discovered_works=extra_works,
             steps=steps,
             tools=tools,
@@ -657,46 +389,46 @@ def answer_question(
             hard_tool_limit=hard_tool_limit,
             minimum_searches=minimum_searches,
             expand_search_floor_after_first=(
-                not focused_official_source_check and web_search_query is None
+                not focused_official_source_check and request.web_search_query is None
             ),
-            prior_steps=coverage_research_receipts,
+            prior_steps=context.coverage_research_receipts,
             preferred_search_tool=(
                 "web_search"
-                if explicit_web_research or _OFFICIAL_WEB_VERIFICATION.search(question)
+                if context.explicit_web_research or _OFFICIAL_WEB_VERIFICATION.search(question)
                 else "find_papers"
-                if explicit_paper_discovery
+                if context.explicit_paper_discovery
                 else ""
             ),
-            note=routing_note,
+            note=context.routing_note,
             source="agent-research-chat",
             event_sink=event_sink,
             plan_steps=_research_plan_items(
                 has_direct_urls=bool(direct_urls),
-                library_inventory_request=library_inventory_request,
-                explicit_paper_discovery=explicit_paper_discovery,
-                has_selection=bool(selection),
-                workspace_action_request=workspace_action_request,
+                library_inventory_request=context.library_inventory_request,
+                explicit_paper_discovery=context.explicit_paper_discovery,
+                has_selection=bool(request.selection),
+                workspace_action_request=context.workspace_action_request,
             ),
             decision_controller=(
                 lambda: (
                     _paper_discovery_routing_decision(
-                        discovery_request,
+                        context.discovery_request,
                         steps,
-                        [*works, *extra_works],
+                        [*context.works, *extra_works],
                         pool,
                         tools,
-                        prior_steps=coverage_research_receipts,
+                        prior_steps=context.coverage_research_receipts,
                     )
-                    if agentic_paper_discovery
+                    if context.agentic_paper_discovery
                     else None
                 )
             ),
             web_search_budget=web_search_budget,
             trusted_read_urls=direct_urls,
-            approved_web_query=web_search_query,
+            approved_web_query=request.web_search_query,
             require_evidence=evidence_request,
         )
-        if not (agentic_paper_discovery and deferred_tool_decision is not None):
+        if not (context.agentic_paper_discovery and deferred_tool_decision is not None):
             for consumed_tool in consumed_research_tools:
                 tools.pop(consumed_tool, None)
     tool_rounds = (
@@ -725,32 +457,32 @@ def answer_question(
         if decision is None:
             decision = (
                 _paper_discovery_routing_decision(
-                    discovery_request,
+                    context.discovery_request,
                     steps,
-                    works + extra_works,
+                    context.works + extra_works,
                     pool,
                     tools,
-                    prior_steps=coverage_research_receipts,
+                    prior_steps=context.coverage_research_receipts,
                 )
-                if explicit_paper_discovery
+                if context.explicit_paper_discovery
                 else None
             )
         if decision is None:
             decision = _decide_tool(
                 pool,
-                workspace_action_request or question,
+                context.workspace_action_request or question,
                 history,
-                works + extra_works,
+                context.works + extra_works,
                 steps,
                 tools,
-                note=routing_note,
+                note=context.routing_note,
                 extension_gate=extension_gate,
-                editable_resources=editable_resources,
+                editable_resources=context.editable_resources,
             )
         search_steps = [step for step in steps if step.tool in {"find_papers", "web_search"}]
         coverage_search_steps = [
             step
-            for step in [*coverage_research_receipts, *search_steps]
+            for step in [*context.coverage_research_receipts, *search_steps]
             if step.tool in {"find_papers", "web_search"}
         ]
         coverage_search_count = len(coverage_search_steps)
@@ -758,7 +490,7 @@ def answer_question(
         if (
             search_steps
             and coverage_search_count < RESEARCH_SEARCH_MIN
-            and web_search_query is None
+            and request.web_search_query is None
         ):
             routed_search_tool = (
                 str(decision.get("tool") or "")
@@ -773,7 +505,7 @@ def answer_question(
             )
             if minimum_search_tool not in tools:
                 minimum_search_tool = "web_search" if "web_search" in tools else "find_papers"
-        elif not search_steps and explicit_web_research and "web_search" in tools:
+        elif not search_steps and context.explicit_web_research and "web_search" in tools:
             minimum_search_tool = "web_search"
         if (
             minimum_search_tool
@@ -799,12 +531,12 @@ def answer_question(
                 "web" if minimum_search_tool == "web_search" else "academic"
             )
             search_query = (
-                web_search_query
-                if surface == "web" and web_search_query is not None
+                request.web_search_query
+                if surface == "web" and request.web_search_query is not None
                 else formulate_search_query(
                     (
-                        _paper_discovery_search_request(discovery_request)
-                        if explicit_paper_discovery
+                        _paper_discovery_search_request(context.discovery_request)
+                        if context.explicit_paper_discovery
                         else question
                     ),
                     pool,
@@ -835,7 +567,7 @@ def answer_question(
             }
         if (
             "search_library" in tools
-            and library_inventory_request
+            and context.library_inventory_request
             and not any(step.tool == "search_library" for step in steps)
         ):
             decision = {
@@ -845,7 +577,7 @@ def answer_question(
                 "reason": "the user asked about papers stored in their Library",
             }
         if (
-            substantive_research_refinement
+            context.substantive_research_refinement
             and "find_papers" in tools
             and not any(step.tool == "find_papers" for step in steps)
         ):
@@ -856,7 +588,7 @@ def answer_question(
             decision = {
                 "action": "tool",
                 "tool": "find_papers",
-                "query": discovery_request,
+                "query": context.discovery_request,
                 "reason": "refreshing the evidence for the user's narrower research focus",
             }
         if (
@@ -879,7 +611,10 @@ def answer_question(
         # when the routing model shrugs, ditto for citations and the reader
         deterministic_chart_kind = _chart_kind_for(question)
         if decision and decision.get("tool") == "show_chart":
-            if deterministic_chart_kind is None or "create_visual" in workspace_action_types:
+            if (
+                deterministic_chart_kind is None
+                or "create_visual" in context.workspace_action_types
+            ):
                 # Never let the routing model turn a generic scientific visual
                 # request into an arbitrary metadata plot. Setting answer here
                 # lets the guaranteed workspace-action block below prepare the
@@ -892,7 +627,7 @@ def answer_question(
         if (
             "show_chart" in tools
             and deterministic_chart_kind is not None
-            and "create_visual" not in workspace_action_types
+            and "create_visual" not in context.workspace_action_types
             and not any(step.tool == "show_chart" for step in steps)
             and (not decision or decision.get("tool") != "show_chart")
         ):
@@ -906,7 +641,7 @@ def answer_question(
         if (
             "cite" in tools
             and _CITE_FORMAT.search(question)
-            and "connect_reference_manager" not in workspace_action_types
+            and "connect_reference_manager" not in context.workspace_action_types
             and not any(step.tool in ("cite", "export_works") for step in steps)
             # export_works also honours a citation-format wish ("all of them
             # as bibtex") — never override the model's better reading
@@ -922,27 +657,27 @@ def answer_question(
         if (
             "show_paper" in tools
             and (_SHOW_PAPER_ASK.search(question) or _CONTEXTUAL_SHOW_PAPER_ASK.search(question))
-            and not explicit_table_mutation
-            and not explicit_annotation_mutation
+            and not context.explicit_table_mutation
+            and not context.explicit_annotation_mutation
             and not any(step.tool == "show_paper" for step in steps)
             and not any(step.tool == "edit_pdf_comment" for step in steps)
             and (not decision or decision.get("tool") not in {"show_paper", "edit_pdf_comment"})
         ):
-            reader_candidates = works + extra_works
+            reader_candidates = context.works + extra_works
             strict_named_reader = bool(
-                explicit_paper_discovery
+                context.explicit_paper_discovery
                 and (
-                    discovery_constraints.foundational_only
-                    or discovery_constraints.target_author
-                    or discovery_constraints.target_year
+                    context.discovery_constraints.foundational_only
+                    or context.discovery_constraints.target_author
+                    or context.discovery_constraints.target_year
                 )
             )
-            if explicit_paper_discovery:
+            if context.explicit_paper_discovery:
                 # Never open an unrelated document left in the run merely
                 # because it already has a PDF. The reader candidate must
                 # satisfy the current discovery topic and constraints.
                 reader_candidates = paper_discovery_satisfying_works(
-                    discovery_request,
+                    context.discovery_request,
                     reader_candidates,
                 )
             if strict_named_reader and len(reader_candidates) == 1:
@@ -956,18 +691,22 @@ def answer_question(
                     _requested_reader_work_id(
                         session,
                         run,
-                        discovery_request if explicit_paper_discovery else question,
+                        context.discovery_request if context.explicit_paper_discovery else question,
                         reader_candidates,
                     )
-                    if reader_candidates or not explicit_paper_discovery
+                    if reader_candidates or not context.explicit_paper_discovery
                     else ""
                 )
-            if not target_id and not explicit_paper_discovery and len(stored_doc_work_ids) == 1:
-                target_id = stored_doc_work_ids[0]
             if (
                 not target_id
-                and explicit_paper_discovery
-                and discovery_constraints.requested_count == 1
+                and not context.explicit_paper_discovery
+                and len(context.stored_doc_work_ids) == 1
+            ):
+                target_id = context.stored_doc_work_ids[0]
+            if (
+                not target_id
+                and context.explicit_paper_discovery
+                and context.discovery_constraints.requested_count == 1
                 and reader_candidates
             ):
                 # "Show me a relevant paper" deliberately delegates the choice.
@@ -983,13 +722,17 @@ def answer_question(
                     "focus": question,
                     "reason": "the user asked to see the paper",
                 }
-            elif explicit_paper_discovery and decision and decision.get("tool") == "show_paper":
+            elif (
+                context.explicit_paper_discovery
+                and decision
+                and decision.get("tool") == "show_paper"
+            ):
                 decision = {"action": "answer"}
         if (
             "save_paper" in tools
             and _SAVE_PAPER_ASK.search(question)
-            and not explicit_table_mutation
-            and not explicit_annotation_mutation
+            and not context.explicit_table_mutation
+            and not context.explicit_annotation_mutation
             and not any(step.tool == "save_paper" for step in steps)
             and (not decision or decision.get("tool") != "save_paper")
         ):
@@ -999,10 +742,10 @@ def answer_question(
                 if id_match
                 else _latest_reader_work_id(session, run.id)
             )
-            if not target_id and len(stored_doc_work_ids) == 1:
-                target_id = stored_doc_work_ids[0]
-            if not target_id and len(works + extra_works) == 1:
-                target_id = (works + extra_works)[0].id
+            if not target_id and len(context.stored_doc_work_ids) == 1:
+                target_id = context.stored_doc_work_ids[0]
+            if not target_id and len(context.works + extra_works) == 1:
+                target_id = (context.works + extra_works)[0].id
             if target_id:
                 decision = {
                     "action": "tool",
@@ -1027,14 +770,14 @@ def answer_question(
             "extract_data" in tools
             and bool(_PAPER_OVERVIEW_ASK.search(question))
             and not any(step.tool == "extract_data" for step in steps)
-            and len(works + extra_works) >= 2
+            and len(context.works + extra_works) >= 2
         )
         if needs_overview_table and (
             not decision or decision.get("action") != "tool" or round_index >= base_tool_calls - 1
         ):
             requested_table_size = min(
                 20,
-                max(5, discovery_constraints.requested_count),
+                max(5, context.discovery_constraints.requested_count),
             )
             decision = {
                 "action": "tool",
@@ -1047,11 +790,13 @@ def answer_question(
                     "Main finding",
                     "Limitation",
                 ],
-                "work_ids": [work.id for work in (works + extra_works)[:requested_table_size]],
+                "work_ids": [
+                    work.id for work in (context.works + extra_works)[:requested_table_size]
+                ],
                 "reason": "a structured evidence map makes the requested overview easier to use",
             }
         needs_workspace_proposal = (
-            workspace_action_request is not None
+            context.workspace_action_request is not None
             and "workspace_action" in tools
             and not workspace_proposal_attempted
             and not any(step.tool == "workspace_action" for step in steps)
@@ -1060,7 +805,7 @@ def answer_question(
             decision and decision.get("action") == "tool" and decision.get("tool") == "clarify"
         )
         router_has_valid_workspace_proposal = False
-        current_workspace_request = workspace_action_request
+        current_workspace_request = context.workspace_action_request
         if (
             decision
             and decision.get("action") == "tool"
@@ -1103,7 +848,7 @@ def answer_question(
             proposal_context = "\n".join(
                 [
                     *(["Recent conversation:\n" + history[-8_000:]] if history.strip() else []),
-                    *(f"[{work.id}] {work.title}" for work in (works + extra_works)[:10]),
+                    *(f"[{work.id}] {work.title}" for work in (context.works + extra_works)[:10]),
                     *(f"{step.tool}: {step.summary}" for step in steps[-6:]),
                 ]
             )
@@ -1120,7 +865,7 @@ def answer_question(
                     "reason": "the requested outcome is ready as an editable native workspace",
                 }
         if (not decision or decision.get("action") != "tool") and "read_webpage" in tools:
-            decision = _pending_public_web_read(steps, web_search_query) or decision
+            decision = _pending_public_web_read(steps, request.web_search_query) or decision
         if extension_gate and not _extension_allowed(decision):
             break
         if not decision or decision.get("action") != "tool":
@@ -1149,7 +894,7 @@ def answer_question(
                 # Never send a router draft that may encode prior transcript,
                 # manuscript, upload or selected-passage context to Sonar.
                 decision["query"] = _confirmed_public_web_query(
-                    question, pool, steps, approved_query=web_search_query
+                    question, pool, steps, approved_query=request.web_search_query
                 )
             elif not query_ready and query_requires_formulation(proposed_query, question):
                 decision["query"] = formulate_search_query(
@@ -1257,7 +1002,7 @@ def answer_question(
             continue
 
         if tool == "edit_pdf_comment":
-            document_candidates = editable_resources.get("documents") or []
+            document_candidates = context.editable_resources.get("documents") or []
             raw_document_id = decision.get("document_id")
             raw_annotation_id = decision.get("annotation_id")
             try:
@@ -1323,9 +1068,11 @@ def answer_question(
         if tool == "verify_claim":
             claim = str(decision.get("claim") or question).strip()
             pending_row = _start_tool_step_live(session, run, tool, claim, reason, round_index + 1)
-            step, found = _verify_claim_step(session, run, pool, claim, reason, works + extra_works)
+            step, found = _verify_claim_step(
+                session, run, pool, claim, reason, context.works + extra_works
+            )
             steps.append(step)
-            known = {work.id for work in works} | {work.id for work in extra_works}
+            known = {work.id for work in context.works} | {work.id for work in extra_works}
             extra_works.extend(work for work in found if work.id not in known)
             _finish_tool_step_live(
                 session,
@@ -1373,7 +1120,7 @@ def answer_question(
             return ChatAnswer(
                 answer="",
                 citations=[],
-                sources_considered=len(works + extra_works),
+                sources_considered=len(context.works + extra_works),
                 tools_used=["suggest_followups"],
             )
 
@@ -1395,14 +1142,14 @@ def answer_question(
             step, _pages = _read_paper_step(session, run, work_id, reason)
             step.iteration = round_index + 1
             steps.append(step)
-            if target.id not in {w.id for w in works} | {w.id for w in extra_works}:
+            if target.id not in {w.id for w in context.works} | {w.id for w in extra_works}:
                 extra_works.append(target)
             _finish_tool_step_live(session, pending_row, step, iteration=round_index + 1)
             continue  # stored full text enters the synthesis context below
 
         if tool == "cite":
             cite_id = str(decision.get("work_id", "")).strip()
-            pool_works = works + extra_works
+            pool_works = context.works + extra_works
             target = next((w for w in pool_works if w.id == cite_id), None)
             if target is None and cite_id:
                 target = _work_record(session, cite_id)
@@ -1449,7 +1196,7 @@ def answer_question(
                     session,
                     run,
                     question,
-                    works + extra_works,
+                    context.works + extra_works,
                 )
             if not work_id:
                 break
@@ -1516,11 +1263,11 @@ def answer_question(
             pending_row = _start_tool_step_live(session, run, tool, probe, reason, round_index + 1)
             step, found = _search_library_step(session, run, probe, reason)
             steps.append(step)
-            known = {work.id for work in works} | {work.id for work in extra_works}
+            known = {work.id for work in context.works} | {work.id for work in extra_works}
             extra_works.extend(work for work in found if work.id not in known)
             _finish_tool_step_live(session, pending_row, step, iteration=round_index + 1)
             tools.pop("search_library", None)
-            if library_inventory_request and workspace_action_request is None:
+            if context.library_inventory_request and context.workspace_action_request is None:
                 break
             continue
 
@@ -1617,7 +1364,7 @@ def answer_question(
                 ],
             )
             steps.append(step)
-            known_ids = {w.id for w in works} | {w.id for w in extra_works}
+            known_ids = {w.id for w in context.works} | {w.id for w in extra_works}
             extra_works.extend(t for t in targets if t.id not in known_ids)
             session.add(
                 ChatMessageRow(
@@ -1650,7 +1397,7 @@ def answer_question(
                 included = list(
                     works_for_run(session, run.id, included_only=True, org_id=run.org_id)
                 )
-                table_works = included or list(works)
+                table_works = included or list(context.works)
             table_works, _omitted_secondary = filter_primary_research(
                 f"{run.question}\n{question}", table_works
             )
@@ -1708,8 +1455,8 @@ def answer_question(
         if tool == "translate_passage":
             target_language = str(decision.get("target_language", "")).strip() or "English"
             source = str(decision.get("text", "")).strip()
-            if not source and selection:  # fall back to the marked passage
-                source = str(selection.get("quote", "")).strip()
+            if not source and request.selection:  # fall back to the marked passage
+                source = str(request.selection.get("quote", "")).strip()
             if not source:
                 break  # nothing to translate
             pending_row = _start_tool_step_live(
@@ -1789,7 +1536,7 @@ def answer_question(
                 raw_proposals = [legacy_proposal] if isinstance(legacy_proposal, dict) else []
             proposals = normalize_workspace_actions_for_request(
                 raw_proposals,
-                workspace_action_request or question,
+                context.workspace_action_request or question,
             )
             if not proposals:
                 break
@@ -1800,10 +1547,10 @@ def answer_question(
                 source_id=run.public_id,
                 source_title=run.title or run.question,
                 source_numeric_id=run.id,
-                request=workspace_action_request or question,
+                request=context.workspace_action_request or question,
                 evidence_context="\n".join(
                     f"[{work.id}] {work.title}\n{(work.abstract or '')[:700]}"
-                    for work in [*works, *extra_works][:12]
+                    for work in [*context.works, *extra_works][:12]
                 ),
             )
             step = ToolStep(
@@ -1867,7 +1614,7 @@ def answer_question(
             return ChatAnswer(
                 answer="",
                 citations=[],
-                sources_considered=len(works + extra_works),
+                sources_considered=len(context.works + extra_works),
                 tools_used=["clarify"],
             )
 
@@ -1936,23 +1683,23 @@ def answer_question(
                 round_index + 1,
                 event_sink,
                 allowed_read_urls=_allowed_read_webpage_urls(
-                    [*coverage_research_receipts, *steps],
+                    [*context.coverage_research_receipts, *steps],
                     trusted_urls=direct_urls,
                 ),
             )
         if tool == "web_search":
-            arxiv_hits = _arxiv_works_from_web_step(discovery_request or question, step)
+            arxiv_hits = _arxiv_works_from_web_step(context.discovery_request or question, step)
             known_found = {work.id for work in found}
             found.extend(work for work in arxiv_hits if work.id not in known_found)
         _raise_if_chat_cancelled(pool)
         steps.append(step)
-        if tool == "web_search" and web_search_query is not None:
+        if tool == "web_search" and request.web_search_query is not None:
             tools.pop("web_search", None)
         if tool == "web_search" and step.status == "failed" and step.results:
             error_code = str(step.results[0].get("error_code") or "")
             if web_search_failure_is_terminal(error_code):
                 tools.pop("web_search", None)
-        known = {w.id for w in works} | {w.id for w in extra_works}
+        known = {w.id for w in context.works} | {w.id for w in extra_works}
         extra_works.extend(w for w in found if w.id not in known)
         _attach_discovered_works(
             session,
@@ -2039,41 +1786,4 @@ def answer_question(
                 continue
             break  # a dry non-recoverable tool call: answer with what we have
 
-    request = TurnRequest(
-        session=session,
-        run=run,
-        pool=pool,
-        question=question,
-        context_size=context_size,
-        verify=verify,
-        allow_tools=allow_tools,
-        acquirer=acquirer,
-        selection=selection,
-        response_language=response_language,
-        assistant_preferences=assistant_preferences,
-        event_sink=event_sink,
-        delta_sink=delta_sink,
-        reasoning_sink=reasoning_sink,
-        stream_reset_sink=stream_reset_sink,
-        viewer_user_id=viewer_user_id,
-        web_search_public_data_confirmed=web_search_public_data_confirmed,
-        web_search_query=web_search_query,
-        web_search_notice_version=web_search_notice_version,
-    )
-    context = TurnContext(
-        works=works,
-        history=history,
-        selection_note=selection_note,
-        doc_context=doc_context,
-        evidence_docs=evidence_docs,
-        editable_resources=editable_resources,
-        discovery_request=discovery_request,
-        resolved_topic=resolved_topic,
-        discovery_constraints=discovery_constraints,
-        coverage_research_receipts=coverage_research_receipts,
-        existing_table_read_request=existing_table_read_request,
-        new_evidence_table_requested=new_evidence_table_requested,
-        explicit_paper_discovery=explicit_paper_discovery,
-        evidence_request=evidence_request,
-    )
-    return finish_turn(request, context, steps, extra_works)
+    return finish_turn(request, context, history, evidence_request, steps, extra_works)
