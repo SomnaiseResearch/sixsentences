@@ -323,6 +323,19 @@ equivalents for Python package metadata.
 
 ### Changed
 
+- Moved the end of a chat turn out of the 2,560-line `answer_question` in
+  `services/api/src/sixsentences_server/chat/answer.py` into the new `chat/stages`
+  package, the first step of breaking that function into stage functions.
+  `stages/synthesis.py` builds the answer prompt and now holds `CHAT_SYSTEM`,
+  `stages/finish.py` writes, formats, checks and stores the answer, and
+  `stages/state.py` holds the frozen `TurnRequest` and `TurnContext` that carry the
+  turn's arguments and setup results into the stages. Behaviour is unchanged: each of
+  the 88 moved statements equals its original apart from reading the turn's values from
+  those objects, which a check of their syntax trees confirms, and the warning about a
+  failed answer synthesis still comes from the logger `sixsentences_server.chat.answer`.
+  `answer.py` shrinks from 2,874 to 2,079 lines. Tests patch `complete_public_answer`,
+  `_split_evidence` and `verify_answer` in `chat.stages.finish` and import `CHAT_SYSTEM`
+  from `chat.stages.synthesis`.
 - Split the 10,605-line `services/api/src/sixsentences_server/chat/service.py` into 29
   domain modules. The chat package keeps the answer turn and the modules every part
   shares (`answer`, `types`, `turns`, `limits`, `work_ids`, `intents`,

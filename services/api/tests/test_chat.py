@@ -124,7 +124,9 @@ def test_final_configuration_diagnostic_never_logs_exception_content(
         execute_run(
             session, run, corpus=corpus, pool=pool, query_override="transformer OR learning"
         )
-        monkeypatch.setattr("sixsentences_server.chat.answer.complete_public_answer", unavailable)
+        monkeypatch.setattr(
+            "sixsentences_server.chat.stages.finish.complete_public_answer", unavailable
+        )
         with (
             chat_turn_scope("synthetic-diagnostic-turn"),
             pytest.raises(ChatError, match="not available right now"),

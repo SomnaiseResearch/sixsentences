@@ -1609,7 +1609,7 @@ def test_answer_survives_postprocessing_failure(
         ),
     )
     monkeypatch.setattr(
-        "sixsentences_server.chat.answer._split_evidence",
+        "sixsentences_server.chat.stages.finish._split_evidence",
         lambda *args, **kwargs: (_ for _ in ()).throw(RuntimeError("broken formatter")),
     )
     client = _authed(create_app())
@@ -1635,7 +1635,7 @@ def test_answer_survives_claim_verifier_failure(
         ),
     )
     monkeypatch.setattr(
-        "sixsentences_server.chat.answer.verify_answer",
+        "sixsentences_server.chat.stages.finish.verify_answer",
         lambda *args, **kwargs: (_ for _ in ()).throw(RuntimeError("verifier unavailable")),
     )
     client = _authed(create_app())
