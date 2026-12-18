@@ -8,7 +8,8 @@ from typing import Any, cast
 
 import pytest
 
-from sixsentences_server.writer.assistant import _writer_evidence_tools, run_assistant_turn
+from sixsentences_server.writer.assistant.evidence_tools import _writer_evidence_tools
+from sixsentences_server.writer.assistant.turn import run_assistant_turn
 from sixsentences_server.writer.context_scope import resolve_writer_evidence_scope
 from sixsentences_server.writer.interview_context import render_interview_evidence
 from sixsentences_server.writer.survey_context import render_survey_evidence
@@ -213,7 +214,7 @@ def test_writer_context_renderer_receives_current_request_and_current_saved_sele
             )
 
     monkeypatch.setattr(
-        "sixsentences_server.writer.assistant.render_model_aware_context",
+        "sixsentences_server.writer.assistant.turn.render_model_aware_context",
         capture_context,
     )
     run_assistant_turn(

@@ -4,7 +4,7 @@ from sixsentences_server.chat.limits import RESEARCH_TOOL_HARD_LIMIT, STANDARD_T
 from sixsentences_server.chat.stages.synthesis import CHAT_SYSTEM
 from sixsentences_server.chat.tools.decision import TOOL_DECISION_SYSTEM
 from sixsentences_server.pipeline.ask import _ASSESS_SYSTEM, _PLAN_SYSTEM, ASK_SYSTEM
-from sixsentences_server.writer.assistant import _DIRECT_RESPONSE_SYSTEM, _SYSTEM
+from sixsentences_server.writer.assistant.prompts import _DIRECT_RESPONSE_SYSTEM, _SYSTEM
 
 
 def test_quick_answer_synthesis_cannot_request_another_tool() -> None:

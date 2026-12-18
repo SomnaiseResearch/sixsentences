@@ -68,7 +68,7 @@ from sixsentences_server.jobs import enqueue_job
 from sixsentences_server.llm.base import LLMConfigError
 from sixsentences_server.llm.models import ai_unavailable_message
 from sixsentences_server.writer.artifacts import build_disclosure, disclosure_tex
-from sixsentences_server.writer.assistant import MAX_WRITER_EDITS
+from sixsentences_server.writer.assistant.limits import MAX_WRITER_EDITS
 from sixsentences_server.writer.intelligence import audit_project
 from sixsentences_server.writer.project_import import LatexProjectImportError, safe_project_path
 from sixsentences_server.writer.retarget import RetargetResult, retarget_latex

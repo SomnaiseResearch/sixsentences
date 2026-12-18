@@ -2,10 +2,12 @@
 
 import pytest
 
-from sixsentences_server.writer.assistant import (
-    _project_only_rewrite_request,
+from sixsentences_server.writer.assistant.edits import (
     _rewrite_numeric_facts,
     _validated_writer_edits,
+)
+from sixsentences_server.writer.assistant.intents import (
+    _project_only_rewrite_request,
     _wording_only_rewrite_request,
 )
 

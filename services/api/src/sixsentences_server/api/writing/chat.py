@@ -103,12 +103,12 @@ from sixsentences_server.llm.base import LLMCancelledError, LLMConfigError
 from sixsentences_server.reporting.exports import to_bibtex
 from sixsentences_server.research_data import dataset_context
 from sixsentences_server.surveys.service import survey_summary
-from sixsentences_server.writer.assistant import (
-    is_local_writer_edit_request,
+from sixsentences_server.writer.assistant.context import (
     local_writer_project_context_chars,
-    run_assistant_turn,
     writer_selection_prompt,
 )
+from sixsentences_server.writer.assistant.intents import is_local_writer_edit_request
+from sixsentences_server.writer.assistant.turn import run_assistant_turn
 from sixsentences_server.writer.context_scope import resolve_writer_evidence_scope
 from sixsentences_server.writer.interview_context import prepare_interview_evidence
 from sixsentences_server.writer.project_import import LatexProjectImportError, safe_project_path

@@ -339,6 +339,23 @@ equivalents for Python package metadata.
   cover the retrieval exits no test reached: a page read or citation lookup without a
   target stops the rounds, a repeated citation lookup stops them, and a dry web search
   below the minimum number of searches goes on with the next round.
+- Split the 5,232-line `services/api/src/sixsentences_server/writer/assistant.py` into
+  the package `writer/assistant/` with 13 domain modules, layered so each imports only
+  from those before it: `limits` (size budgets), `prompts` (system prompts), `intents`
+  (what a request asks for), `replies` (reply and progress copy), `repair` (repair
+  phases), `protocol` (the turn result and the reply contract), `structure` (sections,
+  boilerplate and identity receipts), `edits` (checks of proposed edits and section
+  deletion), `interviews` (interview attribution), `context` (prompt context),
+  `project_tools` and `evidence_tools` (the agent's read-only tools) and `turn`, which
+  holds `run_assistant_turn` whole until a later change breaks it up. Each of the 91
+  top-level definitions moved unchanged, which a check of every definition's syntax
+  tree and source text confirms. The package's `__init__.py` re-exports the public names
+  callers imported (`run_assistant_turn`, `AssistantTurn`, `build_context`,
+  `is_local_writer_edit_request`, `local_writer_project_context_chars`,
+  `writer_selection_prompt` and `MAX_WRITER_EDITS`), so
+  `from sixsentences_server.writer.assistant import run_assistant_turn` keeps working;
+  code in this repository imports from the defining modules, and tests patch
+  `render_model_aware_context` in `writer.assistant.turn`, its only reader.
 - Moved the decision at the start of each tool round out of `answer_question` into
   `stages/decision.py`. `decide_round` routes the round, applies the guarantees for
   explicit requests one rule at a time (search coverage, required sources, charts,

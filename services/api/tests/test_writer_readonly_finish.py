@@ -9,7 +9,8 @@ from typing import Any
 import pytest
 
 from sixsentences_server.agent.events import agent_event_sink
-from sixsentences_server.writer.assistant import _requests_manuscript_mutation, run_assistant_turn
+from sixsentences_server.writer.assistant.intents import _requests_manuscript_mutation
+from sixsentences_server.writer.assistant.turn import run_assistant_turn
 
 _REQUEST = (
     "Nur prüfen, nichts ändern: Welche fiktiven Gesamtzahlen stehen aktuell im Abschnitt "

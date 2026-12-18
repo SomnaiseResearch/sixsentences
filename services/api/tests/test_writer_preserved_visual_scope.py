@@ -10,7 +10,7 @@ import pytest
 
 from sixsentences_server.agent.actions import workspace_action_types_requested
 from sixsentences_server.agent.events import agent_event_sink
-from sixsentences_server.writer.assistant import run_assistant_turn
+from sixsentences_server.writer.assistant.turn import run_assistant_turn
 
 _SYNTHETIC_REQUEST = (
     "Release QA Gemini Pro 2026-09-08: Erstelle einen Änderungsvorschlag ausschließlich "
