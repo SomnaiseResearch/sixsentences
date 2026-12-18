@@ -45,11 +45,11 @@ from sixsentences_server.interviews.audio import (
     probe_duration_ms,
     transcode_to_mp3,
 )
-from sixsentences_server.interviews.live import (
-    LIVE_ASK_MODEL_ID,
-    execute_live_companion_ask,
+from sixsentences_server.interviews.companion.limits import LIVE_ASK_MODEL_ID
+from sixsentences_server.interviews.companion.project_synthesis import (
     execute_project_brainstorm_synthesis,
 )
+from sixsentences_server.interviews.live import execute_live_companion_ask
 from sixsentences_server.interviews.service import (
     SPEECH_TRANSCRIPTION_MODELS,
     TranscriptionError,

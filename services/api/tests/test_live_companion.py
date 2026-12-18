@@ -44,6 +44,8 @@ from sixsentences_server.core.entitlements import (
     question_settlement_cost,
 )
 from sixsentences_server.interviews.analysis import InterviewAgentTurn
+from sixsentences_server.interviews.companion import limits as companion_limits
+from sixsentences_server.interviews.companion import transcripts as companion_transcripts
 
 PASSWORD = "StrongPass123!"
 PAIR_VERIFIER = "v" * 43
@@ -754,8 +756,11 @@ def test_live_ask_follow_up_receives_bounded_prior_chat_context(
 def test_live_ask_history_has_a_hard_character_bound() -> None:
     newest = SimpleNamespace(question="newest", answer="N" * 40000)
     older = SimpleNamespace(question="older", answer="O" * 40000)
-    history = livemod._bounded_ask_history([newest, older])
-    assert sum(len(message["content"]) for message in history) <= livemod.LIVE_ASK_HISTORY_CHARS
+    history = companion_transcripts._bounded_ask_history([newest, older])
+    assert (
+        sum(len(message["content"]) for message in history)
+        <= companion_limits.LIVE_ASK_HISTORY_CHARS
+    )
     assert history[0] == {"role": "user", "content": "newest"}
     assert history[1]["role"] == "assistant"
     assert history[1]["content"].startswith("N")

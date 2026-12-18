@@ -356,6 +356,27 @@ equivalents for Python package metadata.
   `from sixsentences_server.writer.assistant import run_assistant_turn` keeps working;
   code in this repository imports from the defining modules, and tests patch
   `render_model_aware_context` in `writer.assistant.turn`, its only reader.
+- Moved the helpers of the live companion out of the 5,095-line
+  `services/api/src/sixsentences_server/interviews/live.py` into the new
+  `interviews/companion` package of 15 modules, layered so each imports only from those
+  before it: `limits`, `hooks` (injected model pool factories and job enqueuers),
+  `models` (request bodies and brainstorm results), `records` (timestamps, hashes,
+  canonical JSON, write transactions and row locks), `access`, `sessions`, `payloads`,
+  `transcripts`, `structural_terms`, `brainstorm`, `project_brainstorm`, `evidence`,
+  `asks`, `project_documents` and `project_synthesis`. Each of the 124 moved top-level
+  definitions is unchanged, which a check of every definition's syntax tree and source
+  text confirms. `interviews/live.py` stays a module and keeps
+  `install_live_companion_routes` whole until a later change breaks it up, together with
+  `execute_live_companion_ask` and `_grounded_turn`, so `run_interview_agent`,
+  `check_can_ask` and `begin_ai_action` are still read there at call time and patches of
+  them on `sixsentences_server.interviews.live` keep working; it shrinks to 3,032 lines.
+  `LIVE_ASK_MODEL_ID`, `terminalize_live_companion_ask`,
+  `terminalize_project_brainstorm_synthesis` and `execute_project_brainstorm_synthesis`
+  are imported from their defining modules. Routes and the OpenAPI document are
+  unchanged. Tests patch `plan_for_org`, `MAX_BRAINSTORM_SEGMENTS`,
+  `MAX_BRAINSTORM_TRANSCRIPT_CHARS` and `MAX_PROJECT_BRAINSTORM_INPUT_CHARS` in every
+  module that reads them, and `_structure_project_brainstorm` in
+  `interviews.companion.project_synthesis`.
 - Moved the decision at the start of each tool round out of `answer_question` into
   `stages/decision.py`. `decide_round` routes the round, applies the guarantees for
   explicit requests one rule at a time (search coverage, required sources, charts,

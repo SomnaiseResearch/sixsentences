@@ -34,7 +34,21 @@ from sixsentences_server.core.db import (
     db_session,
     get_engine,
 )
-from sixsentences_server.interviews.live import BrainstormResult, ProjectBrainstormResult
+from sixsentences_server.interviews.companion import brainstorm as companion_brainstorm
+from sixsentences_server.interviews.companion import evidence as companion_evidence
+from sixsentences_server.interviews.companion import limits as companion_limits
+from sixsentences_server.interviews.companion import (
+    project_brainstorm as companion_project_brainstorm,
+)
+from sixsentences_server.interviews.companion import (
+    project_synthesis as companion_project_synthesis,
+)
+from sixsentences_server.interviews.companion import structural_terms as companion_structural_terms
+from sixsentences_server.interviews.companion import transcripts as companion_transcripts
+from sixsentences_server.interviews.companion.models import (
+    BrainstormResult,
+    ProjectBrainstormResult,
+)
 
 PASSWORD = "StrongPass123!"
 
@@ -174,7 +188,7 @@ def test_project_evidence_excludes_voice_interviews_from_secondary_ai_context(
         )
         session.add_all([voice_interview, imported_interview])
         session.flush()
-        evidence = livemod._project_evidence(session, companion)
+        evidence = companion_evidence._project_evidence(session, companion)
         source_ids = {item["id"] for item in evidence}
         assert imported_interview.public_id in source_ids
         assert voice_interview.public_id not in source_ids
@@ -595,7 +609,7 @@ def test_brainstorm_grounding_filter_and_complete_coverage_chunking() -> None:
         end_ms=1,
         is_final=True,
     )
-    filtered = livemod._validated_brainstorm_result(
+    filtered = companion_brainstorm._validated_brainstorm_result(
         {
             "summary": "Test the local PDF workflow.",
             "themes": [],
@@ -636,11 +650,11 @@ def test_brainstorm_grounding_filter_and_complete_coverage_chunking() -> None:
                 client_event_id=f"segment-{index:08d}", speaker="Me", text="x", sequence=index + 1
             ),
         )
-        for index in range(livemod.MAX_BRAINSTORM_SEGMENTS)
+        for index in range(companion_limits.MAX_BRAINSTORM_SEGMENTS)
     ]
-    chunks = livemod._brainstorm_chunks(rows)
-    assert 1 < len(chunks) <= livemod.BRAINSTORM_MAX_CHUNKS
-    assert sum(len(chunk) for chunk in chunks) == livemod.MAX_BRAINSTORM_SEGMENTS
+    chunks = companion_transcripts._brainstorm_chunks(rows)
+    assert 1 < len(chunks) <= companion_limits.BRAINSTORM_MAX_CHUNKS
+    assert sum(len(chunk) for chunk in chunks) == companion_limits.MAX_BRAINSTORM_SEGMENTS
     assert [row.client_event_id for chunk in chunks for row in chunk] == [
         row.client_event_id for row in rows
     ]
@@ -679,12 +693,14 @@ def test_brainstorm_grounding_filter_and_complete_coverage_chunking() -> None:
             return SimpleNamespace(text=json.dumps(result))
 
     pool = Pool()
-    result = livemod._structure_brainstorm(
+    result = companion_brainstorm._structure_brainstorm(
         cast(Any, pool), title="Long brain dump", output_language="en", segments=rows
     )
     assert result is not None
     assert pool.seen_ids == [row.client_event_id for row in rows]
-    assert all(len(prompt) <= livemod.BRAINSTORM_MAP_PROMPT_CHARS for prompt in pool.prompts)
+    assert all(
+        len(prompt) <= companion_limits.BRAINSTORM_MAP_PROMPT_CHARS for prompt in pool.prompts
+    )
 
 
 @pytest.mark.parametrize("repair_valid", [True, False])
@@ -732,7 +748,7 @@ def test_short_qa_brainstorm_repairs_receipts_without_weakening_grounding(
             )
 
     pool = Pool()
-    result = livemod._structure_brainstorm(
+    result = companion_brainstorm._structure_brainstorm(
         cast(Any, pool), title="Launch QA", output_language="en", segments=[segment]
     )
     assert len(pool.requests) == 2
@@ -892,14 +908,16 @@ def test_brainstorm_cutoff_and_character_limit_fail_atomically(
     settings: Settings, monkeypatch: Any
 ) -> None:
     client, _token = _client(settings)
-    monkeypatch.setattr(livemod, "MAX_BRAINSTORM_TRANSCRIPT_CHARS", 20)
+    for patched_module in (companion_transcripts, livemod):
+        monkeypatch.setattr(patched_module, "MAX_BRAINSTORM_TRANSCRIPT_CHARS", 20)
     created = _create_brainstorm(client)
     appended = _append(
         client, created["id"], event_id="brain-limit-segment-0001", text="accepted", start_ms=0
     )
     cutoff = int(appended["last_event_sequence"])
     assert appended["transcript_char_count"] == len("accepted")
-    monkeypatch.setattr(livemod, "MAX_BRAINSTORM_SEGMENTS", 1)
+    for patched_module in (companion_transcripts, livemod):
+        monkeypatch.setattr(patched_module, "MAX_BRAINSTORM_SEGMENTS", 1)
     too_many = client.post(
         f"/interviews/live/sessions/{created['id']}/segments",
         json={
@@ -918,7 +936,8 @@ def test_brainstorm_cutoff_and_character_limit_fail_atomically(
     )
     assert too_many.status_code == 413
     assert too_many.json()["detail"]["code"] == "brainstorm_too_many_segments"
-    monkeypatch.setattr(livemod, "MAX_BRAINSTORM_SEGMENTS", 100)
+    for patched_module in (companion_transcripts, livemod):
+        monkeypatch.setattr(patched_module, "MAX_BRAINSTORM_SEGMENTS", 100)
     rejected = client.post(
         f"/interviews/live/sessions/{created['id']}/segments",
         json={
@@ -1160,7 +1179,7 @@ def test_project_brainstorm_document_is_grounded_revisioned_private_and_idempote
     assert manual.status_code == 200, manual.text
     assert manual.json()["revision"] == 1
     monkeypatch.setattr(
-        livemod,
+        companion_project_synthesis,
         "_structure_project_brainstorm",
         lambda _pool, *, selected_session_ids, segment_text, **_kwargs: _cross_session_result(
             selected_session_ids, segment_text
@@ -1272,7 +1291,7 @@ def test_completed_brainstorm_filing_preserves_existing_document_and_fences_sour
         client, project_id=project_id, suffix="file-second-0002", text="Keep a second project idea."
     )
     monkeypatch.setattr(
-        livemod,
+        companion_project_synthesis,
         "_structure_project_brainstorm",
         lambda _pool, *, selected_session_ids, segment_text, **_kwargs: _cross_session_result(
             selected_session_ids, segment_text
@@ -1375,7 +1394,8 @@ def test_project_brainstorm_bounds_and_active_job_unique_invariant(
     second = _completed_project_brainstorm(
         client, project_id=project_id, suffix="bound-second-0002", text="abcdef"
     )
-    monkeypatch.setattr(livemod, "MAX_PROJECT_BRAINSTORM_INPUT_CHARS", 10)
+    for patched_module in (companion_project_synthesis, livemod):
+        monkeypatch.setattr(patched_module, "MAX_PROJECT_BRAINSTORM_INPUT_CHARS", 10)
     too_large = client.post(
         f"/interviews/live/brainstorm-projects/{project_id}/syntheses",
         json={
@@ -1474,12 +1494,12 @@ def test_structural_terms_preserve_exact_spoken_labels_without_invention() -> No
             ],
         }
 
-    protected = livemod._protected_structural_terms([segment])
-    accepted = livemod._validated_brainstorm_result(
+    protected = companion_structural_terms._protected_structural_terms([segment])
+    accepted = companion_brainstorm._validated_brainstorm_result(
         payload(raw), [segment], protected_terms=protected
     )
     assert accepted is not None
-    substituted = livemod._validated_brainstorm_result(
+    substituted = companion_brainstorm._validated_brainstorm_result(
         payload("Production, Automation, Results, Discleption"),
         [segment],
         protected_terms=protected,
@@ -1494,10 +1514,12 @@ def test_structural_terms_preserve_exact_spoken_labels_without_invention() -> No
         text="Vier klar getrennte Teile.",
     )
     for invented_summary in ("Introduction und Results", "introduction und results"):
-        invented = livemod._validated_brainstorm_result(
+        invented = companion_brainstorm._validated_brainstorm_result(
             payload(invented_summary),
             [absent_segment],
-            protected_terms=livemod._protected_structural_terms([absent_segment]),
+            protected_terms=companion_structural_terms._protected_structural_terms(
+                [absent_segment]
+            ),
         )
         assert invented is None
 
@@ -1553,13 +1575,13 @@ def test_project_connections_require_evidence_from_every_named_cluster() -> None
         "source_session_ids": session_ids,
     }
     assert (
-        livemod._validated_project_brainstorm_result(
+        companion_project_brainstorm._validated_project_brainstorm_result(
             payload, selected_session_ids=session_ids, segment_text=segment_text
         )
         is None
     )
     payload["connections"] = []
-    valid = livemod._validated_project_brainstorm_result(
+    valid = companion_project_brainstorm._validated_project_brainstorm_result(
         payload, selected_session_ids=session_ids, segment_text=segment_text
     )
     assert valid is not None
@@ -1607,13 +1629,13 @@ def test_project_connections_reject_trivial_exact_substrings() -> None:
         "source_session_ids": session_ids,
     }
     assert (
-        livemod._validated_project_brainstorm_result(
+        companion_project_brainstorm._validated_project_brainstorm_result(
             payload, selected_session_ids=session_ids, segment_text=segment_text
         )
         is None
     )
     payload["connections"] = []
-    valid = livemod._validated_project_brainstorm_result(
+    valid = companion_project_brainstorm._validated_project_brainstorm_result(
         payload, selected_session_ids=session_ids, segment_text=segment_text
     )
     assert valid is not None
@@ -1681,7 +1703,7 @@ def _synthesized_project(
         text="A second grounded research thought.",
     )
     monkeypatch.setattr(
-        livemod,
+        companion_project_synthesis,
         "_structure_project_brainstorm",
         lambda _pool, *, selected_session_ids, segment_text, **_kwargs: _cross_session_result(
             selected_session_ids, segment_text
@@ -1827,7 +1849,9 @@ def test_session_delete_challenge_cleans_current_pending_and_historical_sources(
         },
     )
     assert manual.status_code == 200, manual.text
-    monkeypatch.setattr(livemod, "_structure_project_brainstorm", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(
+        companion_project_synthesis, "_structure_project_brainstorm", lambda *_args, **_kwargs: None
+    )
     failed = client.post(
         f"/interviews/live/brainstorm-projects/{project_id}/syntheses",
         json={

@@ -18,12 +18,12 @@ from sixsentences_server.interviews.analysis import (
     run_interview_analysis,
     transcript_material,
 )
-from sixsentences_server.interviews.context import select_transcript_window
-from sixsentences_server.interviews.live import (
-    LIVE_ASK_HISTORY_CHARS,
+from sixsentences_server.interviews.companion.limits import LIVE_ASK_HISTORY_CHARS
+from sixsentences_server.interviews.companion.transcripts import (
     _bounded_ask_history,
     _bounded_segments,
 )
+from sixsentences_server.interviews.context import select_transcript_window
 from sixsentences_server.llm.pool import LLMPool
 from sixsentences_server.voice import agent as study_agent
 from sixsentences_server.voice.relay import LiveRelayConfig, build_relay_setup
