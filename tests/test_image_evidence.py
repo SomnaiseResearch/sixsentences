@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -328,7 +329,7 @@ def test_validated_image_artifact_retains_only_the_ten_public_evidence_files() -
     assert {line.strip() for line in paths.splitlines() if line.strip()} == {
         f"image-evidence/{filename}" for filename in expected
     }
-    assert "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9" in artifact
+    assert re.search(r"uses: actions/upload-artifact@[0-9a-f]{40} ", artifact)
     assert "name: community-image-evidence-${{ inputs.tag }}" in artifact
     assert "if-no-files-found: error" in artifact and "retention-days: 14" in artifact
     assert "include-hidden-files: false" in artifact
@@ -417,7 +418,7 @@ def test_published_images_require_pinned_critical_vulnerability_scans(kind: str)
     workflow = (ROOT / ".github/workflows/publish-images.yml").read_text()
     scan_name = f"Scan the exact published {kind} digest for fixable critical vulnerabilities"
     scan = workflow.split(f"- name: {scan_name}\n", 1)[1].split("- name:", 1)[0]
-    assert "aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25" in scan
+    assert re.search(r"uses: aquasecurity/trivy-action@[0-9a-f]{40} ", scan)
     assert "version: v0.69.3" in scan
     assert "scan-type: image" in scan
     assert f"image-ref: ${{{{ steps.built-images.outputs.{kind.lower()} }}}}" in scan
@@ -460,7 +461,7 @@ def test_candidate_images_are_scanned_before_any_source_release(name: str, kind:
     job = workflow.split("\n  self-hosting:\n", 1)[1].split("\n  tag-security:", 1)[0]
     scan_name = f"Scan the candidate {kind} image for fixable critical vulnerabilities"
     scan = job.split(f"- name: {scan_name}\n", 1)[1].split("- name:", 1)[0]
-    assert "aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25" in scan
+    assert re.search(r"uses: aquasecurity/trivy-action@[0-9a-f]{40} ", scan)
     assert "version: v0.69.3" in scan
     assert "scan-type: image" in scan
     tag = "ci" if name == "ci.yml" else "${{ needs.validate.outputs.public-version }}"

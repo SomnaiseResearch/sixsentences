@@ -1,3 +1,11 @@
+# How updates travel:
+# - Minor and patch versions of one package system arrive in one pull request a week, a new
+#   major version in a pull request of its own.
+# - main takes only branches that are up to date, and Dependabot leaves a branch alone that is
+#   merely behind. Two proposals of one day would block each other, so every entry has a day
+#   of its own.
+# - A new version waits a week, so that a poisoned release can be found before it gets here. A
+#   fix for a known vulnerability waits for neither the week nor the day.
 version: 2
 updates:
   - package-ecosystem: uv
@@ -5,8 +13,10 @@ updates:
     schedule:
       interval: weekly
       day: monday
-      time: "05:17"
+      time: "08:17"
       timezone: Europe/Berlin
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 5
     commit-message:
       prefix: "chore(deps)"
@@ -18,42 +28,27 @@ updates:
       # pins move together, in one load-tested change after the production
       # switch.
       - dependency-name: duckdb
-        update-types:
-          - version-update:semver-major
+        update-types: [version-update:semver-major]
     groups:
-      runtime-dependencies:
+      engine:
         applies-to: version-updates
-        patterns:
-          - duckdb
-          - httpx
-          - pydantic
-        update-types:
-          - minor
-          - patch
-      development-dependencies:
-        applies-to: version-updates
-        patterns:
-          - mypy
-          - pytest
-          - ruff
-        update-types:
-          - minor
-          - patch
-      build-dependencies:
-        applies-to: version-updates
-        patterns:
-          - hatchling
-        update-types:
-          - minor
-          - patch
+        patterns: ["*"]
+        update-types: [minor, patch]
+      engine-security:
+        applies-to: security-updates
+        patterns: ["*"]
+        update-types: [minor, patch]
 
+  # A day after the engine, whose exact pins the API has to follow.
   - package-ecosystem: uv
     directory: /services/api
     schedule:
       interval: weekly
-      day: monday
-      time: "05:22"
+      day: tuesday
+      time: "08:17"
       timezone: Europe/Berlin
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 5
     commit-message:
       prefix: "chore(deps)"
@@ -64,88 +59,31 @@ updates:
       # sites behind the SSRF guard. That is an architecture decision, tracked
       # in #77; until it is made, a weekly pull request only adds noise.
       - dependency-name: anthropic
-        update-types:
-          - version-update:semver-major
+        update-types: [version-update:semver-major]
       # Moves with the engine's DuckDB pin; see the root entry.
       - dependency-name: duckdb
-        update-types:
-          - version-update:semver-major
+        update-types: [version-update:semver-major]
     groups:
-      community-runtime-dependencies:
+      api:
         applies-to: version-updates
-        patterns:
-          - httpx
-          - pillow
-          - pydantic
-          - pypdf
-        update-types:
-          - minor
-          - patch
-      community-development-dependencies:
-        applies-to: version-updates
-        patterns:
-          - mypy
-          - pytest
-          - ruff
-        update-types:
-          - minor
-          - patch
-
-  - package-ecosystem: docker
-    directory: /
-    schedule:
-      interval: weekly
-      day: monday
-      time: "05:32"
-      timezone: Europe/Berlin
-    open-pull-requests-limit: 3
-    commit-message:
-      prefix: "chore(deps)"
-
-  - package-ecosystem: docker
-    directory: /apps/web
-    schedule:
-      interval: weekly
-      day: monday
-      time: "05:33"
-      timezone: Europe/Berlin
-    open-pull-requests-limit: 3
-    commit-message:
-      prefix: "chore(deps)"
-    ignore:
-      # The Node major is declared in ci.yml, package.json engines, this
-      # Dockerfile and @types/node. Moving one of them publishes an image on a
-      # runtime no test exercises, so they move together, in #97.
-      - dependency-name: node
-        update-types:
-          - version-update:semver-major
-
-  - package-ecosystem: github-actions
-    directory: /
-    schedule:
-      interval: weekly
-      day: monday
-      time: "05:37"
-      timezone: Europe/Berlin
-    open-pull-requests-limit: 5
-    commit-message:
-      prefix: "chore(deps)"
-    groups:
-      github-actions-minor-patch:
-        applies-to: version-updates
-        patterns:
-          - "*"
-        update-types:
-          - minor
-          - patch
+        patterns: ["*"]
+        update-types: [minor, patch]
+      api-security:
+        applies-to: security-updates
+        patterns: ["*"]
+        update-types: [minor, patch]
 
   - package-ecosystem: npm
-    directory: /apps/web
+    directories:
+      - /apps/web
+      - /apps/browser-extension
     schedule:
       interval: weekly
-      day: monday
-      time: "05:27"
+      day: wednesday
+      time: "08:17"
       timezone: Europe/Berlin
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 5
     commit-message:
       prefix: "chore(deps)"
@@ -154,13 +92,11 @@ updates:
       # to 6, which can move the text-layer DOM that review-pdf.tsx selects on.
       # A migration with hand verification, tracked in #98.
       - dependency-name: react-pdf
-        update-types:
-          - version-update:semver-major
+        update-types: [version-update:semver-major]
       # Follows whichever Node major the project settles on in #97, not its own
       # release cadence.
       - dependency-name: "@types/node"
-        update-types:
-          - version-update:semver-major
+        update-types: [version-update:semver-major]
       # Tailwind 4.3.4 and later load the ESM-only magic-string with require(),
       # which needs Node 22.12; CI and the image run Node 22.9 until #97 moves
       # the runtime, so the web build would fail.
@@ -175,35 +111,109 @@ updates:
       # animation, so the move waits for a visual review after the production
       # switch.
       - dependency-name: motion
-        update-types:
-          - version-update:semver-major
+        update-types: [version-update:semver-major]
     groups:
-      web-minor-patch:
+      web:
         applies-to: version-updates
-        patterns:
-          - "*"
-        update-types:
-          - minor
-          - patch
+        patterns: ["*"]
+        update-types: [minor, patch]
+      web-security:
+        applies-to: security-updates
+        patterns: ["*"]
+        update-types: [minor, patch]
 
-  - package-ecosystem: npm
-    directory: /apps/browser-extension
+  - package-ecosystem: docker
+    directories:
+      - /apps/web
+      - /services/api
+      - /services/autoscaler
+      - /services/latex
     schedule:
       interval: weekly
-      day: monday
-      time: "05:28"
+      day: thursday
+      time: "08:17"
       timezone: Europe/Berlin
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 3
     commit-message:
       prefix: "chore(deps)"
+    ignore:
+      # The Node major is declared in ci.yml, package.json engines, the web
+      # Dockerfile and @types/node. Moving one of them publishes an image on a
+      # runtime no test exercises, so they move together, in #97.
+      - dependency-name: node
+        update-types: [version-update:semver-major]
+      # For the same reason an image keeps the Python 3.12 and the Go 1.26 that ci.yml tests
+      # with. 3.13 and 1.27 count as minor versions.
+      - dependency-name: python
+        update-types: [version-update:semver-major, version-update:semver-minor]
+      - dependency-name: golang
+        update-types: [version-update:semver-major, version-update:semver-minor]
+    groups:
+      # No update types here: an image that is rebuilt under the same tag has none
+      # and would be left out.
+      images:
+        applies-to: version-updates
+        patterns: ["*"]
 
+  - package-ecosystem: docker-compose
+    directories:
+      - /
+      - /services/api
+    schedule:
+      interval: weekly
+      day: friday
+      time: "08:17"
+      timezone: Europe/Berlin
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: "chore(deps)"
+    ignore:
+      # A new major of a service is a move of its own; PostgreSQL needs a dump and a
+      # restore for it.
+      - dependency-name: "*"
+        update-types: [version-update:semver-major]
+    groups:
+      services:
+        applies-to: version-updates
+        patterns: ["*"]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: saturday
+      time: "08:17"
+      timezone: Europe/Berlin
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "chore(deps)"
+    groups:
+      actions:
+        applies-to: version-updates
+        patterns: ["*"]
+        update-types: [minor, patch]
+      actions-security:
+        applies-to: security-updates
+        patterns: ["*"]
+        update-types: [minor, patch]
+
+  # audit-community-source.sh names the Sparkle revision that was reviewed, because Sparkle
+  # installs updates on the user's Mac. The check stays red until a person has moved both.
   - package-ecosystem: swift
     directory: /apps/companion-macos
     schedule:
       interval: weekly
-      day: monday
-      time: "05:29"
+      day: sunday
+      time: "08:17"
       timezone: Europe/Berlin
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 3
     commit-message:
       prefix: "chore(deps)"

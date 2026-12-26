@@ -13,10 +13,10 @@
       "sha256": "f23a32d91cbb3e740d374b2bfe31b773fc46088f55ca67cf09df62cb662bef0f"
     },
     {
-      "bytes": 2210,
+      "bytes": 2128,
       "mode": "0644",
       "path": "Dockerfile",
-      "sha256": "effe59a420eec4a5d5ad56bb7020cf234642ddc690d44a82a790d5dcfb3cf94d"
+      "sha256": "3a707cf9fd4bce6991e3aae4abf54297e0ed7c447029275b3fd7331f039382fb"
     },
     {
       "bytes": 358,
@@ -31,10 +31,10 @@
       "sha256": "5aa3a5ca22e788558141eb69771632503b72e8947a36a0e7acf2d638099fedbd"
     },
     {
-      "bytes": 7846,
+      "bytes": 7907,
       "mode": "0644",
       "path": "README.md",
-      "sha256": "d2795b0f4f680de5f46701372f08e9c3369920cee626d34c652400348a34c536"
+      "sha256": "f3963a73fbb65a88f42d196ffd9efd37d8216dd1933f114b3f3bcf0394ad3284"
     },
     {
       "bytes": 142910,
@@ -85,10 +85,10 @@
       "sha256": "a879d7bc36a821ffa4135c071eb7adfcfac2657015e01fa182b9297396ea3b77"
     },
     {
-      "bytes": 2113,
+      "bytes": 2101,
       "mode": "0644",
       "path": "compose.yaml",
-      "sha256": "c5db33c93c2659fe8d466c488bce25b1e0c8151ba8429885fe84ba5b379f571a"
+      "sha256": "66444fe87e2e1b3a451b3323eae97df6bca388d9e937b0bcd97843d6c2ef0a69"
     },
     {
       "bytes": 4346,
@@ -109,10 +109,10 @@
       "sha256": "6d9ad22d8824410fd425aa15f67b889f2b18b4ccc36392e2e0e71e332b991aed"
     },
     {
-      "bytes": 1937,
+      "bytes": 1805,
       "mode": "0644",
       "path": "pyproject.toml",
-      "sha256": "ca03b8d6518a4ed4ffe58abb8e05aedfd14cacff706629bd3ead409411c720cb"
+      "sha256": "ffe33f3a4784b4b8c720f094c33f857aafc22cbc5ab13cf6c84e75165437154a"
     },
     {
       "bytes": 79,
@@ -127,10 +127,10 @@
       "sha256": "47202b1d615f505013cdbb88668b31c9ec207ba3688e76d96d5c6ee74e153bfb"
     },
     {
-      "bytes": 13925,
+      "bytes": 14923,
       "mode": "0644",
       "path": "scripts/audit_community_export.py",
-      "sha256": "003f78775a1d8add4f459e18f4da25ef5b03759e50743108f7ae0dbd797e30ff"
+      "sha256": "2831f6f4ef6ad55da7a303a828a4225d88e549378a50c9dcf49b1f6b9b3881d0"
     },
     {
       "bytes": 9906,
@@ -3235,10 +3235,10 @@
       "sha256": "9c39d2dde3e3e73d27ebbc465ac41a38bb84bbde626a418c60dd29a8324dca0a"
     },
     {
-      "bytes": 3766,
+      "bytes": 7177,
       "mode": "0644",
       "path": "tests/test_export_manifest.py",
-      "sha256": "301c79b130743012d1b8be313aed21f03c037b968102cf16a0963b239f406cd5"
+      "sha256": "0391faaaf05b65fd272d3c2e1855b6b73fba95a965e98005e7124f645cc411a4"
     },
     {
       "bytes": 4993,
@@ -4177,10 +4177,10 @@
       "sha256": "ba7b195b1df3e437df62a3de15a7f0747df6f1c29d5c8aa4c0552c7b2ee57111"
     },
     {
-      "bytes": 265225,
+      "bytes": 0,
       "mode": "0644",
       "path": "uv.lock",
-      "sha256": "9bd593b06c499a9b2d963fbc2683ba7df26518b12ffc048e08c24f80c53063b8"
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
     }
   ],
   "format": 1,
