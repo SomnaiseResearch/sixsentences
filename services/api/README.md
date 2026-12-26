@@ -113,8 +113,9 @@ SIX_TEST_ISOLATED_POSTGRES_URL=postgresql+psycopg://postgres@127.0.0.1:5432/comm
   pytest --shard-count 4 --shard-index 0
 ```
 
-A change under `services/api/` — a dependency bump included — has to rewrite the
-manifest that binds these files to their digests:
+A change under `services/api/` has to rewrite the manifest that binds these files to
+their digests. An updated version, in `pyproject.toml`, `uv.lock` or an image
+reference, is the one exception:
 
 ```text
 python scripts/audit_community_export.py --refresh-manifest

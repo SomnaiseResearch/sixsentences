@@ -103,9 +103,10 @@ uv run --project services/api python services/api/scripts/check_web_contracts.py
 ```
 
 `COMMUNITY_EXPORT_MANIFEST.json` binds every file under `services/api/` to its
-digest, so any change there — including a dependency bump that rewrites
-`uv.lock` — has to rewrite the manifest too, or the audit fails with the path it
-did not recognise:
+digest, so any change there has to rewrite the manifest too, or the audit fails
+with the path it did not recognise. Only versions are left out: pinned versions in
+`pyproject.toml`, `uv.lock`, and image tags and digests may move without it, a new
+dependency or another image may not:
 
 ```console
 uv run --project services/api python services/api/scripts/audit_community_export.py services/api --refresh-manifest

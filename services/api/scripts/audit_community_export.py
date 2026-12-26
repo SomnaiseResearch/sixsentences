@@ -101,6 +101,19 @@ REQUIRED_ROUTE_FRAGMENTS = (
     "/repository-",
 )
 MANIFEST_NAME = "COMMUNITY_EXPORT_MANIFEST.json"
+# What a dependency update moves is left out of the binding: pinned versions, image tags
+# and digests, and the whole lockfile, which carries a digest for every package itself.
+# The names stay bound, so a new dependency or another base image still needs a new
+# manifest. The source boundary does not depend on versions.
+LOCKFILE = "uv.lock"
+_IMAGE = rb"[a-z0-9][a-z0-9./_-]*)(?::[\w.-]+)?(?:@sha256:[0-9a-f]{64})?(?=\s)"
+PINNED_VERSIONS = {
+    "Dockerfile": re.compile(rb"^(FROM (?:--platform=\S+ )?" + _IMAGE, re.MULTILINE),
+    "compose.yaml": re.compile(rb"^( +image: " + _IMAGE, re.MULTILINE),
+    "pyproject.toml": re.compile(
+        rb'("[A-Za-z0-9._-]+(?:\[[A-Za-z0-9,._-]+\])?==)[A-Za-z0-9.!+_-]+(?=[";])'
+    ),
+}
 IGNORED_DIRS = {
     ".mypy_cache",
     ".pytest_cache",
@@ -112,14 +125,21 @@ IGNORED_DIRS = {
 }
 
 
-def sha256(path: Path) -> str:
-    """Hash one regular file."""
+def bound_content(root: Path, path: Path) -> bytes:
+    """Return what the manifest binds of one regular file."""
 
-    digest = hashlib.sha256()
-    with path.open("rb") as handle:
-        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
+    name = path.relative_to(root).as_posix()
+    if name == LOCKFILE:
+        return b""
+    content = path.read_bytes()
+    pinned = PINNED_VERSIONS.get(name)
+    return pinned.sub(rb"\1", content) if pinned else content
+
+
+def sha256(root: Path, path: Path) -> str:
+    """Hash what the manifest binds of one regular file."""
+
+    return hashlib.sha256(bound_content(root, path)).hexdigest()
 
 
 def included_files(root: Path) -> list[Path]:
@@ -145,7 +165,7 @@ def verify_manifest(root: Path, files: list[Path]) -> None:
     if payload.get("format") != 1 or payload.get("source_commit") != EXPECTED_SOURCE_COMMIT:
         raise RuntimeError("manifest:identity")
     expected = {str(item["path"]): str(item["sha256"]) for item in payload.get("files", [])}
-    actual = {path.relative_to(root).as_posix(): sha256(path) for path in files}
+    actual = {path.relative_to(root).as_posix(): sha256(root, path) for path in files}
     if expected != actual:
         missing = sorted(set(expected) - set(actual))
         extra = sorted(set(actual) - set(expected))
@@ -173,10 +193,10 @@ def refresh_manifest(root: Path, files: list[Path]) -> tuple[str, ...]:
     before = {str(item["path"]): str(item["sha256"]) for item in payload.get("files", [])}
     entries = [
         {
-            "bytes": path.stat().st_size,
+            "bytes": len(bound_content(root, path)),
             "mode": f"{path.stat().st_mode & 0o777:04o}",
             "path": path.relative_to(root).as_posix(),
-            "sha256": sha256(path),
+            "sha256": sha256(root, path),
         }
         for path in files
     ]

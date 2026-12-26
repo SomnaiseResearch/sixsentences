@@ -616,6 +616,15 @@ equivalents for Python package metadata.
   tagged-release rehearsal evidence moves from 4.6.2, on Node 20, to the Node 24 line that the
   release candidate and the image evidence already used at 7.0.1. None of the steps sets the
   new `archive` input, so every artifact is still a zip under its name.
+- A new version of a dependency no longer needs a rewritten `COMMUNITY_EXPORT_MANIFEST.json`.
+  Under `services/api/` the manifest binds `pyproject.toml`, `Dockerfile` and `compose.yaml`
+  without their pinned versions, image tags and image digests, and of `uv.lock`, which carries
+  a digest for every package itself, only that it is there. A new dependency or another image
+  still needs a new manifest.
+- Dependabot also watches the images of the API, autoscaler and LaTeX services and the
+  PostgreSQL and Caddy images in the Compose files. Minor and patch updates arrive in one
+  pull request per package system, each on its own weekday, at least a week after their
+  release. Security updates do not wait.
 
 ### Fixed
 

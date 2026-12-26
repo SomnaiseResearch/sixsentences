@@ -88,6 +88,95 @@ def test_refreshing_keeps_the_export_identity(tmp_path: Path) -> None:
     assert payload["format"] == 1
 
 
+PINNED_TREE = {
+    "Dockerfile": (
+        "FROM python:3.12-slim@sha256:" + "a" * 64 + "\n"
+        "FROM --platform=$BUILDPLATFORM golang:1.26.11 AS build\n"
+        "COPY src ./src\n"
+    ),
+    "compose.yaml": (
+        "services:\n  postgres:\n    image: postgres:17.6-alpine\n"
+        "  api:\n    image: ${SIX_API_IMAGE:-community-api:local}\n"
+    ),
+    "pyproject.toml": (
+        '[project]\nversion = "0.2.0"\n'
+        'dependencies = [\n    "pypdf==6.21.4",\n    "psycopg[binary]==3.3.5",\n]\n'
+        '[project.optional-dependencies]\ndev = ["mypy==2.4.1", "ruff==0.17.6"]\n'
+    ),
+    "uv.lock": 'version = 1\n[[package]]\nname = "pypdf"\nversion = "6.21.4"\n',
+}
+
+
+def _pinned_tree(root: Path) -> None:
+    """Write a tree with every kind of pin and the manifest that belongs to it."""
+
+    _tree(root, "kept\n")
+    for name, content in PINNED_TREE.items():
+        (root / name).write_text(content, encoding="utf-8")
+    AUDIT.refresh_manifest(root, AUDIT.included_files(root))
+
+
+@pytest.mark.parametrize(
+    ("name", "old", "new"),
+    [
+        ("pyproject.toml", "pypdf==6.21.4", "pypdf==7.2.0"),
+        ("pyproject.toml", "psycopg[binary]==3.3.5", "psycopg[binary]==3.10.0"),
+        ("pyproject.toml", "mypy==2.4.1", "mypy==2.5.0"),
+        ("uv.lock", 'version = "6.21.4"', 'version = "7.2.0"'),
+        ("Dockerfile", "a" * 64, "b" * 64),
+        ("Dockerfile", "python:3.12-slim", "python:3.12.14-slim"),
+        ("Dockerfile", "golang:1.26.11", "golang:1.26.12"),
+        ("compose.yaml", "postgres:17.6-alpine", "postgres:17.8-alpine"),
+    ],
+)
+def test_an_updated_version_needs_no_new_manifest(
+    tmp_path: Path, name: str, old: str, new: str
+) -> None:
+    _pinned_tree(tmp_path)
+    content = PINNED_TREE[name]
+    assert old in content
+
+    (tmp_path / name).write_text(content.replace(old, new), encoding="utf-8")
+
+    AUDIT.verify_manifest(tmp_path, AUDIT.included_files(tmp_path))
+
+
+@pytest.mark.parametrize(
+    ("name", "old", "new"),
+    [
+        ("pyproject.toml", '"pypdf==6.21.4",', '"pypdf==6.21.4",\n    "stowaway==1.0.0",'),
+        ("pyproject.toml", "pypdf==", "pypdf2=="),
+        ("pyproject.toml", "pypdf==6.21.4", "pypdf>=6.21.4"),
+        ("pyproject.toml", "pypdf==6.21.4", "pypdf==6.21.4; python_version < '3.13'"),
+        ("pyproject.toml", 'version = "0.2.0"', 'version = "0.3.0"'),
+        ("Dockerfile", "python:3.12-slim", "pythons:3.12-slim"),
+        ("Dockerfile", "python:3.12-slim", "python:5000/slim"),
+        ("Dockerfile", "COPY src ./src", "COPY . ."),
+        ("compose.yaml", "image: postgres:", "image: example/postgres:"),
+        ("compose.yaml", "community-api:local", "other-api:local"),
+    ],
+)
+def test_anything_but_a_version_still_needs_a_new_manifest(
+    tmp_path: Path, name: str, old: str, new: str
+) -> None:
+    _pinned_tree(tmp_path)
+    content = PINNED_TREE[name]
+    assert old in content
+
+    (tmp_path / name).write_text(content.replace(old, new), encoding="utf-8")
+
+    with pytest.raises(RuntimeError, match=f"manifest:file-set-or-hash:{name}"):
+        AUDIT.verify_manifest(tmp_path, AUDIT.included_files(tmp_path))
+
+
+def test_a_missing_lockfile_is_reported(tmp_path: Path) -> None:
+    _pinned_tree(tmp_path)
+    (tmp_path / "uv.lock").unlink()
+
+    with pytest.raises(RuntimeError, match=r"manifest:file-set-or-hash:uv\.lock"):
+        AUDIT.verify_manifest(tmp_path, AUDIT.included_files(tmp_path))
+
+
 def test_local_virtualenv_directories_are_ignored(tmp_path: Path) -> None:
     _tree(tmp_path, "before\n")
     baseline = [path.relative_to(tmp_path) for path in AUDIT.included_files(tmp_path)]
